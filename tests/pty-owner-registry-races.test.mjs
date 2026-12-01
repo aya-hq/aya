@@ -61,3 +61,16 @@ test('in-place mutation is not an atomic-replacement retry',()=>{
  try{fs.readSync=(...args)=>{const count=read(...args);writes++;fs.appendFileSync(file,' ');return count;};assert.throws(()=>registry.readOwnerRecord(),/changed while reading/);assert.equal(writes,1);}
  finally{fs.readSync=read;}
 });
+
+test('a record whose owner and reader started before this boot is from an earlier run of the computer',()=>{
+ const boot=Date.parse('2026-12-01T08:00:00Z'),before='Tue Dec  1 07:59:00 2026',after='Tue Dec  1 08:00:30 2026';
+ assert.equal(registry.ownerRecordFromEarlierBoot({startTime:before,jsStartTime:before},boot),true);
+ // Either process started in this boot: something of the record may still run.
+ assert.equal(registry.ownerRecordFromEarlierBoot({startTime:after,jsStartTime:before},boot),false);
+ assert.equal(registry.ownerRecordFromEarlierBoot({startTime:before,jsStartTime:after},boot),false);
+ // ps prints whole seconds; a start within the tolerance of the boot is not taken as earlier.
+ assert.equal(registry.ownerRecordFromEarlierBoot({startTime:'Tue Dec  1 07:59:58 2026',jsStartTime:before},boot),false);
+ // An unreadable start is no proof.
+ assert.equal(registry.ownerRecordFromEarlierBoot({startTime:'original',jsStartTime:before},boot),false);
+ assert.equal(registry.ownerRecordFromEarlierBoot({startTime:'',jsStartTime:''},boot),false);
+});

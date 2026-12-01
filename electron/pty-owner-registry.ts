@@ -1,6 +1,7 @@
 // Non-secret discovery metadata. Authentication lives only in process memory.
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { createHash, randomBytes } from "node:crypto";
 import { AYA_HOME } from "./pty-host-paths";
 import { readProcInfo, readProcInfoAsync, type ProcInfo } from "./pty-host-registry";
@@ -75,6 +76,16 @@ function ownerLive(r: OwnerRecord, p: ProcInfo): boolean {
 function readerLive(r: OwnerRecord, p: ProcInfo): boolean {
   if (p.probeFailed) throw new Error("Cannot verify the previous PTY reader; its terminals were kept");
   return p.alive && p.startTime === r.jsStartTime;
+}
+// ps prints whole seconds, and the boot time from the uptime is only that exact.
+const BOOT_TOLERANCE_MS = 5_000;
+/** True when both processes a record names started before this boot of the computer: a restart ended them and every
+ *  terminal they held, so nothing in the record can still run. ps prints a start as UTC wall-clock time with LANG=C
+ *  ("Mon Nov 30 14:55:19 2026"); an unreadable time is never taken as proof. */
+export function ownerRecordFromEarlierBoot(r: Pick<OwnerRecord, "startTime" | "jsStartTime">, bootMs = Date.now() - os.uptime() * 1000): boolean {
+  const started = (text: string) => { const at = Date.parse(`${text} UTC`); return Number.isFinite(at) ? at : null; };
+  const owner = started(r.startTime), reader = started(r.jsStartTime);
+  return owner !== null && reader !== null && owner < bootMs - BOOT_TOLERANCE_MS && reader < bootMs - BOOT_TOLERANCE_MS;
 }
 export function ownerRecordIsLive(r: OwnerRecord): boolean { return ownerLive(r, readProcInfo(r.pid)); }
 export function ownerReaderIsLive(r: OwnerRecord): boolean { return readerLive(r, readProcInfo(r.jsPid)); }

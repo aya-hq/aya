@@ -100,10 +100,10 @@ run commands.
 ## Install
 
 Download the [latest release](https://github.com/aya-hq/aya/releases/latest)
-from GitHub (Aya 0.21.2):
+from GitHub (Aya 0.21.3):
 
-- macOS Apple Silicon: [DMG](https://github.com/aya-hq/aya/releases/download/v0.21.2/Aya-0.21.2-arm64.dmg) or [zip](https://github.com/aya-hq/aya/releases/download/v0.21.2/Aya-0.21.2-arm64-mac.zip)
-- Linux x64: [AppImage](https://github.com/aya-hq/aya/releases/download/v0.21.2/Aya-0.21.2.AppImage) or [deb](https://github.com/aya-hq/aya/releases/download/v0.21.2/aya_0.21.2_amd64.deb)
+- macOS Apple Silicon: [DMG](https://github.com/aya-hq/aya/releases/download/v0.21.3/Aya-0.21.3-arm64.dmg) or [zip](https://github.com/aya-hq/aya/releases/download/v0.21.3/Aya-0.21.3-arm64-mac.zip)
+- Linux x64: [AppImage](https://github.com/aya-hq/aya/releases/download/v0.21.3/Aya-0.21.3.AppImage) or [deb](https://github.com/aya-hq/aya/releases/download/v0.21.3/aya_0.21.3_amd64.deb)
 
 ### macOS
 
@@ -134,15 +134,15 @@ not needed, and puts the `aya` command on your PATH.
 On Ubuntu and Debian-like systems, the DEB works without Homebrew:
 
 ```sh
-sudo apt install ./aya_0.21.2_amd64.deb
+sudo apt install ./aya_0.21.3_amd64.deb
 /opt/Aya/aya
 ```
 
 The AppImage can be run directly:
 
 ```sh
-chmod +x Aya-0.21.2.AppImage
-./Aya-0.21.2.AppImage
+chmod +x Aya-0.21.3.AppImage
+./Aya-0.21.3.AppImage
 ```
 
 The AppImage ships the statically linked AppImage runtime, so it does **not**
@@ -153,7 +153,7 @@ distributions do install by default.
 On a system with no FUSE at all, run the AppImage without mounting it:
 
 ```sh
-APPIMAGE_EXTRACT_AND_RUN=1 ./Aya-0.21.2.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 ./Aya-0.21.3.AppImage
 ```
 
 Older releases (0.7.9 and earlier) embedded the legacy runtime and failed with
@@ -171,7 +171,7 @@ that. (`StartupWMClass` does not - it is an X11 `WM_CLASS` hint, and Wayland has
 no `WM_CLASS`.)
 
 ```sh
-./scripts/install-desktop-entry.sh ./Aya-0.21.2.AppImage
+./scripts/install-desktop-entry.sh ./Aya-0.21.3.AppImage
 ```
 
 That writes `~/.local/share/applications/aya.desktop` plus every icon size to
