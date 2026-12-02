@@ -210,6 +210,7 @@ export function App() {
     return unsubscribe;
   }, []);
   const settingsOpenerRef = useRef<HTMLElement | null>(null);
+  const requestSettingsCloseRef = useRef<(() => void) | null>(null);
   const {
     appThemePreference,
     setAppThemePreference,
@@ -1094,7 +1095,7 @@ export function App() {
           setShowTeams(false);
           if (activeProject) onTeamsWindowClosed(activeProject.slug);
         } else if (showUsage) setShowUsage(false);
-        else if (showSettings) closeSettings();
+        else if (showSettings) requestSettingsCloseRef.current?.();
         return;
       }
       // Through the refs, not render state: a burst of closes must each act on
@@ -1130,7 +1131,7 @@ export function App() {
       if (!chromeBlocked) setShowSearch(true);
     },
     openSettings: () => {
-      if (!chromeBlocked) openSettings();
+      if (!chromeBlocked && !showSettings) openSettings();
     },
     // Navigation is a pick even when it lands on the held pane (one tab left, edge of a split).
     prevTab: () => {
@@ -1679,6 +1680,7 @@ export function App() {
           initialTab={settingsInitialTab}
           onRestartPtyHost={restartPtyHost}
           onClose={closeSettings}
+          requestCloseRef={requestSettingsCloseRef}
           onSave={onSavePresets}
           onSaveSnippets={onSaveSnippets}
           onSaveThemes={onSaveThemes}

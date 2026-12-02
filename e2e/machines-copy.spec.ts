@@ -9,7 +9,7 @@ test.use({ seedOptions: { ...seedBase, ayaHomeFiles: { ...seedBase.ayaHomeFiles,
 
 test("what the machines popover shows can be selected and copied with the copy shortcut", async ({ app, window }) => {
   await window.getByTestId("machines-toggle").click();
-  const line = window.getByRole("dialog", { name: "Machines" }).getByText("qwen3:32b", { exact: false });
+  const line = window.getByRole("dialog", { name: "Compute" }).getByText("qwen3:32b", { exact: false });
   await line.click({ clickCount: 3 });
   expect(await window.evaluate(() => window.getSelection()?.toString() ?? "")).toContain("qwen3:32b");
   await app.evaluate(({ clipboard }) => clipboard.writeText(""));
@@ -19,7 +19,7 @@ test("what the machines popover shows can be selected and copied with the copy s
 
 test("a copy of the whole popover pastes one line per fact, without the button labels", async ({ app, window }) => {
   await window.getByTestId("machines-toggle").click();
-  const popover = window.getByRole("dialog", { name: "Machines" });
+  const popover = window.getByRole("dialog", { name: "Compute" });
   await expect(popover.getByTestId("machine-entry")).toHaveCount(3);
   // A person clicks in the popover before selecting, which takes focus from the terminal; without that, Ctrl+C on
   // Linux goes to the pane as an interrupt, not to the Edit menu's copy.

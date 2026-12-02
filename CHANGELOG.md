@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The Machines status panel and Settings tab are now called Compute. The `aya machines` commands and saved machine settings stay the same.
+- Compute warns before discarding unsaved server settings when leaving the tab or closing Settings.
+
 ## v0.21.3 - 2026-12-01
 
 - After a restart of the computer, Aya starts its terminals again. It used to keep them as "terminal host disconnected - the process may still be running" with input disabled, and Restart refused because the processes' identity could not be verified: the record of the terminal owner from before the restart named processes the restart had already ended.

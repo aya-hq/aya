@@ -1,4 +1,4 @@
-// Settings > Machines: setup only. Add and remove machines here; their live state is the status bar's item.
+// Settings > Compute: setup only. Add and remove machines here; their live state is the status bar's item.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiCandidate, KnownHost, MachineSetup } from "../types";
@@ -6,7 +6,7 @@ import { addAnswerText, MACHINES_CHANGED_EVENT, reachText } from "../machines-vi
 
 // The fields are off while a save runs, as the backend select is: the save reloads the machines, and an editor whose
 // URL or token state changed comes back new (its key), dropping what was typed meanwhile.
-function BackendEditor({ machine, busy, save }: { machine: MachineSetup; busy: boolean; save: (argv: string[], token?: string) => Promise<void> }) {
+function BackendEditor({ machine, busy, save, onDirtyChange }: { machine: MachineSetup; busy: boolean; save: (argv: string[], token?: string) => Promise<void>; onDirtyChange: (id: string, dirty: boolean) => void }) {
   const [backend, setBackend] = useState(machine.api ? "openai-compatible" : "ollama");
   const [url, setUrl] = useState(machine.api?.baseUrl ?? "");
   const [port, setPort] = useState(String(machine.ollama.port));
@@ -18,6 +18,11 @@ function BackendEditor({ machine, busy, save }: { machine: MachineSetup; busy: b
   const generation = useRef(0);
   const urlRef = useRef(url);
   const credentialsEdited = useRef(false);
+  const dirty = backend !== (machine.api ? "openai-compatible" : "ollama") || (backend === "ollama"
+    ? port !== String(machine.ollama.port)
+    : url !== (machine.api?.baseUrl ?? "") || !!token || clear);
+  useEffect(() => { onDirtyChange(machine.id, dirty); }, [machine.id, dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange(machine.id, false), [machine.id, onDirtyChange]);
   const invalidateDiscovery = () => {
     generation.current++;
     setDiscovering(false); setCandidates([]); setDiscoveryText(null);
@@ -49,18 +54,18 @@ function BackendEditor({ machine, busy, save }: { machine: MachineSetup; busy: b
     if (backend === "openai-compatible" && !urlRef.current.trim()) void discover();
     return () => { lifetime.current++; };
   }, [backend, discover]);
-  return <form className="aya-machines-backend" aria-label={`Backend for ${machine.id}`} onSubmit={(e) => {
+  return <form className={`aya-machines-backend${backend === "ollama" ? " aya-machines-backend--ollama" : ""}`} aria-label={`Backend for ${machine.id}`} onSubmit={(e) => {
     e.preventDefault();
     const argv = ["configure", machine.id, backend, backend === "ollama" ? port : url];
     if (backend === "openai-compatible" && token) argv.push("--token-stdin");
     else if (backend === "openai-compatible" && clear) argv.push("--clear-token");
     void save(argv, backend === "openai-compatible" && token ? token : undefined).then(() => { setToken(""); setClear(false); }).catch(() => {});
   }}>
-    <label>Backend <select className="aya-modal-input" aria-label={`Backend for ${machine.id}`} value={backend} disabled={busy} onChange={(e) => { invalidateDiscovery(); credentialsEdited.current = false; setBackend(e.target.value); setToken(""); setClear(false); }}>
+    <label className="aya-machines-backend-kind"><span>Backend</span> <select className="aya-modal-input" aria-label={`Backend for ${machine.id}`} value={backend} disabled={busy} onChange={(e) => { invalidateDiscovery(); credentialsEdited.current = false; setBackend(e.target.value); setToken(""); setClear(false); }}>
       <option value="ollama">Ollama</option><option value="openai-compatible">OpenAI-compatible API</option>
     </select></label>
-    {backend === "ollama" ? <label>Ollama port <input className="aya-modal-input" type="number" min={1} max={65535} value={port} disabled={busy} onChange={(e) => setPort(e.target.value)} /></label> : <>
-      <label>API URL <input className="aya-modal-input" type="url" required aria-label={`API URL for ${machine.id}`} placeholder="http://host:8080/v1" value={url} disabled={busy} onChange={(e) => editUrl(e.target.value)} /></label>
+    {backend === "ollama" ? <label>Ollama port <input className="aya-modal-input aya-machines-port" type="number" min={1} max={65535} aria-label={`Ollama port for ${machine.id}`} value={port} disabled={busy} onChange={(e) => setPort(e.target.value)} /></label> : <>
+      <label className="aya-machines-backend-field"><span>API URL</span> <input className="aya-modal-input" type="url" required aria-label={`API URL for ${machine.id}`} placeholder="http://host:8080/v1" value={url} disabled={busy} onChange={(e) => editUrl(e.target.value)} /></label>
       <div className="aya-machines-discovery" aria-label={`Endpoint discovery for ${machine.id}`}>
         <button className="aya-modal-btn" type="button" disabled={busy || discovering} onClick={() => void discover()}>{discovering ? "Searching this host…" : "Search again"}</button>
         <div className="aya-modal-hint">Checks four common ports on this machine, without a token. You can also enter the URL manually.</div>
@@ -70,30 +75,44 @@ function BackendEditor({ machine, busy, save }: { machine: MachineSetup; busy: b
           <button className="aya-modal-btn" type="button" disabled={busy} onClick={() => editUrl(c.baseUrl)} aria-label={`Use ${c.baseUrl}`}>Use endpoint</button>
         </div>)}
       </div>
-      <label>Bearer token <input className="aya-modal-input" type="password" autoComplete="new-password" aria-label={`Bearer token for ${machine.id}`} value={token} disabled={busy} onChange={(e) => { credentialsEdited.current = true; setToken(e.target.value); setClear(false); }} /></label>
-      <div className="aya-modal-hint">{machine.api?.tokenConfigured && url === machine.api.baseUrl ? clear ? "Saved token will be cleared on Save backend." : <>
+      <label className="aya-machines-backend-field"><span>Bearer token</span> <input className="aya-modal-input" type="password" autoComplete="new-password" aria-label={`Bearer token for ${machine.id}`} value={token} disabled={busy} onChange={(e) => { credentialsEdited.current = true; setToken(e.target.value); setClear(false); }} /></label>
+      <div className="aya-modal-hint aya-machines-backend-detail">{machine.api?.tokenConfigured && url === machine.api.baseUrl ? clear ? "Saved token will be cleared on Save backend." : <>
         Token saved. {machine.api.savedTokenPreview && <>Saved token: <code>{machine.api.savedTokenPreview}</code>. </>}Leave blank to keep it for this URL.
       </> : "No token saved for this URL. Leave blank for an API without authentication."}</div>
-      <label><input type="checkbox" checked={clear} disabled={busy} onChange={(e) => { credentialsEdited.current = true; setClear(e.target.checked); if (e.target.checked) setToken(""); }} /> Clear saved token</label>
+      <label className="aya-machines-backend-detail"><input type="checkbox" checked={clear} disabled={busy} onChange={(e) => { credentialsEdited.current = true; setClear(e.target.checked); if (e.target.checked) setToken(""); }} /> Clear saved token</label>
     </>}
     <button className="aya-modal-btn" type="submit" disabled={busy}>Save backend</button>
   </form>;
 }
 
-export function MachinesSettings() {
+export function MachinesSettings({ onDirtyChange, onSavingChange }: { onDirtyChange: (id: string, dirty: boolean) => void; onSavingChange: (saving: boolean) => void }) {
   const [machines, setMachines] = useState<MachineSetup[]>([]);
   const [hosts, setHosts] = useState<KnownHost[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
+  const [savedVersions, setSavedVersions] = useState<Record<string, number>>({});
+  const focusAfterSave = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (busy || !focusAfterSave.current) return;
+    const formName = focusAfterSave.current;
+    focusAfterSave.current = null;
+    if (document.activeElement !== document.body) return;
+    const form = Array.from(document.querySelectorAll<HTMLFormElement>("form.aya-machines-backend"))
+      .find(element => element.getAttribute("aria-label") === formName);
+    form?.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus();
+  }, [busy, machines, savedVersions]);
 
   const load = useCallback(async () => {
     try {
       const setup = await window.aya.machinesSetup();
       setMachines(setup.machines);
       setHosts(setup.hosts);
+      return true;
     } catch (err) {
       setAnswer((err as Error).message);
+      return false;
     }
   }, []);
 
@@ -120,16 +139,19 @@ export function MachinesSettings() {
   };
 
   const configure = async (argv: string[], token?: string) => {
+    const active = document.activeElement;
+    focusAfterSave.current = active instanceof HTMLElement ? active.closest("form.aya-machines-backend")?.getAttribute("aria-label") ?? null : null;
+    onSavingChange(true);
     setBusy(true);
     setAnswer(null);
     try {
       setAnswer((await window.aya.machinesConfigure(argv, token)).trim());
       window.dispatchEvent(new Event(MACHINES_CHANGED_EVENT));
-      await load();
+      if (await load()) setSavedVersions(current => ({ ...current, [argv[1]]: (current[argv[1]] ?? 0) + 1 }));
     } catch (err) {
       setAnswer((err as Error).message);
       throw err;
-    } finally { setBusy(false); }
+    } finally { setBusy(false); onSavingChange(false); }
   };
 
   const suggestions = [
@@ -152,7 +174,7 @@ export function MachinesSettings() {
               <button className="aya-modal-btn" type="button" disabled={busy} onClick={() => void run(["remove", m.id])}>
                 Remove
               </button>
-              <BackendEditor key={`${m.id}:${reachText(m.reach)}:${m.api?.baseUrl ?? m.ollama.port}:${m.api?.tokenConfigured}`} machine={m} busy={busy} save={configure} />
+              <BackendEditor key={`${m.id}:${reachText(m.reach)}:${m.api?.baseUrl ?? m.ollama.port}:${m.api?.tokenConfigured}:${savedVersions[m.id] ?? 0}`} machine={m} busy={busy} save={configure} onDirtyChange={onDirtyChange} />
             </li>
           ))}
         </ul>

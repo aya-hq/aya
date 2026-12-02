@@ -1,4 +1,4 @@
-// The ssh hosts Aya knows for `aya machines hosts` and Settings > Machines: ~/.ssh/config and remote projects, merged.
+// The ssh hosts Aya knows for `aya machines hosts` and Settings > Compute: ~/.ssh/config and remote projects, merged.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
