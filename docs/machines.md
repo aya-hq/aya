@@ -45,10 +45,12 @@ Manage opens Settings > Compute.
 **Settings > Compute.** This tab is for setup only:
 
 - the added machines, each with Remove;
+- each machine's Ollama port or OpenAI-compatible API URL and optional token, saved with **Save backend**;
 - one field that takes the same sentence as the CLI (`athena`, `user@host`, `local`, `port 11435`);
 - one-click Add for each known host and this machine ("this machine" always means this one, even with a `Host local` alias).
 
 Listing the hosts connects to nothing.
+Adding and removing machines takes effect immediately. If a backend edit has not been saved, leaving Compute or closing Settings asks whether to discard it.
 
 ## CLI
 

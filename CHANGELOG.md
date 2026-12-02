@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The Machines status panel and Settings tab are now called Compute. The `aya machines` commands and saved machine settings stay the same.
+- Compute warns before discarding unsaved server settings when leaving the tab or closing Settings.
 
 ## v0.21.3 - 2026-12-01
 

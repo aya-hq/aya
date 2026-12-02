@@ -3570,6 +3570,7 @@ select.aya-modal-input {
 .aya-machines-backend:not(.aya-machines-backend--ollama) :is(.aya-machines-backend-kind, .aya-machines-backend-field) > span {
   flex: 0 0 7rem;
 }
+.aya-machines-backend:not(.aya-machines-backend--ollama) :is(.aya-machines-discovery, .aya-machines-backend-detail) { margin-left: calc(7rem + 10px); }
 .aya-machines-backend .aya-modal-input { flex: 1; min-width: 0; }
 .aya-machines-backend--ollama {
   display: flex;
@@ -3585,6 +3586,7 @@ select.aya-modal-input {
   .aya-machines-backend:not(.aya-machines-backend--ollama) :is(.aya-machines-backend-kind, .aya-machines-backend-field) { flex-direction: column; align-items: stretch; }
   .aya-machines-backend:not(.aya-machines-backend--ollama) :is(.aya-machines-backend-kind, .aya-machines-backend-field) > span { flex-basis: auto; }
   .aya-machines-backend:not(.aya-machines-backend--ollama) .aya-machines-backend-kind select.aya-modal-input { flex: auto; width: 100%; }
+  .aya-machines-backend:not(.aya-machines-backend--ollama) :is(.aya-machines-discovery, .aya-machines-backend-detail) { margin-left: 0; }
   .aya-settings-actions--compute { flex-wrap: wrap; }
   .aya-settings-actions--compute .aya-settings-actions-note { flex: 0 0 100%; }
 }

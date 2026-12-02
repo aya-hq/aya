@@ -76,10 +76,10 @@ function BackendEditor({ machine, busy, save, onDirtyChange }: { machine: Machin
         </div>)}
       </div>
       <label className="aya-machines-backend-field"><span>Bearer token</span> <input className="aya-modal-input" type="password" autoComplete="new-password" aria-label={`Bearer token for ${machine.id}`} value={token} disabled={busy} onChange={(e) => { credentialsEdited.current = true; setToken(e.target.value); setClear(false); }} /></label>
-      <div className="aya-modal-hint">{machine.api?.tokenConfigured && url === machine.api.baseUrl ? clear ? "Saved token will be cleared on Save backend." : <>
+      <div className="aya-modal-hint aya-machines-backend-detail">{machine.api?.tokenConfigured && url === machine.api.baseUrl ? clear ? "Saved token will be cleared on Save backend." : <>
         Token saved. {machine.api.savedTokenPreview && <>Saved token: <code>{machine.api.savedTokenPreview}</code>. </>}Leave blank to keep it for this URL.
       </> : "No token saved for this URL. Leave blank for an API without authentication."}</div>
-      <label><input type="checkbox" checked={clear} disabled={busy} onChange={(e) => { credentialsEdited.current = true; setClear(e.target.checked); if (e.target.checked) setToken(""); }} /> Clear saved token</label>
+      <label className="aya-machines-backend-detail"><input type="checkbox" checked={clear} disabled={busy} onChange={(e) => { credentialsEdited.current = true; setClear(e.target.checked); if (e.target.checked) setToken(""); }} /> Clear saved token</label>
     </>}
     <button className="aya-modal-btn" type="submit" disabled={busy}>Save backend</button>
   </form>;
@@ -92,6 +92,17 @@ export function MachinesSettings({ onDirtyChange, onSavingChange }: { onDirtyCha
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
   const [savedVersions, setSavedVersions] = useState<Record<string, number>>({});
+  const focusAfterSave = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (busy || !focusAfterSave.current) return;
+    const formName = focusAfterSave.current;
+    focusAfterSave.current = null;
+    if (document.activeElement !== document.body) return;
+    const form = Array.from(document.querySelectorAll<HTMLFormElement>("form.aya-machines-backend"))
+      .find(element => element.getAttribute("aria-label") === formName);
+    form?.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus();
+  }, [busy, machines, savedVersions]);
 
   const load = useCallback(async () => {
     try {
@@ -128,6 +139,8 @@ export function MachinesSettings({ onDirtyChange, onSavingChange }: { onDirtyCha
   };
 
   const configure = async (argv: string[], token?: string) => {
+    const active = document.activeElement;
+    focusAfterSave.current = active instanceof HTMLElement ? active.closest("form.aya-machines-backend")?.getAttribute("aria-label") ?? null : null;
     onSavingChange(true);
     setBusy(true);
     setAnswer(null);

@@ -34,9 +34,12 @@ test("unsaved server settings are protected when changing tabs, saving or closin
 
   await window.locator(".aya-settings-actions").getByRole("button", { name: "Save", exact: true }).click();
   await expect(warning).toBeVisible();
+  await expect(warning).toContainText("darwine");
+  await expect(warning.getByRole("button", { name: "Discard and save other settings" })).toBeVisible();
   await warning.getByRole("button", { name: "Keep editing" }).click();
   await panel.getByRole("button", { name: "Save backend" }).click();
   await expect(panel.getByRole("status")).toContainText("darwine configured");
+  await expect(panel.getByRole("button", { name: "Save backend" })).toBeFocused();
   await expect.poll(() => JSON.parse(readFileSync(join(seeded.ayaHome, "machines.json"), "utf8")).machines[0].ollama.port).toBe(11435);
   await window.getByRole("tab", { name: "General" }).click();
   await expect(warning).toHaveCount(0);

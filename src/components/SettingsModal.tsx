@@ -142,7 +142,7 @@ export function SettingsModal({
   const [dirtyBackends, setDirtyBackends] = useState<Set<string>>(() => new Set());
   const [backendGeneration, setBackendGeneration] = useState(0);
   const [backendSaving, setBackendSaving] = useState(false);
-  const [discardBackendAction, setDiscardBackendAction] = useState<(() => void) | null>(null);
+  const [discardBackendAction, setDiscardBackendAction] = useState<{ action: () => void; saveOtherSettings: boolean } | null>(null);
   const onBackendDirtyChange = useCallback((id: string, dirty: boolean) => {
     setDirtyBackends(current => {
       if (current.has(id) === dirty) return current;
@@ -251,15 +251,15 @@ export function SettingsModal({
     });
   };
 
-  const guardBackendChanges = (action: () => void) => {
+  const guardBackendChanges = (action: () => void, saveOtherSettings = false) => {
     if (backendSaving) return;
     if (!dirtyBackends.size) { action(); return; }
     consentOpenerRef.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
-    setDiscardBackendAction(() => action);
+    setDiscardBackendAction({ action, saveOtherSettings });
   };
   const cancelBackendDiscard = () => closeConsent(() => setDiscardBackendAction(null));
   const confirmBackendDiscard = () => {
-    const action = discardBackendAction;
+    const action = discardBackendAction?.action;
     setDiscardBackendAction(null);
     setDirtyBackends(new Set());
     setBackendGeneration(value => value + 1);
@@ -315,10 +315,10 @@ export function SettingsModal({
         {discardBackendAction && <div className="aya-modal-backdrop" style={{ zIndex: 10 }} onMouseDown={e => { e.stopPropagation(); markBackdropMouseDown(e); }} onClick={e => { e.stopPropagation(); closeFromBackdropClick(e, cancelBackendDiscard); }}>
           <div className="aya-modal aya-settings-consent-dialog" role="dialog" aria-modal="true" aria-label="Discard server changes?" tabIndex={-1} style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}>
             <div className="aya-modal-title">Discard server changes?</div>
-            <div className="aya-modal-hint">Some server settings have not been saved. Use Save backend to keep them.</div>
+            <div className="aya-modal-hint">Unsaved server settings: {Array.from(dirtyBackends).join(", ")}. Use Save backend to keep them.{discardBackendAction.saveOtherSettings && " Discarding them will save the other settings and try to close this window."}</div>
             <div className="aya-modal-actions">
               <button type="button" className="aya-modal-btn" onClick={cancelBackendDiscard}>Keep editing</button>
-              <button type="button" className="aya-modal-btn aya-modal-btn--primary" onClick={confirmBackendDiscard}>Discard changes</button>
+              <button type="button" className="aya-modal-btn aya-modal-btn--primary" onClick={confirmBackendDiscard}>{discardBackendAction.saveOtherSettings ? "Discard and save other settings" : "Discard changes"}</button>
             </div>
           </div>
         </div>}
@@ -331,7 +331,10 @@ export function SettingsModal({
                 id={`settings-tab-${item.id}`}
                 type="button"
                 role="tab"
+                aria-label={item.label}
                 aria-selected={activeTab === item.id}
+                aria-describedby={item.dirty ? `settings-tab-${item.id}-dirty` : undefined}
+                disabled={backendSaving}
                 className={`aya-settings-tab ${
                   activeTab === item.id ? "aya-settings-tab--active" : ""
                 }`}
@@ -341,7 +344,7 @@ export function SettingsModal({
                   <SettingsIcon name={item.icon} />
                 </span>
                 <span>{item.label}</span>
-                {item.dirty && <span className="aya-settings-tab-dirty" />}
+                {item.dirty && <><span className="aya-settings-tab-dirty" aria-hidden="true" /><span id={`settings-tab-${item.id}-dirty`} className="aya-visually-hidden">Unsaved changes</span></>}
               </button>
             ))}
           </div>
@@ -419,12 +422,10 @@ export function SettingsModal({
               <section className="aya-settings-pane">
                 <SettingsHeader icon="dns" title="Compute">
                   {isWeb
-                    ? "Machine and model server monitoring is available in the desktop app."
+                    ? "Compute settings and monitoring are available in the desktop app."
                     : "Monitor local and remote computers, GPU and memory use, model servers, and claims in the status bar. Aya never loads or unloads a model."}
                 </SettingsHeader>
-                {isWeb ? (
-                  <div className="aya-modal-hint">Compute settings are available in the desktop app.</div>
-                ) : (
+                {!isWeb && (
                   <MachinesSettings key={backendGeneration} onDirtyChange={onBackendDirtyChange} onSavingChange={setBackendSaving} />
                 )}
               </section>
@@ -465,12 +466,12 @@ export function SettingsModal({
         </div>
 
         <div className={`aya-modal-actions aya-settings-actions${activeTab === "machines" ? " aya-settings-actions--compute" : ""}`} inert={showUsageConsent || showStatusConsent || !!discardBackendAction}>
-          {backendSaving && <span role="status">Saving server settings…</span>}
+          <span role="status" className={backendSaving ? undefined : "aya-visually-hidden"}>{backendSaving ? "Saving server settings…" : ""}</span>
           {activeTab === "presets" ? (
             <button className="aya-modal-btn" onClick={resetPresetsToDefaults}>
               Reset presets to defaults
             </button>
-          ) : activeTab === "machines" ? (
+          ) : activeTab === "machines" && !isWeb ? (
             <span className="aya-settings-actions-note">Adding or removing a machine takes effect immediately. Use Save backend for each machine's settings.</span>
           ) : (
             <div />
@@ -481,7 +482,7 @@ export function SettingsModal({
           </button>
           <button
             className="aya-modal-btn aya-modal-btn--primary"
-            onClick={() => guardBackendChanges(() => { void handleSave(); })}
+            onClick={() => guardBackendChanges(() => { void handleSave(); }, true)}
             disabled={saving || backendSaving}
           >
             {saving ? "Saving…" : "Save"}
