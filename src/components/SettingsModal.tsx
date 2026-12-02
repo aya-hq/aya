@@ -1,5 +1,5 @@
 import { useModalFocus } from './useModalFocus';
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type AyaIntelligenceConfig,
   type HarnessDef,
@@ -74,6 +74,7 @@ interface Props {
   macOptionKeyMode: MacOptionKeyMode;
   onMacOptionKeyModeChange: (mode: MacOptionKeyMode) => void;
   onClose: () => void;
+  requestCloseRef: { current: (() => void) | null };
   onSave: (presets: Preset[]) => Promise<void> | void;
   onSaveSnippets: (snippets: Snippet[]) => Promise<void> | void;
   onSaveThemes: (
@@ -126,6 +127,7 @@ export function SettingsModal({
   macOptionKeyMode,
   onMacOptionKeyModeChange,
   onClose,
+  requestCloseRef,
   onSave,
   onSaveSnippets,
   onSaveThemes,
@@ -137,6 +139,18 @@ export function SettingsModal({
   const consentOpenerRef = useRef<HTMLElement | null>(null);
   const isWeb = window.aya.isWeb === true;
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const [dirtyBackends, setDirtyBackends] = useState<Set<string>>(() => new Set());
+  const [backendGeneration, setBackendGeneration] = useState(0);
+  const [backendSaving, setBackendSaving] = useState(false);
+  const [discardBackendAction, setDiscardBackendAction] = useState<(() => void) | null>(null);
+  const onBackendDirtyChange = useCallback((id: string, dirty: boolean) => {
+    setDirtyBackends(current => {
+      if (current.has(id) === dirty) return current;
+      const next = new Set(current);
+      if (dirty) next.add(id); else next.delete(id);
+      return next;
+    });
+  }, []);
   const {draft, activePresetKey, setActivePresetKey, snippetDraft, themes, activeThemeId, themesDirty, presetsDirty, snippetsDirty, snippetsSaveError, importError, saving, errors, updateRow, updateAgentFields, removeRow, addRow, addClaudeAccount, addSuggestion, addCodexAccount, updateSnippetRow, removeSnippetRow, addSnippetRow, resetPresetsToDefaults, setActiveTheme, deleteTheme, importTheme, handleSave} = useSettingsDrafts({ presets, defaults, snippets, initialThemes, initialActiveThemeId, onSave, onSaveSnippets, onSaveThemes, onImportTheme, onClose, setActiveTab });
   const { usageHook, usageHookBusy, enableUsageHook, disableUsageHook, statusHook, statusHookBusy, enableStatusHook, disableStatusHook } = useAgentHooks();
   const [showUsageConsent, setShowUsageConsent] = useState(false);
@@ -237,11 +251,30 @@ export function SettingsModal({
     });
   };
 
-  useModalFocus(dialogRef, () => {
+  const guardBackendChanges = (action: () => void) => {
+    if (backendSaving) return;
+    if (!dirtyBackends.size) { action(); return; }
+    consentOpenerRef.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    setDiscardBackendAction(() => action);
+  };
+  const cancelBackendDiscard = () => closeConsent(() => setDiscardBackendAction(null));
+  const confirmBackendDiscard = () => {
+    const action = discardBackendAction;
+    setDiscardBackendAction(null);
+    setDirtyBackends(new Set());
+    setBackendGeneration(value => value + 1);
+    consentOpenerRef.current = null;
+    action?.();
+  };
+
+  const requestClose = () => {
     if (showUsageConsent) closeConsent(() => setShowUsageConsent(false));
     else if (showStatusConsent) closeConsent(() => setShowStatusConsent(false));
-    else onClose();
-  }, { resolveDialog: () => dialogRef.current?.querySelector<HTMLElement>('.aya-settings-consent-dialog') || dialogRef.current, focusKey: `${showUsageConsent}:${showStatusConsent}` });
+    else if (discardBackendAction) cancelBackendDiscard();
+    else guardBackendChanges(onClose);
+  };
+  requestCloseRef.current = requestClose;
+  useModalFocus(dialogRef, requestClose, { resolveDialog: () => dialogRef.current?.querySelector<HTMLElement>('.aya-settings-consent-dialog') || dialogRef.current, focusKey: `${showUsageConsent}:${showStatusConsent}:${!!discardBackendAction}` });
 
   const tabItems: Array<{
     id: SettingsTab;
@@ -253,7 +286,7 @@ export function SettingsModal({
     { id: "intelligence", label: "Intelligence", icon: "auto_awesome", dirty: false },
     { id: "updates", label: "Updates", icon: "system_update", dirty: false },
     { id: "diagnostics", label: "Diagnostics", icon: "monitor_heart", dirty: false },
-    { id: "machines", label: "Compute", icon: "dns", dirty: false },
+    { id: "machines", label: "Compute", icon: "dns", dirty: dirtyBackends.size > 0 },
     // Only while the board is on (General); off, Settings looks as it did before.
     ...(kanbanEnabled ? [{ id: "kanban" as const, label: "Kanban", icon: "view_kanban", dirty: false }] : []),
     { id: "themes", label: "Themes", icon: "palette", dirty: themesDirty },
@@ -266,7 +299,7 @@ export function SettingsModal({
     <div
       className="aya-modal-backdrop"
       onMouseDown={markBackdropMouseDown}
-      onClick={(e) => closeFromBackdropClick(e, onClose)}
+      onClick={(e) => closeFromBackdropClick(e, () => guardBackendChanges(onClose))}
     >
       <div
         ref={dialogRef}
@@ -279,7 +312,17 @@ export function SettingsModal({
       >
         {showUsageConsent && <UsageConsentDialog onClose={() => closeConsent(() => setShowUsageConsent(false))} onConfirm={confirmUsageHook} />}
         {showStatusConsent && <StatusConsentDialog onClose={() => closeConsent(() => setShowStatusConsent(false))} onConfirm={confirmStatusHook} />}
-        <div className="aya-settings-chrome" inert={showUsageConsent || showStatusConsent}>
+        {discardBackendAction && <div className="aya-modal-backdrop" style={{ zIndex: 10 }} onMouseDown={e => { e.stopPropagation(); markBackdropMouseDown(e); }} onClick={e => { e.stopPropagation(); closeFromBackdropClick(e, cancelBackendDiscard); }}>
+          <div className="aya-modal aya-settings-consent-dialog" role="dialog" aria-modal="true" aria-label="Discard server changes?" tabIndex={-1} style={{ maxWidth: 460 }} onClick={e => e.stopPropagation()}>
+            <div className="aya-modal-title">Discard server changes?</div>
+            <div className="aya-modal-hint">Some server settings have not been saved. Use Save backend to keep them.</div>
+            <div className="aya-modal-actions">
+              <button type="button" className="aya-modal-btn" onClick={cancelBackendDiscard}>Keep editing</button>
+              <button type="button" className="aya-modal-btn aya-modal-btn--primary" onClick={confirmBackendDiscard}>Discard changes</button>
+            </div>
+          </div>
+        </div>}
+        <div className="aya-settings-chrome" inert={showUsageConsent || showStatusConsent || !!discardBackendAction}>
           <div className="aya-settings-toolbar" role="tablist" aria-label="Settings">
             {tabItems.map((item) => (
               <button
@@ -292,7 +335,7 @@ export function SettingsModal({
                 className={`aya-settings-tab ${
                   activeTab === item.id ? "aya-settings-tab--active" : ""
                 }`}
-                onClick={() => setActiveTab(item.id)}
+                onClick={() => item.id === activeTab ? undefined : guardBackendChanges(() => { setActiveTab(item.id); window.requestAnimationFrame(() => document.getElementById(`settings-tab-${item.id}`)?.focus()); })}
               >
                 <span className="aya-settings-tab-icon">
                   <SettingsIcon name={item.icon} />
@@ -382,7 +425,7 @@ export function SettingsModal({
                 {isWeb ? (
                   <div className="aya-modal-hint">Compute settings are available in the desktop app.</div>
                 ) : (
-                  <MachinesSettings />
+                  <MachinesSettings key={backendGeneration} onDirtyChange={onBackendDirtyChange} onSavingChange={setBackendSaving} />
                 )}
               </section>
             )}
@@ -421,7 +464,8 @@ export function SettingsModal({
           </div>
         </div>
 
-        <div className={`aya-modal-actions aya-settings-actions${activeTab === "machines" ? " aya-settings-actions--compute" : ""}`} inert={showUsageConsent || showStatusConsent}>
+        <div className={`aya-modal-actions aya-settings-actions${activeTab === "machines" ? " aya-settings-actions--compute" : ""}`} inert={showUsageConsent || showStatusConsent || !!discardBackendAction}>
+          {backendSaving && <span role="status">Saving server settings…</span>}
           {activeTab === "presets" ? (
             <button className="aya-modal-btn" onClick={resetPresetsToDefaults}>
               Reset presets to defaults
@@ -432,13 +476,13 @@ export function SettingsModal({
             <div />
           )}
           <div style={{ flex: 1 }} />
-          <button className="aya-modal-btn" onClick={onClose}>
+          <button className="aya-modal-btn" disabled={backendSaving} onClick={() => guardBackendChanges(onClose)}>
             Cancel
           </button>
           <button
             className="aya-modal-btn aya-modal-btn--primary"
-            onClick={handleSave}
-            disabled={saving}
+            onClick={() => guardBackendChanges(() => { void handleSave(); })}
+            disabled={saving || backendSaving}
           >
             {saving ? "Saving…" : "Save"}
           </button>

@@ -1,14 +1,71 @@
 import { createServer } from "node:http";
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { test } from "./fixtures";
 import { seedBase, openMachinesSettings } from "./helpers/machines";
+import { fireShortcut } from "./helpers/shortcut";
 
 const SEED = { ...seedBase, homeFiles: { ".ssh/config": "Host darwine\n" }, ayaHomeFiles: {
   "machines.json": JSON.stringify({ version: 1, machines: [{ id: "darwine", reach: { ssh: "darwine" }, ollama: { port: 11434 } }] }),
 } };
 test.use({ seedOptions: SEED });
+
+test("unsaved server settings are protected when changing tabs, saving or closing Settings", async ({ app, window, seeded }) => {
+  const panel = await openMachinesSettings(window, app);
+  const port = panel.getByRole("spinbutton", { name: "Ollama port for darwine" });
+  await port.fill("11435");
+  await window.getByRole("tab", { name: "General" }).click();
+  const warning = window.getByRole("dialog", { name: "Discard server changes?" });
+  await expect(warning).toBeVisible();
+  await warning.getByRole("button", { name: "Keep editing" }).click();
+  await expect(port).toHaveValue("11435");
+  await fireShortcut(app, "open-settings");
+  await expect(window.getByRole("tab", { name: "Compute" })).toHaveAttribute("aria-selected", "true");
+  await fireShortcut(app, "close-tab");
+  await expect(warning).toBeVisible();
+  await warning.getByRole("button", { name: "Keep editing" }).click();
+
+  await window.locator(".aya-settings-actions").getByRole("button", { name: "Cancel" }).click();
+  await expect(warning).toBeVisible();
+  await window.keyboard.press("Escape");
+  await expect(warning).toHaveCount(0);
+  await expect(port).toHaveValue("11435");
+
+  await window.locator(".aya-settings-actions").getByRole("button", { name: "Save", exact: true }).click();
+  await expect(warning).toBeVisible();
+  await warning.getByRole("button", { name: "Keep editing" }).click();
+  await panel.getByRole("button", { name: "Save backend" }).click();
+  await expect(panel.getByRole("status")).toContainText("darwine configured");
+  await expect.poll(() => JSON.parse(readFileSync(join(seeded.ayaHome, "machines.json"), "utf8")).machines[0].ollama.port).toBe(11435);
+  await window.getByRole("tab", { name: "General" }).click();
+  await expect(warning).toHaveCount(0);
+  await expect(window.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+  await window.getByRole("tab", { name: "Compute" }).click();
+  await port.fill("11436");
+  await window.keyboard.press("Escape");
+  await expect(warning).toBeVisible();
+  await warning.getByRole("button", { name: "Discard changes" }).click();
+  await expect(window.locator(".aya-modal--settings")).toHaveCount(0);
+  const reopened = await openMachinesSettings(window, app);
+  await expect(reopened.getByRole("spinbutton", { name: "Ollama port for darwine" })).toHaveValue("11435");
+
+  await reopened.getByRole("combobox", { name: "Backend for darwine" }).selectOption("openai-compatible");
+  await reopened.getByRole("textbox", { name: "API URL for darwine" }).fill("http://127.0.0.1:8080/v1");
+  await reopened.getByLabel("Bearer token for darwine").fill("unsaved-test-token");
+  await window.keyboard.press("Escape");
+  await expect(warning).toBeVisible();
+  await warning.getByRole("button", { name: "Keep editing" }).click();
+  await expect(reopened.getByLabel("Bearer token for darwine")).toHaveValue("unsaved-test-token");
+  // The next tab change must also guard API edits.
+  await window.getByRole("tab", { name: "General" }).click();
+  await expect(warning).toBeVisible();
+  await warning.getByRole("button", { name: "Discard changes" }).click();
+  await expect(window.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+  expect(readFileSync(join(seeded.ayaHome, "machines.json"), "utf8")).not.toContain("unsaved-test-token");
+  const authFile = join(seeded.ayaHome, "machines-auth.json");
+  if (existsSync(authFile)) expect(readFileSync(authFile, "utf8")).not.toContain("unsaved-test-token");
+});
 
 test("API settings keep credentials private; a served model stays visible with unavailable GPU telemetry", async ({ app, window, seeded }) => {
   const token = "e2e-fixture-token";
@@ -58,6 +115,12 @@ test("API settings keep credentials private; a served model stays visible with u
     await expect(panel.getByRole("status")).toHaveText("darwine configured: OpenAI-compatible API");
     await expect(password).toHaveValue("");
     await expect(panel).toContainText("Token saved.");
+    await panel.getByRole("textbox", { name: "API URL for darwine" }).fill(`${url}/v1/`);
+    await panel.getByRole("button", { name: "Save backend" }).click();
+    await expect(panel.getByRole("textbox", { name: "API URL for darwine" })).toHaveValue(`${url}/v1`);
+    await window.getByRole("tab", { name: "General" }).click();
+    await expect(window.getByRole("tab", { name: "General" })).toHaveAttribute("aria-selected", "true");
+    await window.getByRole("tab", { name: "Compute" }).click();
     const setup = await window.evaluate(() => window.aya.machinesSetup());
     expect(JSON.stringify(setup)).not.toContain(token);
     expect(readFileSync(join(seeded.ayaHome, "machines.json"), "utf8")).not.toContain(token);
@@ -280,6 +343,9 @@ test.describe("a save that takes a while", () => {
     await fields[1].fill("held-fixture-token");
     await panel.getByRole("button", { name: "Save backend" }).click();
     for (const field of fields) await expect(field).toBeDisabled();
+    await fireShortcut(app, "close-tab");
+    await expect(window.getByRole("dialog", { name: "Discard server changes?" })).toHaveCount(0);
+    await expect(window.locator(".aya-modal--settings")).toBeVisible();
     await expect(panel.locator(".aya-modal-hint code")).toHaveText("held••••••••", { timeout: 10_000 });
     for (const field of fields) await expect(field).toBeEnabled();
 

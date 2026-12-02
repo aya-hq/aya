@@ -6,7 +6,7 @@ import { addAnswerText, MACHINES_CHANGED_EVENT, reachText } from "../machines-vi
 
 // The fields are off while a save runs, as the backend select is: the save reloads the machines, and an editor whose
 // URL or token state changed comes back new (its key), dropping what was typed meanwhile.
-function BackendEditor({ machine, busy, save }: { machine: MachineSetup; busy: boolean; save: (argv: string[], token?: string) => Promise<void> }) {
+function BackendEditor({ machine, busy, save, onDirtyChange }: { machine: MachineSetup; busy: boolean; save: (argv: string[], token?: string) => Promise<void>; onDirtyChange: (id: string, dirty: boolean) => void }) {
   const [backend, setBackend] = useState(machine.api ? "openai-compatible" : "ollama");
   const [url, setUrl] = useState(machine.api?.baseUrl ?? "");
   const [port, setPort] = useState(String(machine.ollama.port));
@@ -18,6 +18,11 @@ function BackendEditor({ machine, busy, save }: { machine: MachineSetup; busy: b
   const generation = useRef(0);
   const urlRef = useRef(url);
   const credentialsEdited = useRef(false);
+  const dirty = backend !== (machine.api ? "openai-compatible" : "ollama") || (backend === "ollama"
+    ? port !== String(machine.ollama.port)
+    : url !== (machine.api?.baseUrl ?? "") || !!token || clear);
+  useEffect(() => { onDirtyChange(machine.id, dirty); }, [machine.id, dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange(machine.id, false), [machine.id, onDirtyChange]);
   const invalidateDiscovery = () => {
     generation.current++;
     setDiscovering(false); setCandidates([]); setDiscoveryText(null);
@@ -80,20 +85,23 @@ function BackendEditor({ machine, busy, save }: { machine: MachineSetup; busy: b
   </form>;
 }
 
-export function MachinesSettings() {
+export function MachinesSettings({ onDirtyChange, onSavingChange }: { onDirtyChange: (id: string, dirty: boolean) => void; onSavingChange: (saving: boolean) => void }) {
   const [machines, setMachines] = useState<MachineSetup[]>([]);
   const [hosts, setHosts] = useState<KnownHost[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
+  const [savedVersions, setSavedVersions] = useState<Record<string, number>>({});
 
   const load = useCallback(async () => {
     try {
       const setup = await window.aya.machinesSetup();
       setMachines(setup.machines);
       setHosts(setup.hosts);
+      return true;
     } catch (err) {
       setAnswer((err as Error).message);
+      return false;
     }
   }, []);
 
@@ -120,16 +128,17 @@ export function MachinesSettings() {
   };
 
   const configure = async (argv: string[], token?: string) => {
+    onSavingChange(true);
     setBusy(true);
     setAnswer(null);
     try {
       setAnswer((await window.aya.machinesConfigure(argv, token)).trim());
       window.dispatchEvent(new Event(MACHINES_CHANGED_EVENT));
-      await load();
+      if (await load()) setSavedVersions(current => ({ ...current, [argv[1]]: (current[argv[1]] ?? 0) + 1 }));
     } catch (err) {
       setAnswer((err as Error).message);
       throw err;
-    } finally { setBusy(false); }
+    } finally { setBusy(false); onSavingChange(false); }
   };
 
   const suggestions = [
@@ -152,7 +161,7 @@ export function MachinesSettings() {
               <button className="aya-modal-btn" type="button" disabled={busy} onClick={() => void run(["remove", m.id])}>
                 Remove
               </button>
-              <BackendEditor key={`${m.id}:${reachText(m.reach)}:${m.api?.baseUrl ?? m.ollama.port}:${m.api?.tokenConfigured}`} machine={m} busy={busy} save={configure} />
+              <BackendEditor key={`${m.id}:${reachText(m.reach)}:${m.api?.baseUrl ?? m.ollama.port}:${m.api?.tokenConfigured}:${savedVersions[m.id] ?? 0}`} machine={m} busy={busy} save={configure} onDirtyChange={onDirtyChange} />
             </li>
           ))}
         </ul>
