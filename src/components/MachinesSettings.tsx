@@ -49,17 +49,17 @@ function BackendEditor({ machine, busy, save }: { machine: MachineSetup; busy: b
     if (backend === "openai-compatible" && !urlRef.current.trim()) void discover();
     return () => { lifetime.current++; };
   }, [backend, discover]);
-  return <form className="aya-machines-backend" aria-label={`Backend for ${machine.id}`} onSubmit={(e) => {
+  return <form className={`aya-machines-backend${backend === "ollama" ? " aya-machines-backend--ollama" : ""}`} aria-label={`Backend for ${machine.id}`} onSubmit={(e) => {
     e.preventDefault();
     const argv = ["configure", machine.id, backend, backend === "ollama" ? port : url];
     if (backend === "openai-compatible" && token) argv.push("--token-stdin");
     else if (backend === "openai-compatible" && clear) argv.push("--clear-token");
     void save(argv, backend === "openai-compatible" && token ? token : undefined).then(() => { setToken(""); setClear(false); }).catch(() => {});
   }}>
-    <label>Backend <select className="aya-modal-input" aria-label={`Backend for ${machine.id}`} value={backend} disabled={busy} onChange={(e) => { invalidateDiscovery(); credentialsEdited.current = false; setBackend(e.target.value); setToken(""); setClear(false); }}>
+    <label className="aya-machines-backend-kind">Backend <select className="aya-modal-input" aria-label={`Backend for ${machine.id}`} value={backend} disabled={busy} onChange={(e) => { invalidateDiscovery(); credentialsEdited.current = false; setBackend(e.target.value); setToken(""); setClear(false); }}>
       <option value="ollama">Ollama</option><option value="openai-compatible">OpenAI-compatible API</option>
     </select></label>
-    {backend === "ollama" ? <label>Ollama port <input className="aya-modal-input" type="number" min={1} max={65535} value={port} disabled={busy} onChange={(e) => setPort(e.target.value)} /></label> : <>
+    {backend === "ollama" ? <label>Ollama port <input className="aya-modal-input aya-machines-port" type="number" min={1} max={65535} aria-label={`Ollama port for ${machine.id}`} value={port} disabled={busy} onChange={(e) => setPort(e.target.value)} /></label> : <>
       <label>API URL <input className="aya-modal-input" type="url" required aria-label={`API URL for ${machine.id}`} placeholder="http://host:8080/v1" value={url} disabled={busy} onChange={(e) => editUrl(e.target.value)} /></label>
       <div className="aya-machines-discovery" aria-label={`Endpoint discovery for ${machine.id}`}>
         <button className="aya-modal-btn" type="button" disabled={busy || discovering} onClick={() => void discover()}>{discovering ? "Searching this host…" : "Search again"}</button>

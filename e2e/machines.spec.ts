@@ -122,7 +122,44 @@ test.describe("three added", () => {
     await bar.click();
     await window.getByRole("dialog", { name: "Compute" }).getByRole("button", { name: "Manage" }).click();
     await expect(window.locator(".aya-machines-settings")).toBeVisible();
-    await expect(window.locator(".aya-settings-actions-note")).toHaveText("Machines are saved as you change them.");
+    await expect(window.locator(".aya-settings-actions-note")).toHaveText("Adding or removing a machine takes effect immediately. Use Save backend for each machine's settings.");
+    const form = window.getByRole("form", { name: "Backend for gpu-box" });
+    const backend = form.getByRole("combobox", { name: "Backend for gpu-box" });
+    const port = form.getByRole("spinbutton", { name: "Ollama port for gpu-box" });
+    const save = form.getByRole("button", { name: "Save backend" });
+    const [backendBox, portBox, saveBox] = await Promise.all([backend.boundingBox(), port.boundingBox(), save.boundingBox()]);
+    expect(backendBox && portBox && saveBox).toBeTruthy();
+    expect(Math.abs(backendBox!.y - portBox!.y)).toBeLessThan(4);
+    expect(Math.abs(portBox!.y - saveBox!.y)).toBeLessThan(4);
+    expect(portBox!.width).toBeLessThan(160);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setMinimumSize(320, 400));
+    for (const width of [640, 420, 320]) {
+      await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0]?.setContentSize(width, 720), width);
+      await expect.poll(() => window.evaluate(() => window.innerWidth)).toBe(width);
+      const bounds = await form.boundingBox();
+      for (const control of [backend, port, save]) {
+        await expect(control).toBeVisible();
+        const box = await control.boundingBox();
+        expect(box!.x).toBeGreaterThanOrEqual(bounds!.x - 1);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(bounds!.x + bounds!.width + 1);
+      }
+      expect((await backend.boundingBox())!.width).toBeGreaterThanOrEqual(150);
+      expect((await port.boundingBox())!.width).toBeGreaterThanOrEqual(90);
+      if (width <= 420) expect((await port.boundingBox())!.y).toBeGreaterThan((await backend.boundingBox())!.y + 4);
+      const overflow = await window.locator(".aya-settings-pane-shell").evaluate(el => ({ client: el.clientWidth, scroll: el.scrollWidth, overflowing: [...el.querySelectorAll('*')].filter(child => child.getBoundingClientRect().right > el.getBoundingClientRect().right + 1).map(child => `${child.tagName}.${child.className}`) }));
+      expect(overflow.scroll, JSON.stringify(overflow)).toBeLessThanOrEqual(overflow.client);
+      expect(await window.locator(".aya-settings-actions").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      if (SHOTS && width === 320) await window.screenshot({ path: join(SHOTS, "settings-narrow.png"), scale: "css" });
+    }
+    await app.evaluate(({ BrowserWindow }) => {
+      const main = BrowserWindow.getAllWindows()[0];
+      main?.setContentSize(800, 720);
+      main?.webContents.setZoomFactor(3);
+    });
+    await expect.poll(() => window.evaluate(() => window.innerWidth)).toBeLessThan(280);
+    expect(await window.locator(".aya-settings-pane-shell").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await window.locator(".aya-settings-actions").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.setZoomFactor(1));
     await shoot(app, window, "settings-added.png");
   });
 });

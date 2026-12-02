@@ -25,11 +25,35 @@ test("API settings keep credentials private; a served model stays visible with u
     if (!address || typeof address === "string") throw new Error("no API port");
     const url = `http://127.0.0.1:${address.port}`;
     const panel = await openMachinesSettings(window, app);
-    await panel.getByRole("combobox", { name: "Backend for darwine" }).selectOption("openai-compatible");
+    const backendSelect = panel.getByRole("combobox", { name: "Backend for darwine" });
+    const ollamaWidth = (await backendSelect.boundingBox())!.width;
+    await backendSelect.selectOption("openai-compatible");
+    expect(Math.abs((await backendSelect.boundingBox())!.width - ollamaWidth)).toBeLessThan(4);
+    await app.evaluate(({ BrowserWindow }) => {
+      const main = BrowserWindow.getAllWindows()[0];
+      main?.setMinimumSize(320, 400);
+      main?.setContentSize(320, 720);
+    });
+    await expect.poll(() => window.evaluate(() => window.innerWidth)).toBe(320);
+    expect(await window.locator(".aya-settings-pane-shell").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setContentSize(1200, 800));
     await panel.getByRole("textbox", { name: "API URL for darwine" }).fill(url);
     const password = panel.getByLabel("Bearer token for darwine");
     await expect(password).toHaveAttribute("type", "password");
     await password.fill(token);
+    await app.evaluate(({ BrowserWindow }) => {
+      const main = BrowserWindow.getAllWindows()[0];
+      main?.setContentSize(800, 720);
+      main?.webContents.setZoomFactor(3);
+    });
+    await expect.poll(() => window.evaluate(() => window.innerWidth)).toBeLessThan(280);
+    expect(await window.locator(".aya-settings-pane-shell").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await window.locator(".aya-settings-actions").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await app.evaluate(({ BrowserWindow }) => {
+      const main = BrowserWindow.getAllWindows()[0];
+      main?.webContents.setZoomFactor(1);
+      main?.setContentSize(1200, 800);
+    });
     await panel.getByRole("button", { name: "Save backend" }).click();
     await expect(panel.getByRole("status")).toHaveText("darwine configured: OpenAI-compatible API");
     await expect(password).toHaveValue("");

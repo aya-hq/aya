@@ -3557,6 +3557,7 @@ select.aya-modal-input {
 }
 .aya-machines-backend {
   flex-basis: 100%;
+  min-width: 0;
   display: grid;
   gap: 8px;
   padding: 6px 0 10px;
@@ -3567,6 +3568,20 @@ select.aya-modal-input {
   gap: 10px;
 }
 .aya-machines-backend .aya-modal-input { flex: 1; min-width: 0; }
+.aya-machines-backend--ollama {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 16px;
+}
+.aya-machines-backend-kind,
+.aya-machines-backend--ollama label { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+.aya-machines-backend-kind select.aya-modal-input { flex: 0 1 15rem; width: 15rem; min-width: min(10rem, 100%); max-width: 100%; }
+.aya-machines-backend--ollama .aya-machines-port { flex: 0 1 7.5rem; width: 7.5rem; min-width: min(6rem, 100%); max-width: 100%; }
+@media (max-width: 500px) {
+  .aya-settings-actions--compute { flex-wrap: wrap; }
+  .aya-settings-actions--compute .aya-settings-actions-note { flex: 0 0 100%; }
+}
 .aya-machines-discovery { display: grid; gap: 6px; }
 .aya-machines-discovery-candidate { display: flex; align-items: center; gap: 10px; }
 .aya-machines-discovery-candidate span { min-width: 0; overflow-wrap: anywhere; }

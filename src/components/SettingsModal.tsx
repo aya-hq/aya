@@ -421,13 +421,13 @@ export function SettingsModal({
           </div>
         </div>
 
-        <div className="aya-modal-actions aya-settings-actions" inert={showUsageConsent || showStatusConsent}>
+        <div className={`aya-modal-actions aya-settings-actions${activeTab === "machines" ? " aya-settings-actions--compute" : ""}`} inert={showUsageConsent || showStatusConsent}>
           {activeTab === "presets" ? (
             <button className="aya-modal-btn" onClick={resetPresetsToDefaults}>
               Reset presets to defaults
             </button>
           ) : activeTab === "machines" ? (
-            <span className="aya-settings-actions-note">Machines are saved as you change them.</span>
+            <span className="aya-settings-actions-note">Adding or removing a machine takes effect immediately. Use Save backend for each machine's settings.</span>
           ) : (
             <div />
           )}
