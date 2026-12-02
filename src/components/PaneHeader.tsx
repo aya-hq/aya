@@ -9,7 +9,8 @@
 import { createPortal } from "react-dom";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { PANE_MODE_SHORTCUT_LABEL, PANE_MODE_SWITCH_EVENT, type PaneMode, type PaneModeSwitchResult } from "../pane-mode";
-import { paneModeSwitching, paneModeWarned, setPaneModeMessage, usePaneModeTransition } from "../pane-mode-transition";
+import { paneModeSwitching, paneModeWarned, setPaneModeMessage } from "../pane-mode-transition";
+import { usePaneModeTransition } from "../hooks/usePaneModeTransition";
 
 export interface PaneModeSwitch {
   /** Switches the pane to its other mode; resolves to why it did not (a warning a second request overrides), or null. */

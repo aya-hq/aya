@@ -67,7 +67,7 @@ test("Settings uses icon tabs and focused panes", async ({ window, app }) => {
     "Themes",
     "Presets",
     "Snippets",
-    "Machines",
+    "Compute",
   ]) {
     await expect(tabs.filter({ hasText: label })).toBeVisible();
   }

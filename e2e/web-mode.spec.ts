@@ -417,8 +417,9 @@ test("Settings in Aya Web replaces desktop-only controls with clear availability
     await expect(settings.getByRole("button", { name: "Download model", exact: true })).toHaveCount(0);
     await expect(settings.getByText("Available in the desktop app.").last()).toBeVisible();
 
-    await settings.getByRole("tab", { name: "Machines" }).click();
-    await expect(settings.getByText("Machine settings are available in the desktop app.")).toBeVisible();
+    await settings.getByRole("tab", { name: "Compute" }).click();
+    await expect(settings.getByText("Machine and model server monitoring is available in the desktop app.")).toBeVisible();
+    await expect(settings.getByText("Compute settings are available in the desktop app.")).toBeVisible();
     await expect(settings.getByRole("button", { name: "Add", exact: true })).toHaveCount(0);
     expect(await page.locator('[data-testid="machines-toggle"]').count()).toBe(0);
 

@@ -411,7 +411,7 @@ function modelLines(s: MachineStatus, port: number, now: Date): string[] {
 }
 
 export function formatMachines(views: MachineView[], now = new Date()): string {
-  if (views.length === 0) return 'no machines yet; add one in Settings > Machines or with aya machines add "<sentence>"\n';
+  if (views.length === 0) return 'no machines yet; add one in Settings > Compute or with aya machines add "<sentence>"\n';
   const idWidth = Math.max(...views.map((v) => v.id.length));
   const pad = " ".repeat(idWidth + 2);
   const lines: string[] = [];

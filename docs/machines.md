@@ -1,4 +1,4 @@
-# Machines
+# Compute
 
 One list of the user's own machines running Ollama or an OpenAI-compatible API, for any pane, team or not.
 Aya shows each one's state and who claimed it. It never loads, unloads or calls a model.
@@ -25,9 +25,9 @@ So the first need is to see every machine at a glance and to say who is using on
 
 ## Where you see it
 
-**Status bar.** Once a machine is added, the status bar shows one machines icon, so six machines never fill the bar. Its tooltip and accessible name say each machine's state in words, for example `Machines: athena ready, claimed; mini unreachable`. With no machine added, there is no icon. The item polls every 30 s while Aya is visible; a slow answer that arrives after a newer one is dropped.
+**Status bar.** Once a machine is added, the status bar shows one machines icon, so six machines never fill the bar. Its tooltip and accessible name say each machine's state in words, for example `Compute: athena ready, claimed; mini unreachable`. With no machine added, there is no icon. The item polls every 30 s while Aya is visible; a slow answer that arrives after a newer one is dropped.
 
-**Popover.** Clicking the icon opens a popover titled with how many machines are ready, for example `Machines · 1 of 6 ready · checked 13:14`. Ready machines come first, each in full:
+**Popover.** Clicking the icon opens a popover titled with how many machines are ready, for example `Compute · 1 of 6 ready · checked 13:14`. Ready machines come first, each in full:
 
 - a green dot, the name and the GPU (or CPU) model; a ready machine needs no word;
 - GPU use and VRAM, or load and RAM when there is no NVIDIA GPU (`load 8.8 on 18 CPUs`), plus how the machine is reached;
@@ -40,9 +40,9 @@ Each remote machine has Terminal: it opens a tab in the active project that runs
 
 The popover's text can be selected and copied; each line pastes as one line, without the button labels.
 
-Manage opens Settings > Machines.
+Manage opens Settings > Compute.
 
-**Settings > Machines.** This tab is for setup only:
+**Settings > Compute.** This tab is for setup only:
 
 - the added machines, each with Remove;
 - one field that takes the same sentence as the CLI (`athena`, `user@host`, `local`, `port 11435`);
@@ -88,7 +88,7 @@ Per-model memory is labelled `reported by Ollama`: it comes from `/api/ps` and c
 
 ## Data
 
-Ollama remains the default for existing version 1 registries. An optional `api: { baseUrl }` selects one OpenAI-compatible backend instead. Settings > Machines edits the backend, URL and bearer token. Model IDs from `GET /v1/models` are labelled `served by API`; the API does not report loaded memory or expiry.
+Ollama remains the default for existing version 1 registries. An optional `api: { baseUrl }` selects one OpenAI-compatible backend instead. Settings > Compute edits the backend, URL and bearer token. Model IDs from `GET /v1/models` are labelled `served by API`; the API does not report loaded memory or expiry.
 
 Selecting OpenAI-compatible API with an empty URL starts read-only endpoint discovery for that machine. Local machines use loopback; SSH aliases are resolved by local `ssh -G`, using only the validated hostname. Discovery disables forwards, proxies, canonicalization and the shell used by `Match exec`; aliases depending on such commands need a manual URL. It checks HTTP `/v1/models` on ports 8080, 8000, 1234 and 5000, concurrently with a 1.5 s deadline and 256 KB response limit per port. It uses no token or browser cookies, follows no redirects, and never scans a subnet or reads server configuration.
 

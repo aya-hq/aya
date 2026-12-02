@@ -40,7 +40,7 @@ test("API settings keep credentials private; a served model stays visible with u
     expect(statSync(join(seeded.ayaHome, "machines-auth.json")).mode & 0o777).toBe(0o600);
     await window.keyboard.press("Escape");
     await window.getByTestId("machines-toggle").click();
-    const popover = window.getByRole("dialog", { name: "Machines" });
+    const popover = window.getByRole("dialog", { name: "Compute" });
     await expect(popover).toContainText("API available (OpenAI-compatible)");
     await expect(popover).toContainText("qwen3.8-27b · served by API");
     await expect(popover).toContainText("GPU telemetry unavailable");
@@ -60,8 +60,8 @@ test("API settings keep credentials private; a served model stays visible with u
     expect(JSON.parse(readFileSync(join(seeded.ayaHome, "machines-auth.json"), "utf8")).entries).toEqual([]);
     await window.keyboard.press("Escape");
     await window.getByTestId("machines-toggle").click();
-    await expect(window.getByRole("dialog", { name: "Machines" })).toContainText("API authentication failed");
-    await expect(window.getByRole("dialog", { name: "Machines" }).getByText("API authentication failed", { exact: true })).toHaveCount(1);
+    await expect(window.getByRole("dialog", { name: "Compute" })).toContainText("API authentication failed");
+    await expect(window.getByRole("dialog", { name: "Compute" }).getByText("API authentication failed", { exact: true })).toHaveCount(1);
     expect(received).toContain(undefined);
   } finally { api.closeAllConnections(); await new Promise<void>((r) => api.close(() => r())); }
 });
@@ -156,7 +156,7 @@ test("LAN transport failure offers macOS Local Network settings once, without ch
   });
   await window.evaluate(() => window.dispatchEvent(new Event("aya:machines-changed")));
   await window.getByTestId("machines-toggle").click();
-  const popover = window.getByRole("dialog", { name: "Machines" });
+  const popover = window.getByRole("dialog", { name: "Compute" });
   await expect(popover.getByText("API host unreachable", { exact: true })).toHaveCount(1);
   const settings = popover.getByRole("button", { name: "Privacy & Security settings" });
   if (await window.evaluate(() => window.aya.platform) === "darwin") {
@@ -229,7 +229,7 @@ test("the machines popover refreshes when Aya's window regains focus", async ({ 
     const url = `http://127.0.0.1:${address.port}`;
     await window.evaluate((u) => window.aya.machinesConfigure(["configure", "darwine", "openai-compatible", u]), url);
     await window.getByTestId("machines-toggle").click();
-    const popover = window.getByRole("dialog", { name: "Machines" });
+    const popover = window.getByRole("dialog", { name: "Compute" });
     await expect(popover).toContainText("first-model · served by API");
     model = "second-model";
     // The status poll runs every 30 s, so only focus can refresh this soon. Main reuses a probe for 3 s: focus until it shows.

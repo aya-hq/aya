@@ -4,7 +4,7 @@ import { expect, type ElectronApplication, type Page } from "@playwright/test";
 import { test } from "./fixtures";
 import { openMachinesSettings, seedBase, THREE_MACHINES } from "./helpers/machines";
 
-// Machines: the status bar item and its popover, and Settings > Machines for setup.
+// Machines: the status bar item and its popover, and Settings > Compute for setup.
 // ssh is e2e/helpers/fake-ssh-machines.cjs (fixed answers, every call logged); no real host, no model touched.
 
 const SHOTS = process.env.AYA_MACHINES_SHOTS;
@@ -27,6 +27,7 @@ test.describe("none added", () => {
   test("no status bar item; Settings suggests hosts without connecting, Add saves with no dialog, Remove takes it out", async ({ app, window, seeded }) => {
     await expect(window.getByTestId("machines-toggle")).toHaveCount(0);
     const panel = await openMachinesSettings(window, app);
+    await expect(window.getByText("Monitor local and remote computers, GPU and memory use, model servers, and claims in the status bar. Aya never loads or unloads a model.")).toBeVisible();
     await expect(panel).toContainText("No machines yet.");
     const suggested = panel.locator(".aya-settings-suggested-btn");
     await expect(suggested).toHaveText(["Add this machine", "Add gpu-box", "Add mini-lab", "Add old-server", "Add me@devbox"]);
@@ -58,7 +59,7 @@ test.describe("none added", () => {
     await expect(panel).toContainText("ssh mini-lab · Ollama port 11435");
 
     await window.keyboard.press("Escape");
-    await expect(window.getByTestId("machines-toggle")).toHaveAccessibleName(/^Machines: gpu-box ready; mini-lab /);
+    await expect(window.getByTestId("machines-toggle")).toHaveAccessibleName(/^Compute: gpu-box ready; mini-lab /);
 
     const again = await openMachinesSettings(window, app);
     await again.getByRole("listitem").filter({ hasText: "mini-lab" }).getByRole("button", { name: "Remove" }).click();
@@ -72,16 +73,16 @@ test.describe("three added", () => {
 
   test("the status bar icon names each state in its name and tooltip; the popover says what is loaded and who claimed it; Release clears the claim", async ({ app, window, seeded }) => {
     const bar = window.getByTestId("machines-toggle");
-    await expect(bar).toHaveAccessibleName("Machines: gpu-box ready, claimed; mini-lab ollama not running; old-server unreachable");
+    await expect(bar).toHaveAccessibleName("Compute: gpu-box ready, claimed; mini-lab ollama not running; old-server unreachable");
     // The bar shows the icon only, so many machines never fill it; their states are in the name, the tooltip and the popover.
     await expect(bar).toHaveText("dns");
-    await expect(bar).toHaveAttribute("title", "Machines: gpu-box ready, claimed; mini-lab ollama not running; old-server unreachable");
+    await expect(bar).toHaveAttribute("title", "Compute: gpu-box ready, claimed; mini-lab ollama not running; old-server unreachable");
 
     await bar.click();
-    const popover = window.getByRole("dialog", { name: "Machines" });
+    const popover = window.getByRole("dialog", { name: "Compute" });
     const entries = popover.getByTestId("machine-entry");
     await expect(entries).toHaveCount(3);
-    await expect(popover).toContainText(/^Machines · 1 of 3 ready · checked \d\d:\d\d/);
+    await expect(popover).toContainText(/^Compute · 1 of 3 ready · checked \d\d:\d\d/);
     // The ready machine in full; each one in trouble is one line with its reason.
     await expect(entries.nth(0)).toContainText("gpu-box · RTX 4090");
     await expect(entries.nth(0)).not.toContainText("Ready");
@@ -95,7 +96,7 @@ test.describe("three added", () => {
 
     await entries.nth(0).getByRole("button", { name: "Release" }).click();
     await expect(entries.nth(0)).not.toContainText("Claimed");
-    await expect(bar).toHaveAccessibleName("Machines: gpu-box ready; mini-lab ollama not running; old-server unreachable");
+    await expect(bar).toHaveAccessibleName("Compute: gpu-box ready; mini-lab ollama not running; old-server unreachable");
     expect(JSON.parse(readFileSync(join(seeded.ayaHome, "machines.json"), "utf8")).machines[0].claim).toBeUndefined();
 
     // Terminal opens a tab running ssh to that machine, the first step of any fix there. The pane's ssh is the
@@ -115,11 +116,11 @@ test.describe("three added", () => {
       .poll(() => app.evaluate(() => ((globalThis as { machineSpawns?: { command: string }[] }).machineSpawns ?? []).map((r) => r.command)))
       .toContain("ssh -- 'mini-lab'");
     await bar.click();
-    await expect(window.getByRole("dialog", { name: "Machines" })).toBeVisible();
+    await expect(window.getByRole("dialog", { name: "Compute" })).toBeVisible();
     await window.keyboard.press("Escape");
     await expect(popover).toHaveCount(0);
     await bar.click();
-    await window.getByRole("dialog", { name: "Machines" }).getByRole("button", { name: "Manage" }).click();
+    await window.getByRole("dialog", { name: "Compute" }).getByRole("button", { name: "Manage" }).click();
     await expect(window.locator(".aya-machines-settings")).toBeVisible();
     await expect(window.locator(".aya-settings-actions-note")).toHaveText("Machines are saved as you change them.");
     await shoot(app, window, "settings-added.png");
@@ -153,7 +154,7 @@ test.describe("API up, SSH telemetry down", () => {
     });
     await window.evaluate(() => window.dispatchEvent(new Event("aya:machines-changed")));
     await bar.click();
-    const entry = window.getByRole("dialog", { name: "Machines" }).getByTestId("machine-entry");
+    const entry = window.getByRole("dialog", { name: "Compute" }).getByTestId("machine-entry");
     await expect(entry.locator(".aya-machines-state--warn")).toHaveText("Host telemetry unavailable: ssh: Host key verification failed. Verify the host key once in a terminal: ssh api-box");
     await expect(entry).toContainText("API available (OpenAI-compatible)");
   });

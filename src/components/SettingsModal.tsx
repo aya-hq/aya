@@ -253,7 +253,7 @@ export function SettingsModal({
     { id: "intelligence", label: "Intelligence", icon: "auto_awesome", dirty: false },
     { id: "updates", label: "Updates", icon: "system_update", dirty: false },
     { id: "diagnostics", label: "Diagnostics", icon: "monitor_heart", dirty: false },
-    { id: "machines", label: "Machines", icon: "dns", dirty: false },
+    { id: "machines", label: "Compute", icon: "dns", dirty: false },
     // Only while the board is on (General); off, Settings looks as it did before.
     ...(kanbanEnabled ? [{ id: "kanban" as const, label: "Kanban", icon: "view_kanban", dirty: false }] : []),
     { id: "themes", label: "Themes", icon: "palette", dirty: themesDirty },
@@ -374,13 +374,13 @@ export function SettingsModal({
 
             {activeTab === "machines" && (
               <section className="aya-settings-pane">
-                <SettingsHeader icon="dns" title="Machines">
+                <SettingsHeader icon="dns" title="Compute">
                   {isWeb
-                    ? "Machine servers are configured from the desktop app."
-                    : "Your model servers: Ollama or an OpenAI-compatible API. Their state shows in the status bar; Aya never loads or unloads a model."}
+                    ? "Machine and model server monitoring is available in the desktop app."
+                    : "Monitor local and remote computers, GPU and memory use, model servers, and claims in the status bar. Aya never loads or unloads a model."}
                 </SettingsHeader>
                 {isWeb ? (
-                  <div className="aya-modal-hint">Machine settings are available in the desktop app.</div>
+                  <div className="aya-modal-hint">Compute settings are available in the desktop app.</div>
                 ) : (
                   <MachinesSettings />
                 )}

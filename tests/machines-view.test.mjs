@@ -63,7 +63,7 @@ test("a claim says what for, who, which pane and since when; its age once it is 
 test("the status bar button names every machine's state in words", () => {
   const down = status({ reachable: false, error: "x", gpus: [] });
   const claim = { by: "u", purpose: "p", since: NOW.toISOString() };
-  assert.equal(barLabel([view(status(), { claim }), view(down, { id: "mini" })]), "Machines: athena ready, claimed; mini unreachable");
+  assert.equal(barLabel([view(status(), { claim }), view(down, { id: "mini" })]), "Compute: athena ready, claimed; mini unreachable");
 });
 
 test("the add answer in Settings is a sentence, not the CLI's draft", () => {

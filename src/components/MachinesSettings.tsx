@@ -1,4 +1,4 @@
-// Settings > Machines: setup only. Add and remove machines here; their live state is the status bar's item.
+// Settings > Compute: setup only. Add and remove machines here; their live state is the status bar's item.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiCandidate, KnownHost, MachineSetup } from "../types";
