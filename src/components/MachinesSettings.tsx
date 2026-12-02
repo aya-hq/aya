@@ -61,11 +61,11 @@ function BackendEditor({ machine, busy, save, onDirtyChange }: { machine: Machin
     else if (backend === "openai-compatible" && clear) argv.push("--clear-token");
     void save(argv, backend === "openai-compatible" && token ? token : undefined).then(() => { setToken(""); setClear(false); }).catch(() => {});
   }}>
-    <label className="aya-machines-backend-kind">Backend <select className="aya-modal-input" aria-label={`Backend for ${machine.id}`} value={backend} disabled={busy} onChange={(e) => { invalidateDiscovery(); credentialsEdited.current = false; setBackend(e.target.value); setToken(""); setClear(false); }}>
+    <label className="aya-machines-backend-kind"><span>Backend</span> <select className="aya-modal-input" aria-label={`Backend for ${machine.id}`} value={backend} disabled={busy} onChange={(e) => { invalidateDiscovery(); credentialsEdited.current = false; setBackend(e.target.value); setToken(""); setClear(false); }}>
       <option value="ollama">Ollama</option><option value="openai-compatible">OpenAI-compatible API</option>
     </select></label>
     {backend === "ollama" ? <label>Ollama port <input className="aya-modal-input aya-machines-port" type="number" min={1} max={65535} aria-label={`Ollama port for ${machine.id}`} value={port} disabled={busy} onChange={(e) => setPort(e.target.value)} /></label> : <>
-      <label>API URL <input className="aya-modal-input" type="url" required aria-label={`API URL for ${machine.id}`} placeholder="http://host:8080/v1" value={url} disabled={busy} onChange={(e) => editUrl(e.target.value)} /></label>
+      <label className="aya-machines-backend-field"><span>API URL</span> <input className="aya-modal-input" type="url" required aria-label={`API URL for ${machine.id}`} placeholder="http://host:8080/v1" value={url} disabled={busy} onChange={(e) => editUrl(e.target.value)} /></label>
       <div className="aya-machines-discovery" aria-label={`Endpoint discovery for ${machine.id}`}>
         <button className="aya-modal-btn" type="button" disabled={busy || discovering} onClick={() => void discover()}>{discovering ? "Searching this host…" : "Search again"}</button>
         <div className="aya-modal-hint">Checks four common ports on this machine, without a token. You can also enter the URL manually.</div>
@@ -75,7 +75,7 @@ function BackendEditor({ machine, busy, save, onDirtyChange }: { machine: Machin
           <button className="aya-modal-btn" type="button" disabled={busy} onClick={() => editUrl(c.baseUrl)} aria-label={`Use ${c.baseUrl}`}>Use endpoint</button>
         </div>)}
       </div>
-      <label>Bearer token <input className="aya-modal-input" type="password" autoComplete="new-password" aria-label={`Bearer token for ${machine.id}`} value={token} disabled={busy} onChange={(e) => { credentialsEdited.current = true; setToken(e.target.value); setClear(false); }} /></label>
+      <label className="aya-machines-backend-field"><span>Bearer token</span> <input className="aya-modal-input" type="password" autoComplete="new-password" aria-label={`Bearer token for ${machine.id}`} value={token} disabled={busy} onChange={(e) => { credentialsEdited.current = true; setToken(e.target.value); setClear(false); }} /></label>
       <div className="aya-modal-hint">{machine.api?.tokenConfigured && url === machine.api.baseUrl ? clear ? "Saved token will be cleared on Save backend." : <>
         Token saved. {machine.api.savedTokenPreview && <>Saved token: <code>{machine.api.savedTokenPreview}</code>. </>}Leave blank to keep it for this URL.
       </> : "No token saved for this URL. Leave blank for an API without authentication."}</div>
