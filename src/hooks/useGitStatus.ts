@@ -6,6 +6,8 @@ import { GIT_STATUS_POLL_INTERVAL_MS } from "../ui-timing";
 import { gitContextCwd } from "../worktree";
 import type { GitHubLink, ProjectConfig, TerminalState, WorktreeStatus } from "../types";
 
+const NO_WORKTREES: WorktreeStatus[] = [];
+
 interface GitStatusOptions {
   projects: ProjectConfig[];
   activeProjectId: string | null;
@@ -39,8 +41,10 @@ export function useGitStatus({
   // (not loaded once per project switch) because an agent asked to "work in a
   // worktree" creates one mid-session — it has to show up without a restart.
   // Feeds the status bar's checkout picker; the sidebar's worktree grouping and
-  // launcher target additionally require the experimental flag.
-  const [worktrees, setWorktrees] = useState<WorktreeStatus[]>([]);
+  // launcher target additionally require the experimental flag. Tagged with the
+  // project it was read for, so after a switch the previous project's list
+  // neither shows nor unpins the new project's pin.
+  const [worktreeRead, setWorktreeRead] = useState<{ slug: string; list: WorktreeStatus[] } | null>(null);
   // Bumped after a create/remove so the poll effect re-fires immediately;
   // without it a freshly created worktree would wait out the poll interval.
   const [worktreeNudge, setWorktreeNudge] = useState(0);
@@ -63,6 +67,7 @@ export function useGitStatus({
     const base = projectFallbacks[project.slug] ?? project.directory;
     return gitContextCwd(base, activeTerminal?.cwd);
   }, [activeProjectId, projects, projectFallbacks, activeTerminal?.cwd, findProject]);
+  const worktrees = activeProjectCheckout && worktreeRead?.slug === activeProjectId ? worktreeRead.list : NO_WORKTREES;
 
   // Follow the console: read the active terminal's REAL cwd (a `cd` — or an
   // agent that made itself a worktree and moved into it — leaves the spawn cwd
@@ -115,16 +120,13 @@ export function useGitStatus({
   // back. `git worktree list` is ~8ms and the per-worktree status calls only
   // run when there is more than one checkout to tell apart.
   useEffect(() => {
-    if (!activeProjectCheckout) {
-      setWorktrees([]);
-      return;
-    }
+    if (!activeProjectId || !activeProjectCheckout) return;
     const task = createPollingTask(() => window.aya.getGitWorktreeStatus(activeProjectCheckout), list => {
-      setWorktrees(prev => samePollPayload(prev, list) ? prev : list);
+      setWorktreeRead(prev => prev?.slug === activeProjectId && samePollPayload(prev.list, list) ? prev : { slug: activeProjectId, list });
     });
     const stop = pollVisible(task.refresh, GIT_STATUS_POLL_INTERVAL_MS);
     return () => { stop(); task.stop(); };
-  }, [activeProjectCheckout, worktreeNudge, pollVisible, samePollPayload]);
+  }, [activeProjectId, activeProjectCheckout, worktreeNudge, pollVisible, samePollPayload]);
 
   // Drop a pin whose worktree is gone (removed, or the project now points at a
   // different repo). Left in place it would aim the whole git surface at a dead
