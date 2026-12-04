@@ -402,6 +402,22 @@ for (const [name, setup, refusal] of [
   });
 }
 
+test("a direct send that fails leaves the card with its previous pane, which is not told to stop", async () => {
+  const fx = makeDispatchFixture();
+  try {
+    await addBoardCard(fx.home, fx.project, { title: "Existing task" });
+    await fx.call("board:send-to-pane", { cardId: "t-1", targetId: "pane-1" });
+    fx.failDelivery(new Error("pane is waiting for user approval"));
+    await assert.rejects(fx.call("board:send-to-pane", { cardId: "t-1", targetId: "pane-2" }), /user approval/);
+    fx.failDelivery(undefined);
+    await fx.flush();
+    const [card] = (await getBoard(fx.home, fx.project)).cards;
+    assert.equal(card.claim.paneId, "pane-1");
+    assert.equal(card.assignee, "Claude 1");
+    assert.equal(fx.sent.length, 1, "only the first task prompt was delivered");
+  } finally { fx.cleanup(); }
+});
+
 test("a held recipient does not block withdrawal; its notice survives restart and is retried", async () => {
   const fx = makeDispatchFixture();
   try {
