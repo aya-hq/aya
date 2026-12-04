@@ -1,5 +1,5 @@
-import type { HarnessSearchHit,HarnessSearchRequest } from '../shared/ipc-types';
-export type { HarnessSearchHit,HarnessSearchRequest } from '../shared/ipc-types';
+import type { HarnessSearchHit,HarnessSearchRequest,HarnessSearchResult } from '../shared/ipc-types';
+export type { HarnessSearchHit,HarnessSearchRequest,HarnessSearchResult } from '../shared/ipc-types';
 // Harness-aware search ("History" mode of the in-pane find bar, experimental).
 //
 // Claude Code and Codex already persist every session as JSONL on disk —
@@ -22,19 +22,6 @@ import { scanJsonlLinesReverse } from "./bounded-file-read";
 import { claudeProjectDirName } from "./claude-session";
 import { DEFAULT_CLAUDE_CONFIG_DIR,expandUserPath } from "./usage";
 import { CODEX_SESSIONS_SUBDIR,DEFAULT_CODEX_HOME } from "./usage-codex";
-
-export interface HarnessSearchResult {
-  hits: HarnessSearchHit[];
-  coverage: {
-    partial: boolean;
-    /** Oldest message timestamp examined, or the session's modified time. */
-    searchedBackTo?: string;
-    /** Some messages exceeded the safe per-line search limit. */
-    longMessagesSkipped?: boolean;
-    /** The global hit cap stopped the search; value is the number returned. */
-    hitLimitReached?: number;
-  };
-}
 
 // Newest sessions to search per query — bounds worst-case parse cost when a
 // project has months of history. The freshest sessions are what per-tab

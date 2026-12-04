@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import ts from 'typescript';
-import { readFileSync, existsSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { resolve, dirname, join } from 'node:path';
 const files = new Map();
 function source(file) {
   file = resolve(file);
@@ -63,4 +63,19 @@ test('core API, project, preset and team exports cannot drift back into copies',
     assert.ok(a.node === b.node, `${name} has distinct declarations`);
     assert.ok(a.file.includes('/shared/'), name);
   }
+});
+
+// Main-only projections that keep fields the bridge must not carry (tokens, probe internals).
+const BACKEND_PROJECTIONS = new Set(['Machine', 'MachineSetup', 'MachineView', 'MachineStatus']);
+
+test('no main or renderer module declares its own copy of a shared wire type', () => {
+  const names = new Set(shared.flatMap(file => source(file).statements
+    .filter(node => ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)).map(node => node.name.text)));
+  const copies = readdirSync('electron', { recursive: true }).map(file => join('electron', file))
+    .concat(readdirSync('src', { recursive: true }).map(file => join('src', file)))
+    .filter(file => /\.tsx?$/.test(file) && !file.endsWith('.d.ts'))
+    .flatMap(file => source(file).statements
+      .filter(node => (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) && names.has(node.name.text) && !BACKEND_PROJECTIONS.has(node.name.text))
+      .map(node => `${file}: ${node.name.text}`));
+  assert.deepEqual(copies, []);
 });

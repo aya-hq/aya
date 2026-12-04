@@ -2,10 +2,7 @@ import { constants, promises as fs } from "node:fs";
 import * as path from "node:path";
 import { PROJECT_AYA_DIRNAME } from "./paths";
 import { normalizePreset, type Preset } from "./presets";
-
-export interface RepoProjectConfig {
-  presets: Preset[];
-}
+import type { RepoProjectConfig } from "../shared/project-team-types";
 
 // project.json comes from a cloned repository, so it is read as untrusted: a few launchers fit in far less.
 const MAX_PROJECT_JSON_BYTES = 256 * 1024;

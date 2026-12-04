@@ -1,4 +1,4 @@
-import type { GitCommitResult,GitMutationResult } from '../shared/ipc-types';
+import type { GitChangedFile,GitCommitResult,GitMutationResult } from '../shared/ipc-types';
 import { mapConcurrent } from "./bounded-map";
 export type { GitCommitResult,GitMutationResult } from '../shared/ipc-types';
 // Lightweight git info for the status bar. We shell out to `git` because we
@@ -484,12 +484,6 @@ export async function workingTreeState(directory: string): Promise<string | null
     }
     return hash.digest('hex');
   } catch { return null; }
-}
-
-export interface GitChangedFile {
-  status: string;
-  path: string;
-  originalPath?: string;
 }
 
 export function parseGitPorcelain(status: string): GitChangedFile[] {
