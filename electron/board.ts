@@ -1046,17 +1046,14 @@ function hhmm(iso: string): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+/** With `deliver`, claim and delivery share one lock: a task that never reached the pane saves the
+ *  board as read back, so the card stays with its owner and the queued withdrawal is dropped. */
 export function claimBoardCard(
   ayaHome: string,
   project: Pick<ProjectConfig, "slug" | "directory">,
   cardId: string,
-  claimant: {
-    paneId?: string;
-    paneName: string;
-    replace?: boolean;
-    pendingStart?: boolean;
-    now?: Date;
-  },
+  claimant: { paneId?: string; paneName: string; replace?: boolean; pendingStart?: boolean; now?: Date },
+  deliver?: (card: KanbanCard) => Promise<unknown>,
 ): Promise<{ board: BoardSnapshot; card: KanbanCard; previous: KanbanCard; tookOver?: KanbanClaim }> {
   return serial(project.slug, async () => {
     const current = await loadBoardUnlocked(ayaHome, project);
@@ -1094,12 +1091,13 @@ export function claimBoardCard(
     const cards = current.cards.map((c) => (c.id === target.id ? updated : c));
     const board = await saveBoardUnlocked(ayaHome, project, current, { cards });
     notifyBoardChanged(project.slug);
-    return {
-      board,
-      card: updated,
-      previous: target,
-      ...(held && !isOwn ? { tookOver: held } : {}),
-    };
+    try { await deliver?.(updated); }
+    catch (error) {
+      if (!inputMayHaveBeenWritten(error)) await saveBoardUnlocked(ayaHome, project, current, { cards: current.cards });
+      notifyBoardChanged(project.slug);
+      throw error;
+    }
+    return { board, card: updated, previous: target, ...(held && !isOwn ? { tookOver: held } : {}) };
   });
 }
 
