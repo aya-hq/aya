@@ -129,10 +129,8 @@ export class TeamRunner {
     if (notReady.length) return { started: false, delivered: [], held: notReady, task: null };
     const owed = task && recipient ? { to: recipient, text: task.text, ...(by ? { from: by } : {}), after: (await store.log()).at(-1)?.id ?? 0 } : null;
     if (owed) await store.setPendingTask(owed);
-    await store.setPaused(false);
-    const paused = store.pausedSince();
+    const paused = await this.unpause(project, store);
     if (by && pausedBy === by) await systemLine(store, by, `${by} (the lead) resumed the team it paused`);
-    await this.freshProgress(project, store);
     const result: TeamStartResult = { started: true, delivered: [], held: [], task: null };
     for (const role of team.roles) {
       const held = await this.deliveryTest(project, store, team, role.id, paused);
@@ -158,10 +156,8 @@ export class TeamRunner {
   private async typeOwedTask(project: ProjectConfig, store: TeamStore, team: TeamDefinition, paused?: () => boolean): Promise<void> {
     const task = await store.pendingTask();
     if (!task) return;
-    const { after } = task;
-    const text = oneLine(task.text);
-    const from = task.from ?? TEAM_USER_SENDER;
-    const logged = after === undefined ? undefined : (await store.log()).find((m) => m.id > after && m.from === from && m.to === task.to && m.text === text);
+    const { after, to, from = TEAM_USER_SENDER } = task;
+    const logged = after === undefined ? undefined : (await store.log()).find((m) => m.id > after && m.from === from && m.to === to && m.text === oneLine(task.text));
     if (!logged) return void (await this.typeTask(project, store, team, task, paused));
     await store.setPendingTask(null);
     if ((await store.owed(task.to)).some((m) => m.id === logged.id)) await typeLogged(this.deps, project, store, team.name, logged, { cancelled: paused });
@@ -197,9 +193,13 @@ export class TeamRunner {
     return this.deliveryTest(project, store, team, roleId, paused);
   }
 
-  private async freshProgress(project: ProjectConfig, store: TeamStore): Promise<void> {
+  /** Unpauses with fresh progress; the result turns true at a Pause from the unpause's start, one during its write too. */
+  private async unpause(project: ProjectConfig, store: TeamStore): Promise<() => boolean> {
+    const paused = store.pausedSince();
+    await store.setPaused(false);
     await resetProgress(store, await this.deps.headCommit(project.directory), new Date(this.now()).toISOString());
     await store.clearSilenceRoundAt();
+    return paused;
   }
 
   private cancel(key: string): void {
@@ -253,9 +253,7 @@ export class TeamRunner {
   resume(slug: string, name: string): Promise<void> {
     return this.turns(teamKey(slug, name), async () => {
       const { project, store, team } = await this.open(slug, name);
-      await store.setPaused(false);
-      const paused = store.pausedSince();
-      await this.freshProgress(project, store);
+      const paused = await this.unpause(project, store);
       await this.typeOwedTask(project, store, team, paused);
       if (!paused()) await this.arm(slug, name, team, store, "fresh");
     });
