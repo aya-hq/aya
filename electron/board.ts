@@ -471,7 +471,7 @@ async function saveBoardUnlocked(
   source = read.source,
 ): Promise<BoardSnapshot> {
   if ((await hasRepoBoardFile(project.directory)) !== (read.source === "repo")) {
-    throw new Error("The board's .aya/board.json appeared or went away while it was being changed; nothing was saved.");
+    throw new Error("The board moved into or out of the project while it was being changed; nothing was saved. Try again.");
   }
   const { columns, cards, archivedCards } = { ...read, ...changes };
   const useRepo = source === "repo";
