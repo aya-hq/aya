@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {
   mkdtemp,
   readdir,
+  chmod,
   readFile,
   rm,
   stat,
@@ -67,6 +68,23 @@ test("overwrites an existing file atomically (no leftover .tmp)", async () => {
       `expected only the target file, got: ${remaining.join(", ")}`,
     );
   } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("keeps the replaced file's mode, and a given mode wins exactly, umask aside", async () => {
+  const dir = await makeTmpDir();
+  const umask = process.umask(0o022);
+  try {
+    const target = path.join(dir, "config.toml");
+    await writeFile(target, "old");
+    await chmod(target, 0o600);
+    await writeFileAtomic(target, "new");
+    assert.equal((await stat(target)).mode & 0o777, 0o600);
+    await writeFileAtomic(target, "#!/bin/sh", 0o775);
+    assert.equal((await stat(target)).mode & 0o777, 0o775);
+  } finally {
+    process.umask(umask);
     await rm(dir, { recursive: true, force: true });
   }
 });

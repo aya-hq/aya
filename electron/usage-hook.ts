@@ -305,11 +305,9 @@ async function install(): Promise<UsageHookStatus> {
     const settingsPath = settingsFileForConfigDir(dir);
     const settings = await readSettingsFile(settingsPath);
     const next = withStatusLine(withoutLegacyStopHook(settings, dir), dir);
-    await fs.mkdir(path.dirname(settingsPath), { recursive: true });
     await writeFileAtomic(settingsPath, JSON.stringify(next, null, 2) + "\n");
   }
-  await writeFileAtomic(HOOK_SCRIPT_FILE, hookScriptSource(USAGE_FILE));
-  await fs.chmod(HOOK_SCRIPT_FILE, EXECUTABLE_FILE_MODE);
+  await writeFileAtomic(HOOK_SCRIPT_FILE, hookScriptSource(USAGE_FILE), EXECUTABLE_FILE_MODE);
   return usageHookStatus();
 }
 
@@ -349,8 +347,7 @@ export async function refreshInstalledScript(file: string, source: string): Prom
     return;
   }
   if (current === source) return;
-  await writeFileAtomic(file, source);
-  await fs.chmod(file, EXECUTABLE_FILE_MODE);
+  await writeFileAtomic(file, source, EXECUTABLE_FILE_MODE);
 }
 
 /** At launch: an installed, out-of-date script is rewritten and a leftover endpoint Stop hook from an older build
