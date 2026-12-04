@@ -162,23 +162,14 @@ function newFlight(): [SpawnFlight, () => void] {
   const done = new Promise<void>((resolve) => (settle = resolve));
   return [{ abort: new AbortController(), cancelled: false, done }, settle];
 }
-// Waiters for input parked on an in-flight spawn. Buffering is not delivery: a
-// failed spawn discards the queue, so each waiter gets the real outcome.
-const spawnWaiters = new Map<string, ((delivered: boolean) => void)[]>();
-
-/** Settle the parked waiters; `delivered` = the queue reached a live PTY. */
-function settleSpawnWaiters(ptyId: string, delivered: boolean): void {
-  const waiters = spawnWaiters.get(ptyId);
-  if (!waiters) return;
-  spawnWaiters.delete(ptyId);
-  for (const resolve of waiters) resolve(delivered);
-}
 // Keystrokes that arrived while a spawn was still in flight. A real tty buffers
 // what you type before the shell has read it; dropping it here instead meant a
 // command typed into a pane that looked ready vanished with no echo and no
 // error. Held only across the spawn window: once the PTY registers, these are
 // written in order and the map entry is gone (see spawnPty's flush + finally).
-const pendingWrites = new Map<string, string[]>();
+// Buffering is not delivery: each chunk settles with its own write's outcome,
+// and a chunk the window discards settles false.
+const pendingWrites = new Map<string, { data: string; settle: (delivered: boolean) => void }[]>();
 // Bound per id, so a spawn that never completes (or a paste into a pane whose
 // command hangs in preflight) cannot grow the host's memory without limit.
 // Well above any realistic burst of typing; a chunk past it is refused whole.
@@ -455,7 +446,7 @@ export function __testClearOutputBuffers(): void {
  *  the spawn is still in flight. */
 export function __testPendingWrites(ptyId: string): [number, number] {
   const queued = pendingWrites.get(ptyId) ?? [];
-  return [queued.length, queued.reduce((n, s) => n + Buffer.byteLength(s), 0)];
+  return [queued.length, queued.reduce((n, w) => n + Buffer.byteLength(w.data), 0)];
 }
 
 export function getBufferedOutput(ptyId: string): string {
@@ -728,22 +719,10 @@ export async function spawnPty(req: SpawnRequest, sink: PtyEventSink, services: 
       return;
     }
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") {
-      reportSpawnFailure(
-        sink,
-        req.ptyId,
-        "cwd-missing",
-        `directory does not exist: ${cwd}\nClose the project (top-bar ✕) to clean up.`,
-      );
-      return;
-    }
-    reportSpawnFailure(
-      sink,
-      req.ptyId,
-      "cwd-unreadable",
-      `cannot read ${cwd}: ${String(err)}`,
-    );
+    const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
+    reportSpawnFailure(sink, req.ptyId, missing ? "cwd-missing" : "cwd-unreadable", missing
+      ? `directory does not exist: ${cwd}\nClose the project (top-bar ✕) to clean up.`
+      : `cannot read ${cwd}: ${String(err)}`);
     return;
   }
 
@@ -814,7 +793,7 @@ export async function spawnPty(req: SpawnRequest, sink: PtyEventSink, services: 
         chunks: queued.length,
       });
       // PTY input is the user's own shell input; no code-injection boundary.
-      for (const chunk of queued) flushed.push(child.writeAsync(chunk)); // lgtm[js/code-injection]
+      for (const { data, settle } of queued) flushed.push(child.writeAsync(data).then(() => settle(true), () => settle(false))); // lgtm[js/code-injection]
     }
     // Mirror of the pane's screen, used to tell what it SHOWS (see vt-state.ts).
     // Fires on both edges, so a prompt appearing AND being answered both
@@ -934,11 +913,10 @@ function installChildObservers(req: SpawnRequest, child: OwnerPty, sink: PtyEven
 
 }
 
-/** Drop input held for a spawn window that is over; a live PTY means the flush
- *  ran, anything else discarded the queue. */
+/** Drop input held for a spawn window that is over: nothing left here was written. */
 function endSpawnWindow(ptyId: string): void {
+  for (const { settle } of pendingWrites.get(ptyId) ?? []) settle(false);
   pendingWrites.delete(ptyId);
-  settleSpawnWaiters(ptyId, ptys.has(ptyId));
 }
 
 async function takeOverCancelledFlight(
@@ -956,18 +934,14 @@ async function takeOverCancelledFlight(
     if (spawning.get(req.ptyId) === flight) spawning.delete(req.ptyId);
     settleFlight();
   }
-  if (flight.cancelled) {
-    // Killed again while waiting (the tab closed after all): start nothing.
-    ptyLog.append("spawn-cancelled", { ptyId: req.ptyId });
-    if (!spawning.has(req.ptyId)) endSpawnWindow(req.ptyId);
-    return;
-  }
+  // Killed again while waiting (the tab closed after all): start nothing.
+  if (flight.cancelled) ptyLog.append("spawn-cancelled", { ptyId: req.ptyId });
   // Synchronous up to its first await, so nothing interleaves between the
   // delete above and it claiming the id again; input typed while this waited
   // stays queued for it.
-  await spawnPty(req, sink, services);
-  // An early return before its claim (attach-only, bad cwd) leaves no window
-  // to flush the queue; unless a newer spawn owns the id by now, end it here.
+  else await spawnPty(req, sink, services);
+  // A cancelled wait or an early return before the claim (attach-only) leaves no
+  // window to flush the queue; unless a newer spawn owns the id by now, end it here.
   if (!spawning.has(req.ptyId)) endSpawnWindow(req.ptyId);
 }
 
@@ -1010,15 +984,8 @@ export async function writePty(ptyId: string, data: string, fence?: VtSnapshotFe
   if (!p) {
     // No PTY yet, but one is on its way: hold the input rather than discard it.
     // Anything else (an exited or unknown id) still drops, as before.
-    if (spawning.has(ptyId)) {
-      if (!bufferPendingWrite(ptyId, data)) return false;
-      // Queued is not delivered: answer only once the spawn settles.
-      return new Promise<boolean>((resolve) => {
-        const waiters = spawnWaiters.get(ptyId) ?? [];
-        waiters.push(resolve);
-        spawnWaiters.set(ptyId, waiters);
-      });
-    }
+    // Queued is not delivered: the answer waits for this chunk's own write.
+    if (spawning.has(ptyId)) return new Promise<boolean>((settle) => bufferPendingWrite(ptyId, data, settle));
     return false;
   }
   // Writing to the user's own PTY is the whole point of a terminal: the
@@ -1028,19 +995,18 @@ export async function writePty(ptyId: string, data: string, fence?: VtSnapshotFe
   return true;
 }
 
-/** Queue input for an in-flight spawn, capped at PENDING_WRITE_MAX_BYTES. False when the chunk
- *  was not queued WHOLE: a cut paste would leave the pane mid-paste. */
-function bufferPendingWrite(ptyId: string, data: string): boolean {
+/** Queue input for an in-flight spawn, capped at PENDING_WRITE_MAX_BYTES. Settles false at once
+ *  when the chunk cannot be queued WHOLE: a cut paste would leave the pane mid-paste. */
+function bufferPendingWrite(ptyId: string, data: string, settle: (delivered: boolean) => void): void {
   const queued = pendingWrites.get(ptyId) ?? [];
-  const used = queued.reduce((n, s) => n + Buffer.byteLength(s), 0);
+  const used = queued.reduce((n, w) => n + Buffer.byteLength(w.data), 0);
   const bytes = Buffer.byteLength(data);
   if (bytes > PENDING_WRITE_MAX_BYTES - used) {
     ptyLog.append("pending-write-dropped", { ptyId, bytes });
-    return false;
+    return settle(false);
   }
-  queued.push(data);
+  queued.push({ data, settle });
   pendingWrites.set(ptyId, queued);
-  return true;
 }
 
 export function resizePty(ptyId: string, cols: number, rows: number): void {
