@@ -87,3 +87,26 @@ test("a settings file that cannot be written does not fail the startup migration
     chmodSync(root, 0o700);
   }
 });
+
+test("an install that cannot write the script leaves the settings without it", async () => {
+  writeFileSync(settingsPath, JSON.stringify({ hooks: { Stop: [other] } }));
+  rmSync(STATUS_HOOK_SCRIPT_FILE, { force: true });
+  chmodSync(dirname(STATUS_HOOK_SCRIPT_FILE), 0o500);
+  try {
+    await assert.rejects(installStatusHook());
+  } finally {
+    chmodSync(dirname(STATUS_HOOK_SCRIPT_FILE), 0o700);
+  }
+  assert.deepEqual(read(), { hooks: { Stop: [other] } });
+});
+
+test("an uninstall that cannot write the settings keeps the script they point at", async () => {
+  writeFileSync(settingsPath, "{}");
+  await installStatusHook();
+  chmodSync(root, 0o500);
+  try {
+    assert.equal((await uninstallStatusHook()).installed, true);
+  } finally {
+    chmodSync(root, 0o700);
+  }
+});

@@ -21,20 +21,21 @@ export type { StatusHookStatus } from '../shared/ipc-types';
 // Mirrors electron/usage-hook.ts; it reuses that module's claude-settings
 // plumbing so both installers touch exactly the same settings.json files.
 
-import { promises as fs } from "node:fs";
 import * as path from "node:path";
 import { writeFileAtomic } from "./atomic-write";
 import { bundledAyaCliPath } from "./cli-path";
 import { HOOK_VIA } from "./constants";
 import { shellQuote } from "./pane-command";
-import { pathExists } from "./path-exists";
-import { AYA_HOME,EXECUTABLE_FILE_MODE } from "./paths";
+import { AYA_HOME } from "./paths";
 import {
 	claudeConfigDirs,
+	claudeHookStatus,
+	installClaudeHook,
 	readSettingsFile,
 	refreshInstalledScript,
 	serially,
 	settingsFileForConfigDir,
+	uninstallClaudeHook,
 } from "./usage-hook";
 
 // The generated hook script lives in Aya's own dir (always exists), referenced
@@ -216,59 +217,23 @@ exit 0
 
 // ---- fs-bound install / uninstall / status ----------------------------------
 
-export async function statusHookStatus(): Promise<StatusHookStatus> {
+export function statusHookStatus(): Promise<StatusHookStatus> {
   const [command, legacy] = [statusHookCommand(), legacyStatusHookCommand()];
-  let registered = true;
-  const dirs = await claudeConfigDirs();
-  for (const dir of dirs) {
-    try {
-      const settings = await readSettingsFile(settingsFileForConfigDir(dir));
-      // Installed only when every status event carries our command.
-      registered &&= STATUS_HOOK_EVENTS.every(
-        (event) => hasEventHook(settings, event, command) || hasEventHook(settings, event, legacy),
-      );
-    } catch {
-      registered = false;
-    }
-  }
-  const scriptExists = await pathExists(STATUS_HOOK_SCRIPT_FILE);
-  return {
-    installed: registered && scriptExists,
-    scriptPath: STATUS_HOOK_SCRIPT_FILE,
-    settingsPath: dirs.map(settingsFileForConfigDir).join(", "),
-  };
+  // Installed only when every status event carries our command.
+  return claudeHookStatus(STATUS_HOOK_SCRIPT_FILE, (settings) =>
+    STATUS_HOOK_EVENTS.every((event) => hasEventHook(settings, event, command) || hasEventHook(settings, event, legacy)));
 }
 
 async function install(): Promise<StatusHookStatus> {
-  const command = statusHookCommand();
-  for (const dir of await claudeConfigDirs()) {
-    const settingsPath = settingsFileForConfigDir(dir);
-    const settings = await readSettingsFile(settingsPath);
-    const next = withStatusHooks(withoutStatusHooks(settings, legacyStatusHookCommand()), command);
-    await fs.mkdir(path.dirname(settingsPath), { recursive: true });
-    await writeFileAtomic(settingsPath, JSON.stringify(next, null, 2) + "\n");
-  }
-  await writeFileAtomic(
-    STATUS_HOOK_SCRIPT_FILE,
-    statusHookScriptSource(bundledAyaCliPath(__dirname)),
-  );
-  await fs.chmod(STATUS_HOOK_SCRIPT_FILE, EXECUTABLE_FILE_MODE);
+  const [command, legacy] = [statusHookCommand(), legacyStatusHookCommand()];
+  const source = statusHookScriptSource(bundledAyaCliPath(__dirname));
+  await installClaudeHook(STATUS_HOOK_SCRIPT_FILE, source, (s) => withStatusHooks(withoutStatusHooks(s, legacy), command));
   return statusHookStatus();
 }
 
 async function uninstall(): Promise<StatusHookStatus> {
-  const command = statusHookCommand();
-  for (const dir of await claudeConfigDirs()) {
-    try {
-      const settingsPath = settingsFileForConfigDir(dir);
-      const settings = await readSettingsFile(settingsPath);
-      const without = withoutStatusHooks(withoutStatusHooks(settings, command), legacyStatusHookCommand());
-      await writeFileAtomic(settingsPath, JSON.stringify(without, null, 2) + "\n");
-    } catch {
-      /* malformed/unreadable settings - leave it alone */
-    }
-  }
-  await fs.rm(STATUS_HOOK_SCRIPT_FILE, { force: true });
+  const [command, legacy] = [statusHookCommand(), legacyStatusHookCommand()];
+  await uninstallClaudeHook(STATUS_HOOK_SCRIPT_FILE, (s) => withoutStatusHooks(withoutStatusHooks(s, command), legacy));
   return statusHookStatus();
 }
 
