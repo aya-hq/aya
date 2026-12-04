@@ -1179,6 +1179,29 @@ test('artifacts do not squeeze a narrow conversation in a desktop split', async 
   } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
 });
 
+test('Ctrl+Enter answers only the approval of the active pane, and none behind an overlay', async () => {
+  // Both seeded tabs of the split run the "shell" preset, here a Codex conversation.
+  const seed = seedEnv({ presetList: [{ id: 'shell', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui' }] });
+  installFakeCodexGui(seed);
+  const app = await launchApp(seed);
+  try {
+    const page = await app.firstWindow(), panes = page.locator('.aya-conversation'), requests = (i: number) => panes.nth(i).locator('.aya-gui-request');
+    await expect(panes.locator('header').getByRole('status')).toHaveText(['Ready', 'Ready']);
+    for (const i of [0, 1]) { await panes.nth(i).getByRole('textbox', { name: 'Message Codex' }).fill('approval'); await panes.nth(i).getByRole('textbox', { name: 'Message Codex' }).press('Enter'); await expect(requests(i)).toHaveCount(1); }
+    const active = await panes.nth(0).evaluate(pane => pane.classList.contains('aya-pane--active-split')) ? 0 : 1;
+    await page.keyboard.press('Control+Enter');
+    await expect(requests(active)).toHaveCount(0);
+    await expect(requests(1 - active)).toHaveCount(1);
+    await panes.nth(1 - active).getByRole('textbox', { name: 'Message Codex' }).click();
+    await page.getByTitle('Open attention center').click();
+    await page.keyboard.press('Control+Enter');
+    await expect(requests(1 - active)).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+Enter');
+    await expect(requests(1 - active)).toHaveCount(0);
+  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+});
+
 test('artifact save errors stay visible until the user retries', async () => {
   const seed = seedCodexGui();
   const app = await launchApp(seed);
