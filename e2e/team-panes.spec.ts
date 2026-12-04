@@ -154,7 +154,7 @@ test.describe("a team saved with no panes", () => {
     // The same command from a process that only borrows the pane's id is refused, nothing opened.
     const borrowed = aya(["team", "open", "ux-review", "tester=claude", "implementer=this"]);
     expect(borrowed.status).toBe(1);
-    expect(borrowed.stderr).toMatch(/cannot be proven to come from this pane/);
+    expect(borrowed.stderr).toMatch(/cannot be proven to come from this pane.*resume that session in this pane's terminal/);
     await expect(window.locator(".aya-sidebar-row")).toHaveCount(2);
     const refused = await ayaInPane(window, seeded.projectDir, seeded.tabIds.left, ["team", "open", "ux-review", "tester=missing", "implementer=this"]);
     expect(refused.status).toBe(1);
