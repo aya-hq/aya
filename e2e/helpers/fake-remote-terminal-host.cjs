@@ -90,7 +90,7 @@ if (mode === "v2") {
 }
 startServer();
 if (mainPidFile) fs.writeFileSync(mainPidFile, String(process.pid), { mode: 0o600 });
-process.stdout.write("READY\n");
+if (mode !== "never-ready") process.stdout.write("READY\n");
 
 let stopping = false;
 async function stop() {

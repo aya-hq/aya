@@ -171,7 +171,7 @@ export async function shutdownPtyHost(ayaHome: string, pids: number[] = []): Pro
 }
 
 /** Signal 0 checks existence without delivering anything. */
-function isAlive(pid: number): boolean {
+export function isAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return true;
@@ -457,6 +457,8 @@ export const test = base.extend<{
   app: async ({ seeded, seedOptions }, use) => {
     let remoteTerminalHost: ReturnType<typeof spawn> | null = null;
     const remoteHostMode = seedOptions.remoteTerminalHost ?? (seedOptions.remoteProject ? "v1" : undefined);
+    // Spawned inside the try: a host that never gets ready is still stopped.
+    try {
     if (remoteHostMode) {
       const remoteHome = join(seeded.root, "remote-terminal-host-home");
       const remoteSocket = seeded.launchEnv?.AYA_REMOTE_SOCKET;
@@ -488,7 +490,6 @@ export const test = base.extend<{
         await delay(20);
       }
     }
-    try {
     // A host started FIRST makes the app treat it as REUSED, so boot-restored
     // tabs must attach-only instead of respawning.
     if (seedOptions.preStartPtyHost) {
@@ -511,12 +512,14 @@ export const test = base.extend<{
     await use(app);
     await closeAndWait(app);
     } finally {
-      if (remoteTerminalHost && remoteTerminalHost.exitCode === null) {
-        const child = remoteTerminalHost;
-        const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+      const child = remoteTerminalHost;
+      if (child && child.exitCode === null && child.signalCode === null) {
+        const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
         child.kill("SIGTERM");
-        await Promise.race([closed, delay(5_000)]);
-        if (child.exitCode === null) child.kill("SIGKILL");
+        await Promise.race([exited, delay(5_000)]);
+        // A no-op once it is gone; waited for, so no test leaves it running.
+        child.kill("SIGKILL");
+        await exited;
       }
     }
   },
