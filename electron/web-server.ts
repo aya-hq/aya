@@ -384,27 +384,10 @@ export async function startWebServer(
     return session;
   };
 
-  const throttled = (address: string): boolean => {
-    const entry = loginFailures.get(address);
-    if (!entry) return false;
-    if (entry.resetAt < Date.now()) {
-      loginFailures.delete(address);
-      return false;
-    }
-    return entry.count >= LOGIN_FAILURE_LIMIT;
-  };
-
-  const recordFailure = (address: string): void => {
-    const now = Date.now();
-    const entry = loginFailures.get(address);
-    if (!entry || entry.resetAt < now) {
-      loginFailures.set(address, {
-        count: 1,
-        resetAt: now + LOGIN_FAILURE_WINDOW_MS,
-      });
-      return;
-    }
-    entry.count += 1;
+  // The failed logins of a client address in its current window; an expired window ends here.
+  const failuresOf = (address: string) => {
+    if ((loginFailures.get(address)?.resetAt ?? Infinity) < Date.now()) loginFailures.delete(address);
+    return loginFailures.get(address);
   };
 
   const handleLogin = async (
@@ -416,7 +399,7 @@ export async function startWebServer(
       return;
     }
     const address = req.socket.remoteAddress ?? "unknown";
-    if (throttled(address)) {
+    if ((failuresOf(address)?.count ?? 0) >= LOGIN_FAILURE_LIMIT) {
       sendJson(res, 429, { error: "too_many_attempts" });
       return;
     }
@@ -442,7 +425,9 @@ export async function startWebServer(
     const current = options.getConfig();
     ok &&= current.user === config.user && current.passwordHash === config.passwordHash && current.passwordSalt === config.passwordSalt;
     if (!ok) {
-      recordFailure(address);
+      const failures = failuresOf(address);
+      if (failures) failures.count += 1;
+      else loginFailures.set(address, { count: 1, resetAt: Date.now() + LOGIN_FAILURE_WINDOW_MS });
       sendJson(res, 401, { error: "invalid_credentials" });
       return;
     }
@@ -538,8 +523,9 @@ export async function startWebServer(
   server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "aya"}`);
     const token = cookieToken(req);
-    const session = sessionFor(token);
-    if (url.pathname !== "/ws" || !hostHeaderAllowed(boundHost, req.headers.host) || !originAllowed(req) || !token || !session) {
+    // The session is looked up last: a lookup slides its expiry, which a refused upgrade must not do.
+    let session: Session | null = null;
+    if (url.pathname !== "/ws" || !hostHeaderAllowed(boundHost, req.headers.host) || !originAllowed(req) || !token || !(session = sessionFor(token))) {
       socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
       socket.destroy();
       return;
@@ -596,6 +582,7 @@ export async function startWebServer(
     port: boundPort,
     host: config.host,
     broadcast(channel, payload) {
+      if (clients.size === 0) return;
       const frame = JSON.stringify({ t: "event", channel, payload });
       for (const [ws, token] of clients) {
         if (ws.readyState === ws.OPEN && sessionFor(token, false)) ws.send(frame);

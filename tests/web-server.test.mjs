@@ -176,12 +176,15 @@ test("logout and expiry close a session's sockets: no more invokes or events; an
       await socket.next(); // hello
       return { cookie, ...socket };
     };
+    handle.broadcast("pty:event", { toJSON: () => assert.fail("an event with no socket open was serialized") });
     const [loggedOut, idle, active] = [await open(), await open(), await open()];
     const loggedOutClosed = closed(loggedOut.ws);
     await fetch(`${base}/api/logout`, { method: "POST", headers: { cookie: loggedOut.cookie } });
     await loggedOutClosed;
 
     mock.timers.tick(SESSION_TTL_MS - 1);
+    // A refused upgrade (foreign Origin) does not slide the session; a use does.
+    await assert.rejects(wsOpen(base.replace("http:", "ws:") + "/ws", idle.cookie, { Origin: "http://evil.example" }));
     assert.equal((await fetch(`${base}/api/me`, { headers: { cookie: active.cookie } })).status, 200);
     mock.timers.tick(2);
     const idleClosed = closed(idle.ws);

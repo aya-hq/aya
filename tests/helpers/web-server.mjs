@@ -46,9 +46,9 @@ export async function startTestServer(overrides = {}) {
 }
 
 /** Opens `url`; `next()` resolves with the next JSON frame, buffered or not. */
-export function wsOpen(url, cookie) {
+export function wsOpen(url, cookie, headers = {}) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url, { headers: cookie ? { cookie } : {} });
+    const ws = new WebSocket(url, { headers: { ...headers, ...(cookie ? { cookie } : {}) } });
     const frames = [];
     const waiters = [];
     ws.on("message", (raw) => {
