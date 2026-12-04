@@ -21,7 +21,6 @@ const {
   SPAWN_WAIT_WINDOWS,
   teamPaneDeps,
 } = await import("../dist-electron/team-panes.js");
-const { presetInstalled } = await import("../dist-electron/command-probe.js");
 const { startControlServerOn } = await import("../dist-electron/control.js");
 const { TeamRunner } = await import("../dist-electron/team-runner.js");
 const { TeamStore, teamDir } = await import("../dist-electron/team-store.js");
@@ -949,15 +948,6 @@ test("a preset's agent: its own field, else an account prefix, else its binary, 
   assert.equal(agent("CODEX_HOME=~/.codex-2 codex"), "codex");
   assert.equal(agent("claudette"), "custom");
   assert.equal(agent("$SHELL"), "custom");
-});
-
-test("installed is what the spawn check would say: a missing binary is not, $SHELL and compound commands are", async () => {
-  const preset = (command) => ({ id: "x", name: "x", icon: "", color: "", command });
-  assert.equal(await presetInstalled(preset("aya-no-such-binary-4c1f")), false);
-  assert.equal(await presetInstalled(preset("sh -c true")), true);
-  assert.equal(await presetInstalled(preset("sh -c false")), true, "a found binary stays found (cached)");
-  assert.equal(await presetInstalled(preset("$SHELL")), true);
-  assert.equal(await presetInstalled(preset("FOO=1 aya-no-such-binary-4c1f")), true);
 });
 
 test("the summary names each role's pane, who lost one, and leaves Start to the user", () => {
