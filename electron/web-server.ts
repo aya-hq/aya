@@ -32,13 +32,10 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { listProjectState, saveProjectState } from "./config";
 import { validateProjectCollectionState } from "./validation";
 import { isLoopbackHost, verifyWebPasswordAsync, type WebConfig } from "./web-config";
-import {
-  hasCapturedIpcHandler,
-  invokeCapturedIpcHandler,
-} from "./ipc/web-capture";
+import { invokeCapturedIpcHandler } from "./ipc/web-capture";
 
 const SESSION_COOKIE = "aya_web_session";
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const LOGIN_BODY_MAX_BYTES = 4096;
 const WS_MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
 export const WEB_DENIED_CHANNELS = new Set([
@@ -263,9 +260,7 @@ export async function dispatchWebInvoke(
   }
   const override = CHANNEL_OVERRIDES[channel];
   if (override) return override(args);
-  if (!hasCapturedIpcHandler(channel)) {
-    throw new Error(`Unknown channel: ${channel}`);
-  }
+  // Throws "Unknown channel" for a channel no handler was registered for.
   return invokeCapturedIpcHandler(
     channel,
     args,
@@ -367,21 +362,25 @@ export async function startWebServer(
   const sessions = new Map<string, Session>();
   let pendingPasswordChecks = 0;
   const loginFailures = new Map<string, { count: number; resetAt: number }>();
-  const clients = new Set<WebSocket>();
+  // Each open socket with the session token it was opened under: ending a session closes its sockets.
+  const clients = new Map<WebSocket, string>();
   const webSenderIds = new WeakMap<WebSocket, number>();
   let nextWebSenderId = -1;
 
-  const sessionFor = (req: http.IncomingMessage): Session | null => {
-    const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-    if (!token) return null;
-    const session = sessions.get(token);
-    if (!session) return null;
+  const cookieToken = (req: http.IncomingMessage) => parseCookies(req.headers.cookie)[SESSION_COOKIE];
+  const endSession = (token: string): void => {
+    sessions.delete(token);
+    for (const [ws, owner] of clients) if (owner === token) ws.close();
+  };
+  /** The live session of a token; an expired one ends here. A use slides the expiry, a pushed event does not. */
+  const sessionFor = (token: string | undefined, use = true): Session | null => {
+    const session = token ? sessions.get(token) : undefined;
+    if (!token || !session) return null;
     if (session.expiresAt < Date.now()) {
-      sessions.delete(token);
+      endSession(token);
       return null;
     }
-    // Sliding expiry — an actively used session stays alive.
-    session.expiresAt = Date.now() + SESSION_TTL_MS;
+    if (use) session.expiresAt = Date.now() + SESSION_TTL_MS;
     return session;
   };
 
@@ -504,15 +503,15 @@ export async function startWebServer(
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/logout") {
-      const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-      if (token) sessions.delete(token);
+      const token = cookieToken(req);
+      if (token) endSession(token);
       sendJson(res, 200, { ok: true }, {
         "Set-Cookie": `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`,
       });
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/me") {
-      const session = sessionFor(req);
+      const session = sessionFor(cookieToken(req));
       if (!session) {
         sendJson(res, 401, { error: "unauthenticated" });
         return;
@@ -538,28 +537,18 @@ export async function startWebServer(
 
   server.on("upgrade", (req, socket, head) => {
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "aya"}`);
-    if (
-      url.pathname !== "/ws" ||
-      !hostHeaderAllowed(boundHost, req.headers.host) ||
-      !originAllowed(req) ||
-      !sessionFor(req)
-    ) {
+    const token = cookieToken(req);
+    const session = sessionFor(token);
+    if (url.pathname !== "/ws" || !hostHeaderAllowed(boundHost, req.headers.host) || !originAllowed(req) || !token || !session) {
       socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
       socket.destroy();
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => {
-      wss.emit("connection", ws, req);
-    });
+    wss.handleUpgrade(req, socket, head, (ws) => openClient(ws, token, session));
   });
 
-  wss.on("connection", (ws, req) => {
-    const session = sessionFor(req);
-    if (!session) {
-      ws.close();
-      return;
-    }
-    clients.add(ws);
+  const openClient = (ws: WebSocket, token: string, session: Session): void => {
+    clients.set(ws, token);
     webSenderIds.set(ws, nextWebSenderId--);
     ws.on("close", () => clients.delete(ws));
     ws.on("error", () => clients.delete(ws));
@@ -573,33 +562,22 @@ export async function startWebServer(
       }),
     );
     ws.on("message", (raw) => {
-      let frame: unknown;
+      let frame: Record<string, unknown>;
       try {
-        frame = JSON.parse(String(raw));
+        frame = Object(JSON.parse(String(raw)));
       } catch {
         return;
       }
-      if (typeof frame !== "object" || frame === null) return;
-      const f = frame as Record<string, unknown>;
-      if (f.t !== "invoke") return;
-      const id = f.id;
-      const channel = f.channel;
-      const args = Array.isArray(f.args) ? f.args : [];
-      if (typeof id !== "number" || typeof channel !== "string") return;
-      void dispatchWebInvoke(channel, args, webSenderIds.get(ws))
-        .then((value) => {
-          if (ws.readyState !== ws.OPEN) return;
-          ws.send(JSON.stringify({ t: "result", id, ok: true, value }));
-        })
-        .catch((err: unknown) => {
-          if (ws.readyState !== ws.OPEN) return;
-          const message = err instanceof Error ? err.message : String(err);
-          ws.send(
-            JSON.stringify({ t: "result", id, ok: false, error: message }),
-          );
-        });
+      const { t, id, channel, args } = frame;
+      if (t !== "invoke" || typeof id !== "number" || typeof channel !== "string" || !sessionFor(token)) return;
+      const reply = (result: object): void => {
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ t: "result", id, ...result }));
+      };
+      void dispatchWebInvoke(channel, Array.isArray(args) ? args : [], webSenderIds.get(ws))
+        .then((value) => reply({ ok: true, value }))
+        .catch((err: unknown) => reply({ ok: false, error: err instanceof Error ? err.message : String(err) }));
     });
-  });
+  };
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -618,16 +596,15 @@ export async function startWebServer(
     port: boundPort,
     host: config.host,
     broadcast(channel, payload) {
-      if (clients.size === 0) return;
       const frame = JSON.stringify({ t: "event", channel, payload });
-      for (const ws of clients) {
-        if (ws.readyState === ws.OPEN) ws.send(frame);
+      for (const [ws, token] of clients) {
+        if (ws.readyState === ws.OPEN && sessionFor(token, false)) ws.send(frame);
       }
     },
     clientCount: () => clients.size,
     close: () =>
       new Promise<void>((resolve) => {
-        for (const ws of clients) ws.terminate();
+        for (const ws of clients.keys()) ws.terminate();
         clients.clear();
         wss.close();
         server.close(() => resolve());

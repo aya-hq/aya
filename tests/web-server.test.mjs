@@ -3,13 +3,15 @@
 // bridge. Drives a real server on an ephemeral port — no Electron needed
 // (window-scoped channels are overridden and unlisted invokes are denied).
 
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { PASSWORD, startTestServer, wsOpen } from "./helpers/web-server.mjs";
 import {
   IMMUTABLE_MAX_AGE_S,
   SESSION_TOKEN_BYTES,
+  SESSION_TTL_MS,
   WEB_ALLOWED_CHANNELS,
   WEB_BRIDGE_INVOKE_CHANNELS,
   WEB_DENIED_CHANNELS,
@@ -27,6 +29,8 @@ async function login(base, user = "tester", password = PASSWORD, headers = {}) {
   const cookie = res.headers.get("set-cookie")?.split(";")[0] ?? null;
   return { res, cookie };
 }
+
+const invoke = (ws, id, channel, args = []) => ws.send(JSON.stringify({ t: "invoke", id, channel, args }));
 
 test("login sets a session cookie and /api/me honors it", async () => {
   const { base, cleanup } = await startTestServer();
@@ -123,27 +127,13 @@ test("websocket requires a session and speaks the bridge protocol", async () => 
       assert.equal(hello.version, "0.0.0-test");
 
       // Overridden channel (no Electron behind it).
-      ws.send(
-        JSON.stringify({
-          t: "invoke",
-          id: 1,
-          channel: "windows:list-others",
-          args: [],
-        }),
-      );
+      invoke(ws, 1, "windows:list-others");
       const listed = await next();
       assert.deepEqual(listed, { t: "result", id: 1, ok: true, value: [] });
 
       // A raw authenticated client cannot invoke a captured desktop-only
       // channel by bypassing bridge.ts.
-      ws.send(
-        JSON.stringify({
-          t: "invoke",
-          id: 2,
-          channel: "env:clipboard-read",
-          args: [],
-        }),
-      );
+      invoke(ws, 2, "env:clipboard-read");
       const denied = await next();
       assert.deepEqual(denied, {
         t: "result",
@@ -153,9 +143,7 @@ test("websocket requires a session and speaks the bridge protocol", async () => 
       });
 
       // Unlisted channel -> clean denial, socket stays usable.
-      ws.send(
-        JSON.stringify({ t: "invoke", id: 3, channel: "nope:nope", args: [] }),
-      );
+      invoke(ws, 3, "nope:nope");
       const failed = await next();
       assert.equal(failed.ok, false);
       assert.equal(failed.error, "Not available in Aya Web");
@@ -171,6 +159,43 @@ test("websocket requires a session and speaks the bridge protocol", async () => 
       ws.close();
     }
   } finally {
+    await cleanup();
+  }
+});
+
+const CLOSE_TIMEOUT_MS = 2_000;
+const closed = (ws) => once(ws, "close", { signal: AbortSignal.timeout(CLOSE_TIMEOUT_MS) });
+
+test("logout and expiry close a session's sockets: no more invokes or events; another session keeps its events", async () => {
+  mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const { base, handle, cleanup } = await startTestServer();
+  try {
+    const open = async () => {
+      const { cookie } = await login(base);
+      const socket = await wsOpen(base.replace("http:", "ws:") + "/ws", cookie);
+      await socket.next(); // hello
+      return { cookie, ...socket };
+    };
+    const [loggedOut, idle, active] = [await open(), await open(), await open()];
+    const loggedOutClosed = closed(loggedOut.ws);
+    await fetch(`${base}/api/logout`, { method: "POST", headers: { cookie: loggedOut.cookie } });
+    await loggedOutClosed;
+
+    mock.timers.tick(SESSION_TTL_MS - 1);
+    assert.equal((await fetch(`${base}/api/me`, { headers: { cookie: active.cookie } })).status, 200);
+    mock.timers.tick(2);
+    const idleClosed = closed(idle.ws);
+    handle.broadcast("pty:event", { ptyId: "p1" });
+    await idleClosed;
+    assert.equal((await active.next()).payload.ptyId, "p1");
+
+    mock.timers.tick(SESSION_TTL_MS + 1);
+    active.ws.once("message", () => assert.fail("an expired session got a result"));
+    const activeClosed = closed(active.ws);
+    invoke(active.ws, 1, "windows:list-others");
+    await activeClosed;
+  } finally {
+    mock.timers.reset();
     await cleanup();
   }
 });
@@ -191,12 +216,8 @@ test("each Aya Web socket supplies a distinct sender identity for pane-scoped hi
     try {
       await a.next();
       await b.next();
-      a.ws.send(JSON.stringify({
-        t: "invoke", id: 1, channel: "harness:search", args: [{}, "a", "pane-1"],
-      }));
-      b.ws.send(JSON.stringify({
-        t: "invoke", id: 1, channel: "harness:search", args: [{}, "b", "pane-1"],
-      }));
+      invoke(a.ws, 1, "harness:search", [{}, "a", "pane-1"]);
+      invoke(b.ws, 1, "harness:search", [{}, "b", "pane-1"]);
       const [fromA, fromB] = await Promise.all([a.next(), b.next()]);
       assert.deepEqual(fromA.value.paneId, "pane-1");
       assert.deepEqual(fromB.value.paneId, "pane-1");
