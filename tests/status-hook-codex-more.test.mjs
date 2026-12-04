@@ -127,6 +127,12 @@ test("uninstall with no Codex config does not create one", async () => {
   assert.equal(status.conflict, false);
 });
 
+test("an install and an uninstall started together run one after the other", async () => {
+  reset();
+  await Promise.all([codex.installStatusCodexHook(), codex.uninstallStatusCodexHook()]);
+  assert.deepEqual([readConfig(), existsSync(SCRIPT)], ["", false]);
+});
+
 test("a notify under a table is not a conflict for status", async () => {
   reset(`model = "gpt-5"\n[tui]\nnotify = "x"\n`);
   const status = await codex.statusCodexHookStatus();
