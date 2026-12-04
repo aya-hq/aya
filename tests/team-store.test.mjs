@@ -357,6 +357,8 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
       "the entry cap": { count: TEAM_LOG_MAX_ENTRIES - 1, text: "x" },
       // just under the read window before the two appends, past it after both
       "the byte window": { count: Math.floor(TEAM_LOG_READ_BYTES / 8150), text: "y".repeat(8000) },
+      // the same bytes in fewer UTF-16 units: the window counts bytes
+      "the byte window, Polish and CJK": { count: Math.floor(TEAM_LOG_READ_BYTES / 8150), text: "żółć漢字".repeat(571) },
     };
     for (const [trim, { count, text }] of Object.entries(TRIMS)) {
       for (const [old, { msg, read, kept }] of Object.entries(OLD)) {
