@@ -50,7 +50,7 @@ function setup() {
     windows: () => [a, b, gone],
     activeProjectOf: (id) => `project-${id}`,
     openNewWindow: async (at) => ((created.at = at), created),
-    openProjectIn: (win, dir) => opened.push([win.id, dir]),
+    openProjectIn: async (win, dir) => { if (opened.fail) throw opened.fail; opened.push([win.id, dir]); },
     confirmOpen: (sender, dir) => confirmed.push([sender, dir]),
     isFullScreen: (win) => fullScreen.get(win.id) ?? false,
     setFullScreen: (win, value) => fullScreen.set(win.id, value),
@@ -99,6 +99,8 @@ test("adopting a project: into a new window at the drop point, or a named live o
   assert.deepEqual(b.log, ["restore", "focus"]);
   assert.deepEqual(opened, [[9, "/p/one"], [2, "/p/two"]]);
   await assert.rejects(call("windows:adopt-project", {}, "/p/x", 3), /target window not found/);
+  opened.fail = new Error("the window closed before it loaded");
+  await assert.rejects(call("windows:adopt-project", {}, "/p/three", 2), /closed before it loaded/);
 });
 
 test("window chrome acts on the sender only, and is a no-op without one", async () => {

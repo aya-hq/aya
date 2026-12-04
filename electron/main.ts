@@ -868,7 +868,7 @@ function registerIpc(): TeamRunner {
     windows: () => ayaWindows,
     activeProjectOf: (id) => windowSlices.activeProjectOf(id),
     openNewWindow,
-    openProjectIn: (win, dir) => void dispatchOpenProject({ window: win }, dir).catch(logOpenFailure(dir)),
+    openProjectIn: (win, dir) => dispatchOpenProject({ window: win }, dir),
     confirmOpen,
     isFullScreen: isAyaFullScreen,
     setFullScreen: setAyaFullScreen,

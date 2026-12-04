@@ -1,4 +1,4 @@
-import { test, expect, expectHeadlessUiEvents } from "./fixtures";
+import { test, expect, expectHeadlessUiEvents, handleRendererDialogs } from "./fixtures";
 
 // Multi-window (P1+P2): tearing a project tab out into a new window via the
 // tab context menu. The moved project must appear in the second window with
@@ -92,4 +92,18 @@ test("File menu New Window opens an empty second window", async ({
   // Empty window: no project tabs; the original window is untouched.
   await expect(win2.locator(".aya-tab")).toHaveCount(0);
   await expect(window.locator(".aya-tab")).toHaveCount(1);
+});
+
+test("a move to a window that closed meanwhile keeps the project and its terminal here", async ({ window, app, seeded }) => {
+  const dialogs = await handleRendererDialogs(window, seeded, { "renderer.alert": { messagePrefix: "Aya could not move e2e ", response: undefined } });
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.find((i) => i.label === "File")?.submenu?.items.find((i) => i.label === "New Window")?.click());
+  await expect.poll(() => app.windows().length).toBe(2);
+  await window.locator(".aya-tab").first().click({ button: "right" });
+  const moveToOther = window.getByRole("menuitem", { name: "Move to Window: (empty)" });
+  await expect(moveToOther).toBeVisible();
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().reduce((a, b) => (a.id > b.id ? a : b)).destroy());
+  await moveToOther.click();
+  await expect.poll(async () => (await dialogs.read()).map((d) => d.message)).toEqual([expect.stringMatching(/target window not found/)]);
+  await expect(window.locator(".aya-tab")).toHaveCount(1);
+  await expect(window.locator('[data-testid="terminal-pane"][data-terminal-name="shell 1"]')).toBeVisible();
 });

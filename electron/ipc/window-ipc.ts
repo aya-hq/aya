@@ -14,8 +14,9 @@ export interface WindowIpcDeps {
   /** The project a window last saved as active, for "Move to window…" labels. */
   activeProjectOf: (windowId: number) => string | null;
   openNewWindow: (at?: { x: number; y: number }) => Promise<BrowserWindow>;
-  /** Hands a directory to a window's open-project flow (switch to, create, or ignore). */
-  openProjectIn: (win: BrowserWindow, directory: string) => void;
+  /** Hands a directory to a window's open-project flow (switch to, create, or ignore); rejects when
+   *  the window's page cannot hear it. */
+  openProjectIn: (win: BrowserWindow, directory: string) => Promise<void>;
   /** The renderer finished an open-project request. */
   confirmOpen: (sender: WebContents, directory: string) => void;
   isFullScreen: (win: BrowserWindow) => boolean;
@@ -56,7 +57,8 @@ export function registerWindowIpc(deps: WindowIpcDeps): void {
   // Adopt a (released) project into another window - the source renderer drops
   // its local state first (WITHOUT killing PTYs), then calls this; the target
   // window runs the ordinary switch-or-create open flow and re-attaches to the
-  // live PTYs exactly like after an app restart.
+  // live PTYs exactly like after an app restart. A rejection sends the project
+  // back to the source.
   ipcMain.handle(
     "windows:adopt-project",
     async (_e, directory: unknown, target: unknown, at: unknown) => {
@@ -77,7 +79,7 @@ export function registerWindowIpc(deps: WindowIpcDeps): void {
       if (!win) throw new Error("windows:adopt-project: target window not found");
       if (win.isMinimized()) win.restore();
       win.focus();
-      deps.openProjectIn(win, dir);
+      await deps.openProjectIn(win, dir);
     },
   );
   ipcMain.on("open-project:done", (event, dir: unknown) => {
