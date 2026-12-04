@@ -201,7 +201,7 @@ export function hookScriptSource(outFile: string): string {
 # saves the account-wide rate limits it reports to Aya's usage snapshot, then runs
 # your previous statusLine command (if any) with the same input. No token, no
 # network. Remove it from Aya Settings.
-OUT=${JSON.stringify(outFile)}
+OUT=${shellQuote(outFile)}
 INPUT=$(cat)
 snapshot() {
   command -v jq >/dev/null 2>&1 || return 0
