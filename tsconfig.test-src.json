@@ -15,6 +15,7 @@
   },
   "include": [
     "src/agentPreset.ts",
+    "src/hooks/useProjectPersistence.ts",
     "src/pane-mode.ts",
     "src/pane-mode-transition.ts",
     "src/app-preferences.ts",
