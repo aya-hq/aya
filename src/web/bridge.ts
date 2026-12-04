@@ -91,6 +91,7 @@ export function createWebAya(transport: WebTransport): AyaApi {
 
     ptySpawn: inv("pty:spawn"),
     ptyWrite: inv("pty:write"),
+    ptyInitialPrompt: async () => { throw new Error("Not available in Aya Web"); },
     ptyRemoteReconnect: async () => false,
     e2eDropRemoteBridge: async () => false,
     ptyResize: inv("pty:resize"),

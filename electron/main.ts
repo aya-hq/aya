@@ -59,7 +59,8 @@ import { notePathRepaired,presetInstalled } from "./command-probe";
 import { getOrCreateProject,listProjects,listProjectState,saveProjectState,updateProjectFromLatest } from "./config";
 import { startConfigWatcher } from "./config-watcher";
 import { HOOK_VIA } from "./constants";
-import { deliverTeamMessage,paneOutputMarks,sendPaneTextThroughControl,settledAfterSubmit,startControlServer,type ControlStatusSink,type TurnProbe } from "./control";
+import { deliverTeamMessage,paneOutputMarks,sendPaneTextThroughControl,settledAfterSubmit,startControlServer,typeInitialPrompt,type ControlStatusSink,type TurnProbe } from "./control";
+import { requireString } from "./validation";
 import { createGpuDeathHandler,diagnosticsReport } from "./diagnostics";
 import { installHeadlessUiRouter } from "./e2e-headless-ui";
 import { foregroundCommand } from "./foreground-command";
@@ -887,23 +888,24 @@ function registerIpc(): TeamRunner {
       onError: (error) => console.warn("[aya] could not fully stop Git status checks before quit:", error),
     }),
   });
-  registerDiffCommentsIpc({
-    ipcMain,
-    ayaHome: AYA_HOME,
+  // Window-originated input to a pane: the same user-rule hold, input protection and checked write as aya pane send.
+  const paneSendOptions: Parameters<typeof sendPaneTextThroughControl>[0] = {
     listProjects: () => listProjects(),
-    // The same user-rule hold, input protection and checked write as aya pane send.
-    sendToPane: (projectSlug, terminalId, text) => sendPaneTextThroughControl({
-      listProjects: () => listProjects(),
-      writePane: (id, data) => ptyHost.write(id, data),
-      writePaneChecked: (id, data, context) => userRuleInput.write("direct", id, data, context, context.cancelled),
-      paneHold: (id) => userRulePanes.holdReason(id),
-      paneInputProtection: async (id, pasted, cancelled) => {
-        if (userRuleInput.configured()) return userRuleInput.protection(id, pasted, cancelled);
-        const hold = await userRulePanes.holdReason(id, pasted);
-        return isUserOnlyHold(hold) ? hold : null;
-      },
-    }, projectSlug, terminalId, text),
+    writePane: (id, data) => ptyHost.write(id, data),
+    writePaneChecked: (id, data, context) => userRuleInput.write("direct", id, data, context, context.cancelled),
+    paneHold: (id) => userRulePanes.holdReason(id),
+    paneInputProtection: async (id, pasted, cancelled) => {
+      if (userRuleInput.configured()) return userRuleInput.protection(id, pasted, cancelled);
+      const hold = await userRulePanes.holdReason(id, pasted);
+      return isUserOnlyHold(hold) ? hold : null;
+    },
+  };
+  const sendPaneText = (projectSlug: string, terminalId: string, text: string) => sendPaneTextThroughControl(paneSendOptions, projectSlug, terminalId, text);
+  ipcMain.handle("pty:initial-prompt", (_e, projectSlug: unknown, ptyId: unknown, prompt: unknown) => {
+    const id = requireString(ptyId, "pty:initial-prompt.ptyId"), slug = requireString(projectSlug, "pty:initial-prompt.projectSlug");
+    return typeInitialPrompt({ holdReason: (pane) => ptyHost.holdReason(pane) }, (text) => sendPaneText(slug, id, text), id, requireString(prompt, "pty:initial-prompt.prompt"));
   });
+  registerDiffCommentsIpc({ ipcMain, ayaHome: AYA_HOME, listProjects: () => listProjects(), sendToPane: sendPaneText });
   const stopBoardTaskNotifications = registerBoardIpc({
     ipcMain,
     ayaHome: AYA_HOME,
@@ -911,15 +913,8 @@ function registerIpc(): TeamRunner {
     paneHold: id => userRulePanes.holdReason(id),
     deliveryAllowed: () => !appQuitting,
     sendToPane: (projectSlug, terminalId, text, automatic = false) => sendPaneTextThroughControl({
-      listProjects: () => listProjects(),
-      writePane: (id, data) => ptyHost.write(id, data),
-      writePaneChecked: (id, data, context) => userRuleInput.write("direct", id, data, context, context.cancelled),
-      paneHold: (id) => userRulePanes.holdReason(id),
-      paneInputProtection: createBoardInputProtection(automatic, (id, pasted) => userRulePanes.holdReason(id, pasted), async (id, pasted, cancelled) => {
-        if (userRuleInput.configured()) return userRuleInput.protection(id, pasted, cancelled);
-        const hold = await userRulePanes.holdReason(id, pasted);
-        return isUserOnlyHold(hold) ? hold : null;
-      }),
+      ...paneSendOptions,
+      paneInputProtection: createBoardInputProtection(automatic, (id, pasted) => userRulePanes.holdReason(id, pasted), paneSendOptions.paneInputProtection!),
     }, projectSlug, terminalId, text),
   });
   app.once("will-quit", () => stopBoardTaskNotifications.stop());
@@ -927,18 +922,7 @@ function registerIpc(): TeamRunner {
     ipcMain,
     listProjects: () => listProjects(),
     onBeforeQuit: (teardown) => app.on("before-quit", teardown),
-    // Keep CI failures on the same hold-aware, checked submit path as diff comments.
-    sendToPane: (projectSlug, terminalId, text) => sendPaneTextThroughControl({
-      listProjects: () => listProjects(),
-      writePane: (id, data) => ptyHost.write(id, data),
-      writePaneChecked: (id, data, context) => userRuleInput.write("direct", id, data, context, context.cancelled),
-      paneHold: (id) => userRulePanes.holdReason(id),
-      paneInputProtection: async (id, pasted, cancelled) => {
-        if (userRuleInput.configured()) return userRuleInput.protection(id, pasted, cancelled);
-        const hold = await userRulePanes.holdReason(id, pasted);
-        return isUserOnlyHold(hold) ? hold : null;
-      },
-    }, projectSlug, terminalId, text),
+    sendToPane: sendPaneText,
   });
   registerSystemIpc({
     ipcMain,

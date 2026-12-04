@@ -835,7 +835,6 @@ function TerminalViewComponent({
     let releaseDeferred:(()=>void)|null=null;
     let disposed=false,awaitingReplay=typeof window.aya.handoverDisplay==='function';
     let initialPromptTimer: number | null = null;
-    let initialPromptSubmitTimer: number | null = null;
     const cancelBoardStart = async () => {
       const start = terminal.initialBoardCard;
       if (!start) return;
@@ -1191,20 +1190,9 @@ function TerminalViewComponent({
             });
         }, 1200);
       } else if (terminal.initialPrompt && !attachOnly && !attachIfReused && claimInitialPrompt(terminal.id)) {
-        const isMultiline = terminal.initialPrompt.includes("\n");
-        const promptText = isMultiline
-          ? `\x1b[200~${terminal.initialPrompt}\x1b[201~`
-          : `${terminal.initialPrompt}\r`;
-        initialPromptTimer = window.setTimeout(() => {
-          if (disposed || attachCancelled) return;
-          void window.aya.ptyWrite(terminal.id, promptText).catch(() => {});
-          if (isMultiline) {
-            initialPromptSubmitTimer = window.setTimeout(() => {
-              if (disposed || attachCancelled) return;
-              void window.aya.ptyWrite(terminal.id, "\r").catch(() => {});
-            }, 150);
-          }
-        }, 1200);
+        void window.aya.ptyInitialPrompt(terminal.projectSlug, terminal.id, terminal.initialPrompt).catch(error => {
+          if (!disposed && !attachCancelled) setHistoryNotice(`Task prompt: ${displayIpcError(error)}`);
+        });
       }
       })().catch(error=>{
         if(disposed||attachCancelled)return;
@@ -1214,7 +1202,7 @@ function TerminalViewComponent({
     }
 
     return () => {
-      disposed=true;if(initialPromptTimer!==null)window.clearTimeout(initialPromptTimer);if(initialPromptSubmitTimer!==null)window.clearTimeout(initialPromptSubmitTimer);releaseDeferred?.();unregisterCheckpoint();unregisterPendingAttach();
+      disposed=true;if(initialPromptTimer!==null)window.clearTimeout(initialPromptTimer);releaseDeferred?.();unregisterCheckpoint();unregisterPendingAttach();
       if(retireHandoverForRestartRef.current===retireHandoverForRestart)retireHandoverForRestartRef.current=null;
       container.removeEventListener("click", onTerminalLinkClick, true);
       unsubscribe();

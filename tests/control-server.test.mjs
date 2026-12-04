@@ -17,7 +17,9 @@ const {
   PASTE_END,
   PASTE_START,
   deliverTeamMessage,
+  typeInitialPrompt,
 } = await import("../dist-electron/control.js");
+const { HOLD_CHOICE, HOLD_STARTING } = await import("../dist-electron/pane-holds.js");
 const { TextPastedError } = await import("../dist-electron/team-control.js");
 
 function mkSocketPath() {
@@ -792,6 +794,18 @@ test("deliverTeamMessage types the text as a bracketed paste, then Enter", async
     ["pane-1", "\x1b[200~hello\x1b[201~"],
     ["pane-1", "\r"],
   ]);
+});
+
+test("typeInitialPrompt hands the task over once the new pane's agent is ready, and only once", async () => {
+  const holds = [HOLD_STARTING, HOLD_STARTING, null], sent = [];
+  await typeInitialPrompt({ holdReason: async () => holds.shift() ?? null }, async (text) => sent.push(text), "p", "one\ntwo");
+  assert.deepEqual([holds, sent], [[], [`${PASTE_START}one\ntwo${PASTE_END}`]]);
+  for (const hold of [HOLD_STARTING, HOLD_CHOICE, null]) {
+    const refused = [];
+    const send = async (text) => { refused.push(text); throw new Error("refused"); };
+    await assert.rejects(() => typeInitialPrompt({ holdReason: async () => hold, startWaitMs: 0 }, send, "p", "task"), new RegExp(hold ?? "refused"));
+    assert.deepEqual(refused, hold ? [] : ["task"], "a pane that is not ready is not typed into; a refused send is not retried");
+  }
 });
 
 test("control server: aya team without the team deps reports teams are unavailable", async () => {

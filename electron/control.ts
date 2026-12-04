@@ -36,7 +36,7 @@ import { HOLD_BUSY, HOLD_DRAFT, HOLD_NOT_RUNNING, HOLD_SHELL, HOLD_STARTING, isD
 import { debugAnswer } from "./team-debug-route";
 import { oneLine, printable } from "./printable";
 import { handleTeamRequest, PaneHeldError, TEAMS_UNAVAILABLE, teammateToWaitOn, TextPastedError, TryAgainError, type TeamControlDeps } from "./team-control";
-import { handleTeamPanesRequest, PaneOpenTimeout, THIS_PANE, type TeamPaneDeps } from "./team-panes";
+import { handleTeamPanesRequest, PaneOpenTimeout, startedHold, THIS_PANE, type TeamPaneDeps } from "./team-panes";
 import { handleTeamShow } from "./team-show";
 import type { TeamRunner } from "./team-runner";
 import type { ControlStatusUpdate, PaneChangeRequest, ProjectConfig, PtyEvent } from "./types";
@@ -387,6 +387,14 @@ function deliverToPane(
       await afterEnter?.();
     }
   });
+}
+
+/** A new pane's first task (worktree batch), handed to `send` (aya pane send's path) once its agent has finished
+ *  starting. Never retried: a pane that did not get ready or a refused send is reported, not typed twice. */
+export async function typeInitialPrompt(pane: Pick<TeamPaneDeps, "holdReason" | "startWaitMs">, send: (text: string) => Promise<unknown>, terminalId: string, prompt: string): Promise<void> {
+  const hold = await startedHold(pane, terminalId);
+  if (hold === HOLD_STARTING || hold === HOLD_NOT_RUNNING || isDialogHold(hold)) throw new PaneHeldError(`the new pane ${hold}; its task was not typed`);
+  await send(prompt.includes("\n") ? `${PASTE_START}${prompt}${PASTE_END}` : prompt);
 }
 
 /** Adds paths to the user's input without submitting them. It shares pane-send's

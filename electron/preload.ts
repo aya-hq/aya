@@ -83,6 +83,7 @@ const api: AyaApi = {
   acknowledgeHandoverDisplay: (id,generation,token)=>ipcRenderer.invoke("pty-checkpoint:display-ack",id,generation,token),
   ptySpawn: (req) => ipcRenderer.invoke("pty:spawn", req),
   ptyWrite: (ptyId, data) => ipcRenderer.invoke("pty:write", ptyId, data),
+  ptyInitialPrompt: (projectSlug, ptyId, prompt) => ipcRenderer.invoke("pty:initial-prompt", projectSlug, ptyId, prompt),
   ptyResize: (ptyId, cols, rows) =>
     ipcRenderer.invoke("pty:resize", ptyId, cols, rows),
   ptyKill: (ptyId, action) => ipcRenderer.invoke("pty:kill", ptyId, action),
