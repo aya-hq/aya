@@ -101,7 +101,7 @@ test("statusLineCommand quotes the config dir and names the script", () => {
 
 test("hookScriptSource bakes the out path and throttle in, and never touches the network", () => {
   const s = hookScriptSource("/tmp/aya/usage.json");
-  assert.match(s, /OUT="\/tmp\/aya\/usage\.json"/);
+  assert.match(s, /OUT='\/tmp\/aya\/usage\.json'/);
   assert.match(s, /-lt 30\b/);
   assert.doesNotMatch(s, /curl|oauth|security find|credentials/);
 });

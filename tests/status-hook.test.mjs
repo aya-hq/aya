@@ -112,12 +112,13 @@ test("every aya call from the hook script is tagged AYA_VIA=hook", async () => {
   assert.match(codex, /AYA_VIA=hook "\$AYA" status done/);
 });
 
-test("both hook scripts take the bundled CLI path literally, $() and backticks included", async () => {
+test("every generated hook script takes its baked-in path literally, $() and backticks included", async () => {
   const { codexNotifyScriptSource } = await import("../dist-electron/status-hook-codex.js");
+  const { hookScriptSource } = await import("../dist-electron/usage-hook.js");
   const cli = "/tmp/a $(echo x) `echo y` \"q\" 'z'/aya";
-  for (const src of [statusHookScriptSource(cli), codexNotifyScriptSource(cli)]) {
-    const line = src.split("\n").find((l) => l.startsWith('[ -n "$AYA" ] || AYA='));
-    assert.equal(execFileSync("bash", ["-c", `AYA=; ${line}; printf %s "$AYA"`], { encoding: "utf8" }), cli);
+  for (const [src, name] of [[statusHookScriptSource(cli), "AYA"], [codexNotifyScriptSource(cli), "AYA"], [hookScriptSource(cli), "OUT"]]) {
+    const line = src.split("\n").find((l) => l.startsWith('[ -n "$AYA" ] || AYA=') || l.startsWith("OUT="));
+    assert.equal(execFileSync("bash", ["-c", `AYA=; ${line}; printf %s "$${name}"`], { encoding: "utf8" }), cli);
   }
 });
 
