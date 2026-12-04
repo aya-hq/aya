@@ -3,7 +3,10 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createRequire } from "node:module";
 import { SUMMARY_TEXT_MAX_CHARS } from "../dist-electron/local-summary-errors.js";
 
@@ -37,4 +40,20 @@ test("the built helper source is the template rendered with SUMMARY_TEXT_MAX_CHA
     readFileSync(builtPath, "utf8"),
     renderLocalSummarySource(template, SUMMARY_TEXT_MAX_CHARS),
   );
+});
+
+test("a helper build that fails leaves no helper from an earlier build", { skip: process.platform !== "darwin" }, () => {
+  const root = mkdtempSync(join(tmpdir(), "aya-helper-build-"));
+  try {
+    for (const dir of ["scripts", "electron/native", "dist-electron", "bin"]) mkdirSync(join(root, dir), { recursive: true });
+    for (const file of ["scripts/build-macos-window-hack.cjs", "scripts/local-summary-source.cjs", "electron/native/aya-local-summary.swift.in", "dist-electron/local-summary-errors.js"]) {
+      cpSync(new URL(`../${file}`, import.meta.url), join(root, file));
+    }
+    for (const tool of ["clang++", "swiftc"]) writeFileSync(join(root, "bin", tool), `#!/bin/sh\nexit ${tool === "swiftc" ? 1 : 0}\n`, { mode: 0o755 });
+    writeFileSync(join(root, "dist-electron/aya-local-summary"), "earlier build");
+    const run = spawnSync(process.execPath, [join(root, "scripts/build-macos-window-hack.cjs")],
+      { env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}` }, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(existsSync(join(root, "dist-electron/aya-local-summary")), false);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
