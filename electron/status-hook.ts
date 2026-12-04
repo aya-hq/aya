@@ -84,11 +84,7 @@ export function hasEventHook(
   event: string,
   command: string,
 ): boolean {
-  const arr = eventArray(settings, event);
-  if (!arr) return false;
-  return arr.some(
-    (e) => Array.isArray(e?.hooks) && e.hooks.some((h) => h?.command === command),
-  );
+  return (eventArray(settings, event) ?? []).some((e) => Array.isArray(e?.hooks) && e.hooks.some((h) => h?.command === command));
 }
 
 /** A NEW settings object with `command` added under `event` (idempotent),
@@ -112,16 +108,14 @@ export function withoutEventHook(
   event: string,
   command: string,
 ): Record<string, unknown> {
-  const hooks = settings.hooks;
-  if (typeof hooks !== "object" || hooks === null) return settings;
-  const h = hooks as Record<string, unknown>;
-  if (!Array.isArray(h[event])) return settings;
-  const filtered = (h[event] as HookEntry[]).flatMap((e) => {
+  const arr = eventArray(settings, event);
+  if (!arr) return settings;
+  const filtered = arr.flatMap((e) => {
     if (!Array.isArray(e?.hooks) || !e.hooks.some((x) => x?.command === command)) return [e];
     const rest = e.hooks.filter((x) => x?.command !== command);
     return rest.length > 0 ? [{ ...e, hooks: rest }] : [];
   });
-  const nextHooks: Record<string, unknown> = { ...h };
+  const nextHooks: Record<string, unknown> = { ...(settings.hooks as Record<string, unknown>) };
   if (filtered.length > 0) nextHooks[event] = filtered;
   else delete nextHooks[event];
   const next: Record<string, unknown> = { ...settings };
@@ -135,10 +129,7 @@ export function withStatusHooks(
   settings: Record<string, unknown>,
   command: string,
 ): Record<string, unknown> {
-  return STATUS_HOOK_EVENTS.reduce(
-    (acc, event) => withEventHook(acc, event, command),
-    settings,
-  );
+  return STATUS_HOOK_EVENTS.reduce((acc, event) => withEventHook(acc, event, command), settings);
 }
 
 /** Remove our command from every status event, retired ones included. */
@@ -146,10 +137,7 @@ export function withoutStatusHooks(
   settings: Record<string, unknown>,
   command: string,
 ): Record<string, unknown> {
-  return EVERY_STATUS_HOOK_EVENT.reduce(
-    (acc, event) => withoutEventHook(acc, event, command),
-    settings,
-  );
+  return EVERY_STATUS_HOOK_EVENT.reduce((acc, event) => withoutEventHook(acc, event, command), settings);
 }
 
 /** An install of `command` brought to the current events: off the retired ones, on every current one. Settings
@@ -177,6 +165,16 @@ export function withMigratedStatusHooks(
 
 // ---- the generated hook script ----------------------------------------------
 
+/** The start of both hook scripts: a no-op outside an Aya terminal or without jq, then $AYA is the CLI on PATH or
+ *  the bundled `ayaCli`, quoted so the shell takes it literally. */
+export const hookScriptPreamble = (ayaCli: string): string => `set -euo pipefail
+[ -n "\${AYA_SOCKET:-}" ] || exit 0
+[ -n "\${AYA_TERMINAL_ID:-}" ] || exit 0
+command -v jq >/dev/null 2>&1 || exit 0
+AYA=$(command -v aya 2>/dev/null || true)
+[ -n "$AYA" ] || AYA=${shellQuote(ayaCli)}
+[ -x "$AYA" ] || exit 0`;
+
 /** Maps the Claude hook JSON on stdin to `aya status`, a no-op outside Aya; `ayaCli` is the bundled CLI for
  *  when `aya` is not on PATH. */
 export function statusHookScriptSource(ayaCli: string): string {
@@ -186,13 +184,7 @@ export function statusHookScriptSource(ayaCli: string): string {
 # event from stdin and no-ops entirely outside an Aya terminal (AYA_SOCKET /
 # AYA_TERMINAL_ID unset), so it does nothing in Claude sessions run elsewhere.
 # Remove it from Aya Settings.
-set -euo pipefail
-[ -n "\${AYA_SOCKET:-}" ] || exit 0
-[ -n "\${AYA_TERMINAL_ID:-}" ] || exit 0
-command -v jq >/dev/null 2>&1 || exit 0
-AYA=$(command -v aya 2>/dev/null || true)
-[ -n "$AYA" ] || AYA=${JSON.stringify(ayaCli)}
-[ -x "$AYA" ] || exit 0
+${hookScriptPreamble(ayaCli)}
 INPUT=$(cat)
 EVENT=$(printf '%s' "$INPUT" | jq -r '.hook_event_name // empty')
 # Notification (an install from before still sends it) reports nothing: the screen owns dialogs.

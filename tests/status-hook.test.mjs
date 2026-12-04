@@ -5,6 +5,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   hasEventHook,
   withEventHook,
@@ -109,6 +110,15 @@ test("every aya call from the hook script is tagged AYA_VIA=hook", async () => {
   const { codexNotifyScriptSource } = await import("../dist-electron/status-hook-codex.js");
   const codex = codexNotifyScriptSource("/x/bin/aya");
   assert.match(codex, /AYA_VIA=hook "\$AYA" status done/);
+});
+
+test("both hook scripts take the bundled CLI path literally, $() and backticks included", async () => {
+  const { codexNotifyScriptSource } = await import("../dist-electron/status-hook-codex.js");
+  const cli = "/tmp/a $(echo x) `echo y` \"q\" 'z'/aya";
+  for (const src of [statusHookScriptSource(cli), codexNotifyScriptSource(cli)]) {
+    const line = src.split("\n").find((l) => l.startsWith('[ -n "$AYA" ] || AYA='));
+    assert.equal(execFileSync("bash", ["-c", `AYA=; ${line}; printf %s "$AYA"`], { encoding: "utf8" }), cli);
+  }
 });
 
 test("the hook command is the bare path unless the path needs quoting", () => {
