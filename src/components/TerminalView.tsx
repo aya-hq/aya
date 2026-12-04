@@ -150,75 +150,34 @@ interface Props {
   artifacts?: ReactNode;
 }
 
-function terminalRenderStateEqual(a: TerminalState, b: TerminalState): boolean {
-  return (
-    a === b ||
-    (a.id === b.id &&
-      a.projectSlug === b.projectSlug &&
-      a.presetId === b.presetId &&
-      a.name === b.name &&
-      a.exitCode === b.exitCode &&
-      a.stopped === b.stopped &&
-      a.disconnected === b.disconnected &&
-      a.disconnectedReason === b.disconnectedReason &&
-      a.remoteReconnectDelayMs === b.remoteReconnectDelayMs &&
-      a.remoteDisconnected === b.remoteDisconnected &&
-      a.remoteReplayTruncated === b.remoteReplayTruncated &&
-      a.recoveryGeneration === b.recoveryGeneration &&
-      a.recoveryNotice === b.recoveryNotice &&
-      a.recoveryScreenUnknown === b.recoveryScreenUnknown &&
-      a.recoveryBlocked === b.recoveryBlocked &&
-      a.recoveryRetryable === b.recoveryRetryable &&
-      a.spawnDeferred === b.spawnDeferred &&
-      a.spawnFailure?.reason === b.spawnFailure?.reason &&
-      a.spawnFailure?.detail === b.spawnFailure?.detail &&
-      a.externalStatus?.text === b.externalStatus?.text &&
-      a.externalStatus?.level === b.externalStatus?.level &&
-      a.externalStatus?.updatedAt === b.externalStatus?.updatedAt)
-  );
+/** The TerminalState fields TerminalView renders; a change to any other (status, bell, sessionId) does not re-render it. */
+const RENDERED_TERMINAL_FIELDS = [
+  "id", "projectSlug", "presetId", "name", "exitCode", "stopped", "disconnected", "disconnectedReason", "working",
+  "remoteReconnectDelayMs", "remoteDisconnected", "remoteReplayTruncated", "remoteControlled", "remoteReadOnly", "remoteHost",
+  "recoveryGeneration", "recoveryNotice", "recoveryScreenUnknown", "recoveryBlocked", "recoveryRetryable", "spawnDeferred",
+] as const satisfies readonly (keyof TerminalState)[];
+
+function sameFields<T>(a: T | undefined, b: T | undefined, keys: readonly (keyof T)[]): boolean {
+  return a === b || keys.every((key) => a?.[key] === b?.[key]);
 }
 
-function presetRenderStateEqual(a: Preset, b: Preset): boolean {
-  return (
-    a === b ||
-    (a.id === b.id &&
-      a.icon === b.icon &&
-      a.color === b.color &&
-      a.themeId === b.themeId)
-  );
+function terminalRenderStateEqual(a: TerminalState, b: TerminalState): boolean {
+  return sameFields(a, b, RENDERED_TERMINAL_FIELDS) && sameFields(a.spawnFailure, b.spawnFailure, ["reason", "detail"]) &&
+    sameFields(a.externalStatus, b.externalStatus, ["text", "level", "updatedAt"]);
 }
+
+/** Props compared by identity; terminal, preset, peerCwds, lastActivity, paneStyle and onSwitchMode by what they render. */
+const SAME_PROPS = ["command", "sharedDirCommand", "snippets", "snippetsOpen", "isVisible", "headerSlot", "cwd", "fontFamily",
+  "fontSize", "themeColors", "findOpen", "historySearchEnabled", "restartTrigger", "isActivePane", "isActive", "enableWebgl",
+  "artifacts", "macOptionKeyMode"] as const satisfies readonly (keyof Props)[];
 
 function terminalViewPropsEqual(a: Props, b: Props): boolean {
-  return (
-    terminalRenderStateEqual(a.terminal, b.terminal) &&
-    presetRenderStateEqual(a.preset, b.preset) &&
-    a.command === b.command &&
-    a.sharedDirCommand === b.sharedDirCommand &&
+  return terminalRenderStateEqual(a.terminal, b.terminal) && sameFields(a, b, SAME_PROPS) &&
+    sameFields(a.preset, b.preset, ["id", "icon", "color", "themeId"]) &&
+    sameFields(a.paneStyle, b.paneStyle, ["left", "top", "width", "height"]) &&
     (a.peerCwds ?? []).join("\0") === (b.peerCwds ?? []).join("\0") &&
-    a.snippets === b.snippets &&
-    a.snippetsOpen === b.snippetsOpen &&
-    a.isVisible === b.isVisible &&
-    a.headerSlot === b.headerSlot &&
-    a.cwd === b.cwd &&
-    lastActivityRenderBucket(a.lastActivity) ===
-      lastActivityRenderBucket(b.lastActivity) &&
-    a.fontFamily === b.fontFamily &&
-    a.fontSize === b.fontSize &&
-    a.themeColors === b.themeColors &&
-    a.findOpen === b.findOpen &&
-    a.historySearchEnabled === b.historySearchEnabled &&
-    a.restartTrigger === b.restartTrigger &&
-    a.isActivePane === b.isActivePane &&
-    a.paneStyle?.left === b.paneStyle?.left &&
-    a.paneStyle?.top === b.paneStyle?.top &&
-    a.paneStyle?.width === b.paneStyle?.width &&
-    a.paneStyle?.height === b.paneStyle?.height &&
-    a.isActive === b.isActive &&
-    a.enableWebgl === b.enableWebgl &&
-    !!a.onSwitchMode === !!b.onSwitchMode &&
-    a.artifacts === b.artifacts &&
-    a.macOptionKeyMode === b.macOptionKeyMode
-  );
+    lastActivityRenderBucket(a.lastActivity) === lastActivityRenderBucket(b.lastActivity) &&
+    !!a.onSwitchMode === !!b.onSwitchMode;
 }
 
 function TerminalViewComponent({
