@@ -40,9 +40,6 @@ test("withCodexNotify prepends, preserving existing content", () => {
   const { toml, installed } = withCodexNotify(start, SCRIPT);
   assert.equal(installed, true);
   assert.equal(toml, `notify = ["${SCRIPT}"]\n${start}`);
-  // The existing config is still all there.
-  assert.ok(toml.includes(`model = "gpt-5"`));
-  assert.ok(toml.includes(`[tui]`));
 });
 
 test("withCodexNotify is idempotent when ours is already set", () => {
