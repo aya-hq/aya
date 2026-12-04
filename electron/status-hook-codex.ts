@@ -193,16 +193,11 @@ export async function statusCodexHookStatus(): Promise<CodexStatusHookStatus> {
  *  doesn't exist yet is created so status still lights up once Codex runs. */
 export async function installStatusCodexHook(): Promise<CodexStatusHookStatus> {
   const scriptPath = STATUS_HOOK_CODEX_SCRIPT_FILE;
-  const configPath = codexConfigPath();
   const toml = await readConfigToml();
   const merge = withCodexNotify(toml ?? "", scriptPath);
   if (toml !== null && merge.installed) {
-    await fs.mkdir(path.dirname(configPath), { recursive: true });
-    await writeFileAtomic(configPath, merge.toml);
-    await writeFileAtomic(
-      scriptPath,
-      codexNotifyScriptSource(bundledAyaCliPath(__dirname)),
-    );
+    await writeFileAtomic(codexConfigPath(), merge.toml); // creates a missing Codex home
+    await writeFileAtomic(scriptPath, codexNotifyScriptSource(bundledAyaCliPath(__dirname)));
     await fs.chmod(scriptPath, EXECUTABLE_FILE_MODE);
   }
   return statusCodexHookStatus();
