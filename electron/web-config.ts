@@ -246,11 +246,5 @@ export async function saveWebConfig(config: WebConfig): Promise<void> {
   // Owner-only from the moment the file exists: it holds credential material, the first-run password in plain text
   // among it. Written with the default mode and chmodded after, it was readable by other users in between. The temp
   // file is created 0600 and renamed over web.json, so an older, wider file is replaced, not kept.
-  await writeFileAtomic(
-    WEB_CONFIG_FILE,
-    JSON.stringify(config, null, 2) + "\n",
-    OWNER_ONLY_FILE_MODE,
-  );
-  // The creation mode passes through the umask; an odd one could leave the owner unable to read the file back.
-  await fs.chmod(WEB_CONFIG_FILE, OWNER_ONLY_FILE_MODE);
+  await writeFileAtomic(WEB_CONFIG_FILE, JSON.stringify(config, null, 2) + "\n", OWNER_ONLY_FILE_MODE);
 }
