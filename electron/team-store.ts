@@ -145,9 +145,7 @@ export class TeamStore {
     });
   }
 
-  assignments(): Promise<Record<string, string>> {
-    return readJson(this.file(TEAM_FILES.assignments), {});
-  }
+  readonly assignments = () => readJson<Record<string, string>>(this.file(TEAM_FILES.assignments), {});
 
   /** One pane per role and one role per pane; taking one gives up the other. A pane given a role later has its own
    *  launch note (pane-brief.ts), so an older-role mark from a Save before does not carry over. */
