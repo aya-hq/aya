@@ -125,4 +125,10 @@ test("an invalid hand-edit is handled gracefully and keeps the last good state",
     drawer.locator(".aya-snippet-name", { hasText: GOOD }),
   ).toBeVisible();
   await expect(window.locator(".aya-pane")).toHaveCount(2);
+
+  // A window that starts while optional config is broken still opens its project.
+  writeFileSync(join(seeded.ayaHome, "themes.json"), "{ this is not json");
+  await window.reload();
+  await expect(window.locator(".aya-pane")).toHaveCount(2);
+  await expect(window.locator(".aya-crash")).toHaveCount(0);
 });
