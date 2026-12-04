@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rename, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { UsageLogParser, readUsageHistory, scanUsageHistory } from '../dist-electron/usage-history.js';
@@ -53,13 +53,14 @@ test('Grok counts cached input within the provider total rather than adding it t
   assert.equal(row.input + row.output + row.cacheRead + row.cacheWrite, 150);
 });
 
-test('archived Codex sessions remain in token history even without an active sessions directory', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'aya-archived-usage-'));
+test('archived Codex sessions count without a sessions directory; a grown log is read on from the last scan, a replaced one anew', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'aya-archived-usage-')), file = path.join(root, 'archived_sessions', 'rollout.jsonl');
+  const total = async () => (await scanUsageHistory([{ provider: 'codex', home: root, label: 'Archived' }], 7)).rows.reduce((sum, r) => sum + r.input + r.cacheRead + r.output, 0);
   try {
-    await mkdir(path.join(root, 'archived_sessions'));
-    await writeFile(path.join(root, 'archived_sessions', 'rollout.jsonl'), codex(100, 40, 20));
-    const result = await scanUsageHistory([{ provider: 'codex', home: root, label: 'Archived' }], 7);
-    assert.equal(result.rows.length, 1); assert.equal(result.rows[0].input + result.rows[0].cacheRead + result.rows[0].output, 120);
+    await mkdir(path.dirname(file)); await writeFile(file, codex(100, 40, 20) + '\n'); assert.equal(await total(), 120);
+    // The read line rewritten in place (same inode and length) is not read again, only the appended one; a new inode is.
+    await writeFile(file, codex(900, 40, 20) + '\n' + codex(150, 50, 30) + '\n'); assert.equal(await total(), 180);
+    await writeFile(file + '.new', codex(900, 40, 20) + '\n' + codex(150, 50, 30) + '\n\n'); await rename(file + '.new', file); assert.equal(await total(), 1100);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 test('cached partial files keep their missing-accounting warning on subsequent scans', async () => {
