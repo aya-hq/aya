@@ -79,12 +79,11 @@ test("install leaves a user's own notify byte-for-byte, writes no script and rep
   assert.equal(existsSync(SCRIPT), false);
 });
 
-test("install refuses a config.toml it cannot read and leaves it as it was, while status still answers", async () => {
+test("install leaves a config.toml it cannot read as it was and answers not configured instead of failing", async () => {
   const start = `model = "gpt-5"\n`;
   reset(start);
   chmodSync(CONFIG, 0o000); // reset() and test.after still delete an unreadable file
-  await assert.rejects(codex.installStatusCodexHook(), { code: "EACCES" });
-  assert.equal((await codex.statusCodexHookStatus()).configured, false);
+  assert.equal((await codex.installStatusCodexHook()).configured, false);
   chmodSync(CONFIG, 0o644);
   assert.equal(readConfig(), start);
   assert.equal(existsSync(SCRIPT), false);
