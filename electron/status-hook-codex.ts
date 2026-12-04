@@ -113,9 +113,7 @@ export function withCodexNotify(
       ? { toml, installed: true, conflict: false }
       : { toml, installed: false, conflict: true };
   }
-  const line = codexNotifyLine(scriptPath);
-  const next = toml.length === 0 ? `${line}\n` : `${line}\n${toml}`;
-  return { toml: next, installed: true, conflict: false };
+  return { toml: `${codexNotifyLine(scriptPath)}\n${toml}`, installed: true, conflict: false };
 }
 
 /** Remove ONLY a top-level notify line that points at our script; leave a
@@ -161,10 +159,12 @@ exit 0
 
 // ---- fs-bound install / uninstall / status ----------------------------------
 
+/** "" only for a missing config.toml; any other read error throws, so install never rewrites a file it could not read. */
 async function readConfigToml(): Promise<string> {
   try {
     return await fs.readFile(codexConfigPath(), "utf8");
-  } catch {
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     return "";
   }
 }
@@ -172,7 +172,7 @@ async function readConfigToml(): Promise<string> {
 export async function statusCodexHookStatus(): Promise<CodexStatusHookStatus> {
   const scriptPath = STATUS_HOOK_CODEX_SCRIPT_FILE;
   const configPath = codexConfigPath();
-  const toml = await readConfigToml();
+  const toml = await readConfigToml().catch(() => "");
   const topNotify = findTopLevelNotify(toml);
   const ours = topNotify !== null && namesOurScript(topNotify, scriptPath);
   const scriptExists = await pathExists(scriptPath);
@@ -206,7 +206,7 @@ export const installStatusCodexHook = (): Promise<CodexStatusHookStatus> => seri
 export const uninstallStatusCodexHook = (): Promise<CodexStatusHookStatus> => serially(async () => {
   const scriptPath = STATUS_HOOK_CODEX_SCRIPT_FILE;
   const configPath = codexConfigPath();
-  const toml = await readConfigToml();
+  const toml = await readConfigToml().catch(() => "");
   if (notifyIsOurs(toml, scriptPath)) {
     await writeFileAtomic(configPath, withoutCodexNotify(toml, scriptPath));
   }

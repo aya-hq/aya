@@ -6,7 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isolateHome } from "./helpers/isolate-home.mjs";
@@ -46,12 +46,7 @@ test("the config path is config.toml in CODEX_HOME and the script lives in AYA_H
 
 test("status with no config and no script is neither configured nor a conflict", async () => {
   reset();
-  assert.deepEqual(await codex.statusCodexHookStatus(), {
-    configured: false,
-    conflict: false,
-    scriptPath: SCRIPT,
-    configPath: CONFIG,
-  });
+  assert.deepEqual(await codex.statusCodexHookStatus(), { configured: false, conflict: false, scriptPath: SCRIPT, configPath: CONFIG });
 });
 
 test("install into a missing Codex home creates it, writes our notify line and an executable script", async () => {
@@ -84,14 +79,20 @@ test("install leaves a user's own notify byte-for-byte, writes no script and rep
   assert.equal(existsSync(SCRIPT), false);
 });
 
+test("install refuses a config.toml it cannot read and leaves it as it was, while status still answers", async () => {
+  const start = `model = "gpt-5"\n`;
+  reset(start);
+  chmodSync(CONFIG, 0o000); // reset() and test.after still delete an unreadable file
+  await assert.rejects(codex.installStatusCodexHook(), { code: "EACCES" });
+  assert.equal((await codex.statusCodexHookStatus()).configured, false);
+  chmodSync(CONFIG, 0o644);
+  assert.equal(readConfig(), start);
+  assert.equal(existsSync(SCRIPT), false);
+});
+
 test("our notify line without the script is not configured, and install writes the script back", async () => {
   reset(`${OURS}\n`);
-  assert.deepEqual(await codex.statusCodexHookStatus(), {
-    configured: false,
-    conflict: false,
-    scriptPath: SCRIPT,
-    configPath: CONFIG,
-  });
+  assert.deepEqual(await codex.statusCodexHookStatus(), { configured: false, conflict: false, scriptPath: SCRIPT, configPath: CONFIG });
   const status = await codex.installStatusCodexHook();
   assert.equal(status.configured, true);
   assert.equal(existsSync(SCRIPT), true);
