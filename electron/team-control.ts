@@ -15,6 +15,7 @@ import { clock, WALL_MINUTE_MS } from "./team-times";
 import { whoamiText } from "./team-whoami";
 import { teamLiveGuidance } from "./team-live-guidance";
 import { oneLine } from "./printable";
+import { PTY_HOST_INPUT_UNCERTAIN } from "./pty-core-constants";
 
 export interface TeamControlDeps {
   teamHome: string;
@@ -120,6 +121,10 @@ export const ENTER_FAILED = "typed, but Enter did not go through (the pane may h
 /** The text went in, but Enter did not: it may sit in the composer as a draft, so it must not be typed again. */
 export class TextPastedError extends Error {}
 
+/** Unknown host receipts must be treated like a paste that may already exist. */
+export const inputMayHaveBeenWritten = (error: unknown): boolean => error instanceof TextPastedError ||
+  error instanceof PaneHeldError && error.typed || (error as { code?: unknown } | null)?.code === PTY_HOST_INPUT_UNCERTAIN;
+
 /** The role's pane and why a message must not be typed into it now, or null. */
 export async function roleHold(
   deps: Pick<TeamControlDeps, "holdReason">,
@@ -189,7 +194,9 @@ export async function typeMessage(
     } else {
       // The write error is written for the CLI; the team log and window get the gist.
       console.warn("[aya] team message to %s not typed:", message.to, err);
-      failure = "did not take the text (it may have exited)";
+      // Some bytes may be in the pane: never owed again, so no automatic retry types it twice.
+      typed = inputMayHaveBeenWritten(err);
+      failure = typed ? "may have taken part of the text; check the pane, Aya did not resend it" : "did not take the text (it may have exited)";
     }
   }
   debugLog(store, failure ? "hold" : "turn", { to: message.to, from: message.from, id: message.id ?? null, ...(failure ? { reason: failure, typed } : { seen: unseen === null, why: unseen }) });

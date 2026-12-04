@@ -30,7 +30,7 @@ import {
 	writePty,
 	type PtyEventSink,
 } from "./pty-core";
-import { PTY_HOST_UNKNOWN_REQUEST } from "./pty-core-constants";
+import { PTY_HOST_UNKNOWN_REQUEST, forwardedCode } from "./pty-core-constants";
 import { createPtyDataCoalescer } from "./pty-event-coalescer";
 import { preflightCoreHandover,readCoreHandover,readHandoverBootstrap } from "./pty-handover-bootstrap";
 import { plannedContinuityReceipt } from "./pty-handover-continuity";
@@ -156,13 +156,8 @@ function closeSocket(): void {
 
 /** True while pty-host.sock is the file this host bound (same device and inode). */
 function socketPathIsOurs(): boolean {
-  if (!ownSocket) return false;
-  try {
-    const st = fs.lstatSync(PTY_HOST_SOCKET_PATH);
-    return st.dev === ownSocket.dev && st.ino === ownSocket.ino;
-  } catch {
-    return false;
-  }
+  try { const st = fs.lstatSync(PTY_HOST_SOCKET_PATH); return !!ownSocket && st.dev === ownSocket.dev && st.ino === ownSocket.ino; }
+  catch { return false; }
 }
 
 function sendLine(socket: net.Socket, value: PtyHostMessage): void {
@@ -524,11 +519,8 @@ function attachAuthenticatedClient(socket:net.Socket,initialBuffer:string):void 
         void (async () => {
           let requestId = -1;
           try {
-            const parsed = JSON.parse(line) as unknown;
-            if (parsed && typeof parsed === "object") {
-              const maybeId = (parsed as { id?: unknown }).id;
-              if (typeof maybeId === "number") requestId = maybeId;
-            }
+            const parsed = JSON.parse(line) as unknown, id = (parsed as { id?: unknown } | null)?.id;
+            if (typeof id === "number") requestId = id;
             if (!isPtyHostRequest(parsed)) throw new Error("invalid request");
             const result = await handle(parsed, socket, preparations);
             sendLine(socket, { id: parsed.id, ok: true, result });
@@ -540,12 +532,8 @@ function attachAuthenticatedClient(socket:net.Socket,initialBuffer:string):void 
               socket.end(()=>void exitAfterLogFlush(0));
             }
           } catch (err) {
-            sendLine(socket, {
-              id: requestId,
-              ok: false,
-              error: err instanceof Error ? err.message : String(err),
-              ...(["PTY_HOST_STALE_REVISION","PTY_HOST_RULES_CHANGED"].includes((err as {code?:string})?.code??"") ? {code:(err as {code:"PTY_HOST_STALE_REVISION"|"PTY_HOST_RULES_CHANGED"}).code} : {}),
-            });
+            const code = forwardedCode(err);
+            sendLine(socket, { id: requestId, ok: false, error: err instanceof Error ? err.message : String(err), ...(code ? { code } : {}) });
           }
         })();
       }
@@ -578,12 +566,8 @@ function start(): void {
   });
 
   listenOwnerOnly(server, PTY_HOST_SOCKET_PATH, () => {
-    try {
-      const st = fs.lstatSync(PTY_HOST_SOCKET_PATH);
-      ownSocket = { dev: st.dev, ino: st.ino };
-    } catch {
-      // no file to own; nothing is removed on exit
-    }
+    try { const st = fs.lstatSync(PTY_HOST_SOCKET_PATH); ownSocket = { dev: st.dev, ino: st.ino }; }
+    catch { /* no file to own; nothing is removed on exit */ }
     // A host whose app died before connecting gets no disconnect to arm this.
     scheduleIdleShutdown();
     ptyLog.append("host-start", {

@@ -129,3 +129,11 @@ test("explicit abort during a pending input drain cannot pause the reader later"
   await waitFor(()=>output.includes(`R:${p.pid}:after-explicit-abort`));
  }finally{p.kill('SIGKILL');await p.closed;}
 });
+
+test("input cut off after some bytes is uncertain; input refused before any byte is not", async () => {
+  const p = await OwnerPty.spawn(spec("cut-input", "stty raw -echo; echo READY; sleep 30")); let output = "";
+  p.onData((s) => { output += s; }); await waitFor(() => output.includes("READY"));
+  const cut = p.writeAsync("x".repeat(1024 * 1024)); await sleep(200); p.kill("SIGKILL");
+  await assert.rejects(cut, { code: "PTY_HOST_INPUT_UNCERTAIN" }); await p.closed;
+  await assert.rejects(p.writeAsync("late"), (error) => error.code === undefined);
+});

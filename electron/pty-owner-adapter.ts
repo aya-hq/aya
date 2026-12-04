@@ -7,6 +7,7 @@ import type { IPty, IDisposable } from "node-pty";
 import type { OwnerPane, OwnerSpawn } from "./pty-owner-client";
 import { setOwnerMasterNonblocking, ownerMasterWriteReady, resizeOwnerMaster } from "./pty-owner-client";
 import { getOwnerRuntime, type OwnerRuntime } from "./pty-owner-runtime";
+import { PTY_HOST_INPUT_UNCERTAIN } from "./pty-core-constants";
 const retiring = new Map<string, Promise<void>>();
 export interface OwnerPtyCheckpoint {
   pane: OwnerPane;
@@ -47,9 +48,8 @@ export class OwnerPty implements IPty {
     this.pid = pane.pid; this.cols = pane.cols; this.rows = pane.rows; this.process = command;
     this.reader = new tty.ReadStream(owner.client!.takeMaster(pane.fd));
     setOwnerMasterNonblocking(pane.fd);
-    this.reader.pause();
-    this.reader.on("data", (data: Buffer) => { this.readBytes += data.length; this.emitData(this.decoder.write(data)); });
     this.reader.pause(); // onData starts reads only after core installs its sink
+    this.reader.on("data", (data: Buffer) => { this.readBytes += data.length; this.emitData(this.decoder.write(data)); });
     this.reader.on("end", () => this.endRead());
     this.reader.on("error", () => this.endRead());
     this.reader.on("close", () => this.endRead());
@@ -141,22 +141,19 @@ export class OwnerPty implements IPty {
   }
   writeAsync(data: string | Buffer, beforeFirstByte?: () => void): Promise<void> {
     if (this.mutationsGated) return Promise.reject(new Error("Terminal handover is in progress. This input was not delivered."));
-    if (!beforeFirstByte && this.handleFlowControl && data === "\x13") { this.pause(); return Promise.resolve(); }
-    if (!beforeFirstByte && this.handleFlowControl && data === "\x11") { this.resume(); return Promise.resolve(); }
     const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data);
     const outcome = this.enqueue(async () => {
       beforeFirstByte?.();
-      if (this.handleFlowControl && data === "\x13") { this.pause(); return; }
-      if (this.handleFlowControl && data === "\x11") { this.resume(); return; }
       let offset = 0;
+      // A queued or backpressured operation may become stale before its first
+      // byte: not written. After any byte succeeds, a failure is uncertain.
+      const fail = (error: unknown): never => { throw offset ? Object.assign(new Error("Terminal input could not finish. Check the pane before retrying; some bytes may have reached it."), { code: PTY_HOST_INPUT_UNCERTAIN }) : error; };
       while (offset < bytes.length) {
-        // A queued or backpressured operation may become stale before its
-        // first byte. After any byte succeeds, failures remain uncertain.
         if (offset === 0) beforeFirstByte?.();
-        if (this.exited || this.readEnded || !this.owner.client?.isConnected()) throw new Error("Terminal input could not finish. Check the pane before retrying; some bytes may have reached it.");
+        if (this.exited || this.readEnded || !this.owner.client?.isConnected()) fail(new Error("The terminal closed. This input was not sent."));
         try { offset += fs.writeSync(this.pane.fd, bytes, offset, bytes.length - offset); }
         catch (error) {
-          if (!["EAGAIN", "EWOULDBLOCK", "EINTR"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+          if (!["EAGAIN", "EWOULDBLOCK", "EINTR"].includes((error as NodeJS.ErrnoException).code ?? "")) fail(error);
           // The master is nonblocking; waiting for writability yields to all
           // other panes rather than blocking the JS host on a large paste.
           do {
