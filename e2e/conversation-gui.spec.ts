@@ -1,7 +1,7 @@
 import { test, expect, launchApp, closeAndWait } from './fixtures';
 import { fireShortcut } from './helpers/shortcut';
 import { seedEnv } from './helpers/seed';
-import { installFakeCodexGui, seedCodexGui } from './helpers/codex-gui';
+import { installFakeCodexGui, readyCodexGui, seedCodexGui } from './helpers/codex-gui';
 import { mkdirSync, copyFileSync, chmodSync, rmSync, writeFileSync, readFileSync, readdirSync, renameSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -9,9 +9,7 @@ test('artifact picker searches without marking results seen and unread counts su
   const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
-    const window = await app.firstWindow(), gui = window.locator('.aya-conversation');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const { window, gui, prompt } = await readyCodexGui(app);
     for (let i = 0; i < 2; i++) {
       await prompt.fill('widgets'); await prompt.press('Enter');
       await expect(gui.getByRole('status', { name: 'Turn status' })).toHaveText('Turn complete');
@@ -56,9 +54,7 @@ test('a failed widget load offers retry and reloads after the preview service re
   const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
-    const window = await app.firstWindow(), gui = window.locator('.aya-conversation');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const { gui, prompt } = await readyCodexGui(app);
     await app.evaluate(({ protocol }) => {
       protocol.unhandle('aya-widget');
       protocol.handle('aya-widget', () => new Response('Preview unavailable', { status: 404 }));
@@ -82,9 +78,7 @@ test('large widget libraries persist outside the snapshot and old previews reloa
   const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
-    const window = await app.firstWindow(), gui = window.locator('.aya-conversation');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const { window, gui, prompt } = await readyCodexGui(app);
     await prompt.fill('many-widgets'); await prompt.press('Enter');
     await expect(gui.getByRole('button', { name: 'Artifacts 20', exact: true })).toBeVisible({ timeout: 60000 });
     await expect(gui.getByRole('status', { name: 'Conversation save status' })).toHaveText('Saved locally', { timeout: 60000 });
@@ -110,9 +104,7 @@ test('failed autosave stays visible after dismissing other errors and can be ret
   const app = await launchApp(seed);
   let blockedFile: string | undefined, backupFile: string | undefined;
   try {
-    const window = await app.firstWindow(), gui = window.locator('.aya-conversation');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const { window, gui, prompt } = await readyCodexGui(app);
     await expect(gui.getByRole('status', { name: 'Conversation save status' })).toHaveText('Saved locally');
     const snapshots = join(seed.ayaHome, 'conversations');
     blockedFile = join(snapshots, readdirSync(snapshots).find(file => file.endsWith('.json'))!);
@@ -564,9 +556,7 @@ test('resume picker preserves drafts and artifacts, imports native history and s
   const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
-    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const { window: page, gui, prompt } = await readyCodexGui(app);
     await prompt.fill('delay-ack'); await prompt.press('Enter');
     await expect(gui.getByRole('status', { name: 'Turn status' })).toHaveText('Codex is working…');
     await prompt.fill('Next draft stays here');
@@ -626,10 +616,7 @@ test('GUI keeps consistent controls and follows streaming only while reading the
   const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
-    const window = await app.firstWindow();
-    const gui = window.locator('.aya-conversation');
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
+    const { gui, prompt } = await readyCodexGui(app);
     const viewport = gui.locator('.aya-gui-messages');
     const bottomGap = () => viewport.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop);
     const historyButton = gui.getByRole('button', { name: 'Resume a saved conversation' });
@@ -694,9 +681,7 @@ test('a subagent turn does not interrupt the conversation or misdirect steering'
   const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
-    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const { gui, prompt } = await readyCodexGui(app);
     await prompt.fill('foreign-agent-turn'); await prompt.press('Enter');
     await expect(gui.getByRole('status', { name: 'Turn status' })).toContainText('working');
     await expect(gui.getByText('Private child output')).toHaveCount(0);
@@ -751,9 +736,7 @@ test('a Codex subagent shows what it was asked, and its approval outlives the ma
   const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
-    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const { gui, prompt } = await readyCodexGui(app);
     await prompt.fill('subagent-outlives-turn'); await prompt.press('Enter');
     const approval = gui.getByRole('group', { name: 'Approval required' });
     await expect(approval).toContainText('Requested by Subagent: Inspect the logs');
@@ -770,9 +753,7 @@ test('a queued message starts after a turn completes before its start acknowledg
   const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
-    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const { gui, prompt } = await readyCodexGui(app);
     await prompt.fill('complete-before-ack'); await prompt.press('Enter');
     await expect(gui.getByRole('status', { name: 'Turn status' })).toContainText('working');
     await prompt.fill('queued after early completion'); await prompt.press('Enter');
@@ -791,9 +772,7 @@ test('a rejected message leaves a newly started automatic turn controllable', as
   const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
-    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const { gui, prompt } = await readyCodexGui(app);
     await prompt.fill('reject-with-automatic-turn'); await prompt.press('Enter');
     await expect(gui.getByRole('alert')).toContainText('An automatic turn is already active');
     await expect(gui.getByRole('status', { name: 'Turn status' })).toContainText('working');
@@ -824,14 +803,27 @@ test('a resumed turn stays controllable when subagent events arrive before resum
   } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
 });
 
+test('a history that failed to load is read again on Reconnect and never saved over', async () => {
+  const seed = seedCodexGui();
+  const snapshots = join(seed.ayaHome, 'conversations'), file = join(snapshots, createHash('sha256').update(seed.tabIds.left).digest('hex') + '.json');
+  const history = JSON.stringify({ cwd: seed.projectDir, agent: 'codex', view: { messages: [{ id: 'old', type: 'user', text: 'Previous task' }] } });
+  mkdirSync(snapshots, { recursive: true }); writeFileSync(file, history.replace('{', '{"storageVersion":99,'));
+  const app = await launchApp(seed);
+  try {
+    const gui = (await app.firstWindow()).locator('.aya-conversation');
+    await expect(gui.getByRole('alert')).toContainText('Unsupported conversation storage version');
+    expect(readFileSync(file, 'utf8')).toContain('"storageVersion":99'); writeFileSync(file, history);
+    await gui.getByRole('button', { name: 'Reconnect', exact: true }).click();
+    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    await expect(gui.locator('article.user')).toContainText('Previous task');
+  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+});
+
 test('sync and async harness questions support option selection, custom notes and reload persistence', async () => {
   const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
-    const window = await app.firstWindow();
-    const gui = window.locator('.aya-conversation');
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
+    const { window, gui, prompt } = await readyCodexGui(app);
     const turnStatus = gui.getByRole('status', { name: 'Turn status' });
 
     await prompt.fill('question'); await prompt.press('Enter');
@@ -881,10 +873,7 @@ test('the composer recalls sent prompts, stashes drafts and quotes an assistant 
   seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, 'codex') };
   const app = await launchApp(seed);
   try {
-    const window = await app.firstWindow();
-    const gui = window.locator('.aya-conversation');
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
+    const { window, gui, prompt } = await readyCodexGui(app);
     const turnStatus = gui.getByRole('status', { name: 'Turn status' });
 
     await prompt.fill('widgets'); await prompt.press('Enter');
@@ -987,10 +976,7 @@ test('plan mode proposes a plan card that can be carried out', async () => {
   seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, 'codex') };
   const app = await launchApp(seed);
   try {
-    const window = await app.firstWindow();
-    const gui = window.locator('.aya-conversation');
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
+    const { gui, prompt } = await readyCodexGui(app);
     const turnStatus = gui.getByRole('status', { name: 'Turn status' });
     const settings = gui.getByRole('button', { name: /^Conversation settings:/ });
 
@@ -1017,10 +1003,7 @@ test('Add context puts another terminal\'s output into the draft', async () => {
   seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, 'codex') };
   const app = await launchApp(seed);
   try {
-    const window = await app.firstWindow();
-    const gui = window.locator('.aya-conversation');
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
+    const { gui, prompt } = await readyCodexGui(app);
     await gui.getByRole('button', { name: '@ Context' }).click();
     const menu = gui.getByRole('menu', { name: 'Add context' });
     await expect(menu.getByRole('menuitem', { name: /^Output of shell/ }).first()).toBeVisible();
@@ -1035,9 +1018,7 @@ test('an async question preserves the draft and remains editable until its answe
   const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
-    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const { window: page, gui, prompt } = await readyCodexGui(app);
     await prompt.fill('async-question'); await prompt.press('Enter');
     await expect(gui.getByRole('status', { name: 'Turn status' })).toHaveText('Turn complete');
     const card = gui.locator('article.assistant .aya-gui-question-card').last();
@@ -1116,9 +1097,7 @@ test('an asynchronous secret question does not ask for a value in saved chat', a
   const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
-    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
+    const { gui, prompt } = await readyCodexGui(app);
     await prompt.fill('async-secret-question'); await prompt.press('Enter');
     const card = gui.locator('article.assistant .aya-gui-question-card').last();
     await expect(card).toContainText('Ask the agent for a secure way');
@@ -1143,9 +1122,7 @@ test('artifact tables explain when there are no rows or no matching rows', async
   const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
-    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
+    const { gui, prompt } = await readyCodexGui(app);
     await prompt.fill('widgets'); await prompt.press('Enter');
     await expect(gui.getByRole('status', { name: 'Turn status' })).toHaveText('Turn complete');
     await gui.getByRole('button', { name: /^Artifacts/ }).click();
@@ -1358,10 +1335,7 @@ test('composer stays in one row in narrow panes and settings remain keyboard acc
   const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
-    const page = await app.firstWindow();
-    const gui = page.locator('.aya-conversation');
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
-    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
+    const { window: page, gui, prompt } = await readyCodexGui(app);
     await prompt.fill('wait'); await prompt.press('Enter');
     await expect(gui.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
     await prompt.fill('A follow-up while the agent works');
