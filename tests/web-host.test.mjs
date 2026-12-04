@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as http from "node:http";
+import * as net from "node:net";
 import { WebSocket } from "ws";
 import { PASSWORD, startTestServer } from "./helpers/web-server.mjs";
 
@@ -250,5 +251,18 @@ test("a server on a mapped loopback address checks Host", async () => {
     assert.equal((await request(port, { host: `127.0.0.1:${port}` })).status, 200);
   } finally {
     await cleanup();
+  }
+});
+
+const REPLY_TIMEOUT_MS = 2_000;
+test("a Host or request target the URL parser refuses gets a 4xx, upgrade path included, not a throw in main", async () => {
+  const upgrade = "Connection: Upgrade\r\nUpgrade: websocket\r\n";
+  for (const [target, host, extra, status] of [["http://[/", "127.0.0.1", "", 400], ["/ws", "[", upgrade, 401], ["http://[/ws", "127.0.0.1", upgrade, 401]]) {
+    const { handle, cleanup } = await startTestServer();
+    const socket = net.connect(handle.port, "127.0.0.1", () => socket.end(`GET ${target} HTTP/1.1\r\nHost: ${host}\r\n${extra}\r\n`));
+    socket.setTimeout(REPLY_TIMEOUT_MS, () => socket.destroy());
+    const reply = await socket.toArray().then((chunks) => chunks.join(""), () => "no reply");
+    await cleanup();
+    assert.match(reply, new RegExp(`^HTTP/1\\.1 ${status} `), `${target} Host ${host}`);
   }
 });

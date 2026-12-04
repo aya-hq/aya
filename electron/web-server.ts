@@ -289,12 +289,7 @@ function parseCookies(header: string | undefined): Record<string, string> {
  *  pass — they can't ride an ambient browser session cross-site. */
 function originAllowed(req: http.IncomingMessage): boolean {
   const origin = req.headers.origin;
-  if (!origin) return true;
-  try {
-    return new URL(origin).host === req.headers.host;
-  } catch {
-    return false;
-  }
+  return !origin || (URL.parse(origin)?.host ?? null) === req.headers.host;
 }
 
 /** A server on a loopback address answers only requests addressed to this computer by an IP literal or
@@ -303,12 +298,7 @@ function originAllowed(req: http.IncomingMessage): boolean {
 export function hostHeaderAllowed(listenHost: string, hostHeader: string | undefined): boolean {
   if (!isLoopbackHost(listenHost)) return true;
   if (!hostHeader) return false;
-  let hostname: string;
-  try {
-    hostname = new URL(`http://${hostHeader}`).hostname;
-  } catch {
-    return false;
-  }
+  const hostname = URL.parse(`http://${hostHeader}`)?.hostname ?? "";
   const bare = hostname.startsWith("[") ? hostname.slice(1, -1) : hostname;
   return bare === "localhost" || isLoopbackHost(bare);
 }
@@ -422,16 +412,10 @@ export async function startWebServer(
       return;
     }
     const body = await readBody(req, LOGIN_BODY_MAX_BYTES);
-    let parsed: unknown = null;
+    let creds: Record<string, unknown> = {};
     try {
-      parsed = body === null ? null : JSON.parse(body);
-    } catch {
-      parsed = null;
-    }
-    const creds =
-      typeof parsed === "object" && parsed !== null
-        ? (parsed as Record<string, unknown>)
-        : {};
+      creds = Object(body === null ? null : JSON.parse(body));
+    } catch { /* not JSON: no credentials */ }
     const user = typeof creds.user === "string" ? creds.user : "";
     const password = typeof creds.password === "string" ? creds.password : "";
     const config = { ...options.getConfig() };
@@ -498,7 +482,9 @@ export async function startWebServer(
       sendJson(res, 421, { error: "bad_host" });
       return;
     }
-    const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "aya"}`);
+    // The request target is untrusted text: one the URL parser refuses gets a 400, not a throw in main.
+    const url = URL.parse(req.url ?? "/", "http://aya");
+    if (!url) { sendJson(res, 400, { error: "bad_request" }); return; }
     if (req.method === "POST" && url.pathname === "/api/login") {
       void handleLogin(req, res);
       return;
@@ -537,9 +523,8 @@ export async function startWebServer(
   });
 
   server.on("upgrade", (req, socket, head) => {
-    const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "aya"}`);
     if (
-      url.pathname !== "/ws" ||
+      URL.parse(req.url ?? "/", "http://aya")?.pathname !== "/ws" ||
       !hostHeaderAllowed(boundHost, req.headers.host) ||
       !originAllowed(req) ||
       !sessionFor(req)
