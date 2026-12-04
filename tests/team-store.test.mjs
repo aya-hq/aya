@@ -3,7 +3,7 @@
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TeamStore, openTeamStore, teamDir } from "../dist-electron/team-store.js";
@@ -340,6 +340,17 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
       assert.equal(entry.id, total + 1);
       assert.equal((await store.unread("b")).at(-1).text, "new");
       assert.ok(statSync(join(store.dir, "log.jsonl")).size <= TEAM_LOG_TRIM_BYTES + 8100, "the append shrank the file to about half the read window");
+    } finally {
+      done(store);
+    }
+  });
+
+  test("a log that exists but cannot be read is no empty history: the append fails, its id does not restart at 1", async () => {
+    const store = fresh();
+    try {
+      writeLog(store, [logLine(1, {})]);
+      chmodSync(join(store.dir, "log.jsonl"), 0o200);
+      await assert.rejects(store.append({ from: "a", to: "b", commit: null, text: "new", delivered: false }), { code: "EACCES" });
     } finally {
       done(store);
     }
