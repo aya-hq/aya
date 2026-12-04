@@ -187,9 +187,7 @@ export class TeamStore {
     return entry ? entry[0] : null;
   }
 
-  private readState(): Promise<StateFile> {
-    return readJson<StateFile>(this.file(TEAM_FILES.state), {});
-  }
+  private readonly readState = () => readJson<StateFile>(this.file(TEAM_FILES.state), {});
 
   private updateState(change: (state: StateFile) => StateFile): Promise<void> {
     return this.serial(async () => {
@@ -484,15 +482,11 @@ export class TeamStore {
     return read;
   }
 
-  private rawReadMarks(): Promise<Record<string, number>> {
-    return readJson<Record<string, number>>(this.file(TEAM_FILES.read), {});
-  }
+  private readonly rawReadMarks = () => readJson<Record<string, number>>(this.file(TEAM_FILES.read), {});
 
   private readonly writeReadMarks = (read: Record<string, number>) => writeFileAtomic(this.file(TEAM_FILES.read), JSON.stringify(read, null, 2));
 
-  private typingMarks(): Promise<Record<string, TypingMark>> {
-    return readJson<Record<string, TypingMark>>(this.file(TEAM_FILES.typing), {});
-  }
+  private readonly typingMarks = () => readJson<Record<string, TypingMark>>(this.file(TEAM_FILES.typing), {});
 
   private readonly writeTyping = (typing: Record<string, TypingMark>) => writeFileAtomic(this.file(TEAM_FILES.typing), JSON.stringify(typing));
 
@@ -546,24 +540,26 @@ export class TeamStore {
       const markBefore = (await this.rawReadMarks())[role];
       const notesBefore = (await this.deliveryNotes())[role] ?? {};
       const last = unread.at(-1)!.id;
+      const giveBack = async () => {
+        const read = await this.rawReadMarks();
+        if (read[role] !== last) return;
+        await this.writeReadMarks({ ...read, [role]: markBefore ?? 0 });
+        const notes = await this.deliveryNotes();
+        const mine = { ...notes[role] };
+        for (const { id } of unread) {
+          if (notesBefore[id]) mine[id] = notesBefore[id];
+          else delete mine[id];
+        }
+        await this.writeDeliveryNotes({ ...notes, [role]: mine });
+        debugLog(this, "owed", { role, change: "given back", after: markBefore ?? 0, upTo: last });
+      };
       await this.raiseReadMark(role, last);
-      await this.writeNotes(role, Object.fromEntries(unread.map((m) => [m.id, { kind: "inbox" } as DeliveryNote])));
-      const giveBack = () =>
-        this.serial(async () => {
-          const read = await this.rawReadMarks();
-          if (read[role] !== last) return;
-          read[role] = markBefore ?? 0;
-          await this.writeReadMarks(read);
-          const notes = await this.deliveryNotes();
-          const mine = { ...notes[role] };
-          for (const { id } of unread) {
-            if (notesBefore[id]) mine[id] = notesBefore[id];
-            else delete mine[id];
-          }
-          await this.writeDeliveryNotes({ ...notes, [role]: mine });
-          debugLog(this, "owed", { role, change: "given back", after: markBefore ?? 0, upTo: last });
-        });
-      return { taken: unread, giveBack };
+      // The mark and its notes are two files: a failed notes write gives the mark back (written first), so none is read unseen.
+      await this.writeNotes(role, Object.fromEntries(unread.map((m) => [m.id, { kind: "inbox" } as DeliveryNote]))).catch(async (err) => {
+        await giveBack();
+        throw err;
+      });
+      return { taken: unread, giveBack: () => this.serial(giveBack) };
     });
   }
 
@@ -580,9 +576,7 @@ export class TeamStore {
     await this.writeDeliveryNotes(notes);
   }
 
-  private deliveryNotes(): Promise<Record<string, Record<string, DeliveryNote>>> {
-    return readJson(this.file(TEAM_FILES.deliveryNotes), {});
-  }
+  private readonly deliveryNotes = () => readJson<Record<string, Record<string, DeliveryNote>>>(this.file(TEAM_FILES.deliveryNotes), {});
 
   private readonly writeDeliveryNotes = (notes: Record<string, Record<string, DeliveryNote>>) => writeFileAtomic(this.file(TEAM_FILES.deliveryNotes), JSON.stringify(notes));
 

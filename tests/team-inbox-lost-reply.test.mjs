@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as net from "node:net";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -76,17 +76,15 @@ async function world() {
   };
 }
 
-const inboxTest = (name, ...args) => {
-  const fn = args.pop();
+const inboxTest = (name, fn) =>
   test(name, async () => {
-    const w = await world(...args);
+    const w = await world();
     try {
       await fn(w);
     } finally {
       w.cleanup();
     }
   });
-};
 
 const WAITING = {
   "one held report": ["report A"],
@@ -133,4 +131,13 @@ inboxTest("inbox | the reply is lost after the role read on (a later inbox or ty
   await w.store.markRead("worker", b.id);
   await giveBack();
   assert.deepEqual(await w.store.unread("worker"), [], "a mark that moved on stays");
+});
+
+inboxTest("inbox | writing its delivery notes fails -> the read fails and the message stays unread", async (w) => {
+  await w.send("report A");
+  const notes = join(w.store.dir, "delivery-notes.json");
+  rmSync(notes);
+  mkdirSync(notes);
+  await assert.rejects(w.store.takeUnread("worker"));
+  assert.deepEqual((await w.store.unread("worker")).map((m) => m.text), ["report A"], "not marked read");
 });
