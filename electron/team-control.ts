@@ -135,7 +135,8 @@ export function typedTeamMessage(team: string, from: string, time: string, commi
   return oneLine(`[team ${team} | from ${from} | ${clock(time)}${commit ? ` | ${commit}` : ""}] ${text}`);
 }
 
-const notRecorded = (to: string, err: unknown) => new Error(`${to}: the message was typed into its pane, but Aya could not log it`, { cause: err });
+/** A record that failed after the text `reached` the pane: the sender must not send it again. */
+const notRecorded = (to: string, err: unknown, reached = true) => (reached ? new Error(`${to}: the message was typed into its pane, but Aya could not log it`, { cause: err }) : err);
 
 /** A draft in the pane may be a team message whose Enter was withheld: say so. */
 async function withDraftOwner(store: TeamStore, role: string, hold: string): Promise<string> {
@@ -224,19 +225,20 @@ export async function typeLogged(
   { cancelled, late }: { cancelled?: () => boolean; late?: { now: () => number } } = {},
 ): Promise<Typed & { entered: boolean }> {
   const result = await typeMessage(deps, project, store, { team, ...entry }, () => store.beginTyping(entry.to, entry.id), cancelled);
-  const { failure, typed, afterEnter, unseen, reserved } = result;
-  if (failure && !typed) await store.noteDelivery(entry.to, entry.id, { kind: "held", reason: failure });
-  if (!reserved) return { ...result, entered: false };
+  const { failure, typed, afterEnter, unseen, reserved, reached } = result;
   // Its text went in without a turn: the delivery note says why.
   const withheld = typed ? failure : unseen;
   try {
-    if (!failure || typed) await store.markRead(entry.to, entry.id);
-    if (withheld) await store.noteDelivery(entry.to, entry.id, { kind: "withheld", reason: withheld, ...(afterEnter ? { afterEnter } : {}) });
-    await store.endTyping(entry.to);
+    if (failure && !typed) await store.noteDelivery(entry.to, entry.id, { kind: "held", reason: failure });
+    if (reserved && reached) await store.markRead(entry.to, entry.id);
+    if (reserved && withheld) await store.noteDelivery(entry.to, entry.id, { kind: "withheld", reason: withheld, ...(afterEnter ? { afterEnter } : {}) });
+    if (reserved) await store.endTyping(entry.to);
   } catch (err) {
-    if (failure && !typed) throw err;
-    throw notRecorded(entry.to, err);
+    // Not recorded, the reservation is let go: one pasted stays on disk as a crash would leave it, folded as typed.
+    if (reserved) await store.endTyping(entry.to, reached).catch(() => {});
+    throw notRecorded(entry.to, err, reached);
   }
+  if (!reserved) return { ...result, entered: false };
   // Typed later: talk now, as it would have been had it gone in at once (the clock saw it held).
   if (late && !failure && !unseen) await noteTyped(store, entry, new Date(late.now()).toISOString());
   return { ...result, entered: !failure };
@@ -275,16 +277,8 @@ export async function typeFromAya(
   const record = async () => {
     if (at.entered) return;
     at.entered = true;
-    try {
-      await onEnter();
-    } catch (err) {
-      at.lost = err;
-    }
-    try {
-      at.entry = await store.append({ from: message.from, to: message.to, commit, text: oneLine(message.text), delivered: true });
-    } catch (err) {
-      at.lost ??= err;
-    }
+    await onEnter().catch((err: unknown) => (at.lost = err));
+    at.entry = await store.append({ from: message.from, to: message.to, commit, text: oneLine(message.text), delivered: true }).catch((err: unknown) => void (at.lost ??= err));
   };
   const typed = await typeMessage({ ...deps, deliver: (pane, text, cancel, _entered, pasting) => deps.deliver(pane, text, cancel, record, pasting) }, project, store, { ...message, commit }, undefined, cancelled);
   // A deliver that does not say when its Enter went: recorded once it returns.
@@ -304,8 +298,7 @@ export function logTyped(
   return store
     .append({ from: message.from, to: message.to, commit: typed.commit, text: oneLine(message.text), ...shownDelivery(typed) })
     .catch((err: unknown) => {
-      if (!typed.reached) throw err;
-      throw notRecorded(message.to, err);
+      throw notRecorded(message.to, err, typed.reached);
     });
 }
 
