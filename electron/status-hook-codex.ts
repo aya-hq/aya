@@ -159,20 +159,19 @@ exit 0
 
 // ---- fs-bound install / uninstall / status ----------------------------------
 
-/** "" only for a missing config.toml; any other read error throws, so install never rewrites a file it could not read. */
-async function readConfigToml(): Promise<string> {
+/** "" for a missing config.toml, null for one that cannot be read: install must never rewrite a file it could not read. */
+async function readConfigToml(): Promise<string | null> {
   try {
     return await fs.readFile(codexConfigPath(), "utf8");
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-    return "";
+    return (err as NodeJS.ErrnoException).code === "ENOENT" ? "" : null;
   }
 }
 
 export async function statusCodexHookStatus(): Promise<CodexStatusHookStatus> {
   const scriptPath = STATUS_HOOK_CODEX_SCRIPT_FILE;
   const configPath = codexConfigPath();
-  const toml = await readConfigToml().catch(() => "");
+  const toml = (await readConfigToml()) ?? "";
   const topNotify = findTopLevelNotify(toml);
   const ours = topNotify !== null && namesOurScript(topNotify, scriptPath);
   const scriptExists = await pathExists(scriptPath);
@@ -190,8 +189,9 @@ export async function statusCodexHookStatus(): Promise<CodexStatusHookStatus> {
 export const installStatusCodexHook = (): Promise<CodexStatusHookStatus> => serially(async () => {
   const scriptPath = STATUS_HOOK_CODEX_SCRIPT_FILE;
   const configPath = codexConfigPath();
-  const merge = withCodexNotify(await readConfigToml(), scriptPath);
-  if (merge.installed) {
+  const toml = await readConfigToml();
+  const merge = withCodexNotify(toml ?? "", scriptPath);
+  if (toml !== null && merge.installed) {
     await fs.mkdir(path.dirname(configPath), { recursive: true });
     await writeFileAtomic(configPath, merge.toml);
     await writeFileAtomic(
@@ -206,7 +206,7 @@ export const installStatusCodexHook = (): Promise<CodexStatusHookStatus> => seri
 export const uninstallStatusCodexHook = (): Promise<CodexStatusHookStatus> => serially(async () => {
   const scriptPath = STATUS_HOOK_CODEX_SCRIPT_FILE;
   const configPath = codexConfigPath();
-  const toml = await readConfigToml().catch(() => "");
+  const toml = (await readConfigToml()) ?? "";
   if (notifyIsOurs(toml, scriptPath)) {
     await writeFileAtomic(configPath, withoutCodexNotify(toml, scriptPath));
   }
