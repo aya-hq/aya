@@ -4,12 +4,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, promises as fsPromises, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const { oneAtATime, withFileLock, STALE_LOCK_MS, LOCK_RETRY_MIN_MS, LOCK_RETRY_JITTER_MS } = await import("../dist-electron/keyed-queue.js");
+const { oneAtATime, withFileLock, STALE_LOCK_MS, LOCK_TOUCH_MS, LOCK_RETRY_MIN_MS, LOCK_RETRY_JITTER_MS } = await import("../dist-electron/keyed-queue.js");
 
 function latch() {
   let open;
@@ -61,6 +61,12 @@ test("one at a time | different keys do not wait for each other", async () => {
 });
 
 const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+function tempDir(t) {
+  const dir = mkdtempSync(join(tmpdir(), "aya-lock-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+const aged = (lock, ageMs = STALE_LOCK_MS + 2_000) => { const then = (Date.now() - ageMs) / 1000; utimesSync(lock, then, then); return then * 1000; };
 const withinTwoSeconds = (p) => Promise.race([p, tick(2000).then(() => assert.fail("the lock was never taken"))]);
 
 for (const [name, content, ageMs] of [
@@ -68,12 +74,9 @@ for (const [name, content, ageMs] of [
   ["a live process's, older than 10 s", () => String(process.pid), STALE_LOCK_MS + 2_000],
 ]) {
   test(`file lock | ${name} lock is taken over; the lock is gone after the work`, async (t) => {
-    const dir = mkdtempSync(join(tmpdir(), "aya-lock-"));
-    t.after(() => rmSync(dir, { recursive: true, force: true }));
-    const lock = join(dir, "x.lock");
+    const lock = join(tempDir(t), "x.lock");
     writeFileSync(lock, content());
-    const then = (Date.now() - ageMs) / 1000;
-    utimesSync(lock, then, then);
+    aged(lock, ageMs);
     assert.equal(await withinTwoSeconds(withFileLock(lock, async () => "ran")), "ran");
     assert.equal(existsSync(lock), false);
   });
@@ -89,12 +92,9 @@ for (const [name, content, ageMs] of [
   ["a live process's, 2 s short of stale,", () => String(process.pid), STALE_LOCK_MS - 2_000],
 ]) {
   test(`file lock | ${name} fresh lock is waited for until it goes`, async (t) => {
-    const dir = mkdtempSync(join(tmpdir(), "aya-lock-"));
-    t.after(() => rmSync(dir, { recursive: true, force: true }));
-    const lock = join(dir, "x.lock");
+    const lock = join(tempDir(t), "x.lock");
     writeFileSync(lock, content());
-    const then = (Date.now() - ageMs) / 1000;
-    utimesSync(lock, then, then);
+    aged(lock, ageMs);
     let ran = false;
     const work = withFileLock(lock, async () => (ran = true));
     await tick(150);
@@ -116,16 +116,43 @@ test("file lock | a lock that cannot be made (a read-only dir): the work runs an
 });
 
 test("file lock | a lock whose dir is a file: the work runs and fails as it would, not waits for ever", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "aya-lock-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const dir = tempDir(t);
   writeFileSync(join(dir, "settings"), "");
   assert.equal(await withinTwoSeconds(withFileLock(join(dir, "settings", "x.lock"), async () => "ran")), "ran");
 });
 
 test("file lock | a lock in a dir not made yet is taken, not skipped", async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "aya-lock-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const lock = join(dir, "new", "x.lock");
+  const lock = join(tempDir(t), "new", "x.lock");
   assert.equal(await withFileLock(lock, async () => existsSync(lock)), true);
   assert.equal(existsSync(lock), false);
+});
+
+
+test("file lock | a late holder whose stale lock another process took over leaves that process's lock in place", async (t) => {
+  const lock = join(tempDir(t), "x.lock"), [inside, go] = [latch(), latch()], late = withFileLock(lock, () => (inside.open(), go.opened));
+  await inside.opened; aged(lock);
+  const other = spawn(process.execPath, ["--input-type=module", "-e", `const { withFileLock } = await import(${JSON.stringify(new URL("../dist-electron/keyed-queue.js", import.meta.url).href)});
+    await withFileLock(${JSON.stringify(lock)}, async () => { console.log("in"); await new Promise((r) => process.stdin.once("data", r)); });`]);
+  await new Promise((resolve) => other.stdout.once("data", resolve));
+  go.open(); await late; const kept = existsSync(lock);
+  other.stdin.end("done\n"); await new Promise((resolve) => other.on("exit", resolve));
+  assert.deepEqual([kept, existsSync(lock)], [true, false]);
+});
+
+test("file lock | a holder touches its lock while the work runs, so a long work is not taken for stale", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const lock = join(tempDir(t), "x.lock"), [inside, go] = [latch(), latch()], work = withFileLock(lock, () => (inside.open(), go.opened));
+  await inside.opened; const old = aged(lock);
+  t.mock.timers.tick(LOCK_TOUCH_MS);
+  await withinTwoSeconds((async () => { while (statSync(lock).mtimeMs <= old) await tick(LOCK_RETRY_MIN_MS); })());
+  go.open(); await work;
+});
+
+test("file lock | a waiter that saw a lock stale does not take the fresh lock another waiter put there since", async (t) => {
+  const lock = join(tempDir(t), "x.lock"), rename = fsPromises.rename;
+  writeFileSync(lock, String(spawnSync(process.execPath, ["-e", ""]).pid));
+  t.mock.method(fsPromises, "rename", async (...args) => { writeFileSync(lock, "a fresh lock"); t.mock.restoreAll(); return rename(...args); });
+  let ran = false; const work = withFileLock(lock, async () => (ran = true));
+  await tick(150); assert.deepEqual([ran, readFileSync(lock, "utf8")], [false, "a fresh lock"]);
+  rmSync(lock); await withinTwoSeconds(work);
 });

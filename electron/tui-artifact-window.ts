@@ -55,6 +55,3 @@ export function showTuiArtifact(artifact: GuiArtifact, createWindow: CreateWindo
   if (process.env.AYA_E2E_HEADLESS !== "1") win.focus();
   void win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(documentFor(artifact, previewUrl)));
 }
-
-/** For tests: the ids of artifacts with a live window. */
-export function openArtifactWindowIds(): string[] { return [...windows.entries()].filter(([, w]) => !w.isDestroyed()).map(([id]) => id); }
