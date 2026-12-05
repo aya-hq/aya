@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, isAlive, test } from "./fixtures";
 
-// A remote terminal host that never gets ready fails the app fixture, which must still stop it: the first test fails
-// there as expected and notes the host's pid at teardown; the second runs after it and looks.
+// A remote terminal host that never gets ready (and ignores SIGTERM) fails the app fixture, which must still SIGKILL it and
+// wait for its exit: the first test fails there as expected and notes the pid at teardown; the second then looks.
 let hostPid = 0;
 const noted = test.extend({
   seeded: async ({ seeded }, use) => {

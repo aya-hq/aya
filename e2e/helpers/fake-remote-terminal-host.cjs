@@ -124,7 +124,7 @@ async function restartMainRegistry() {
   startServer();
   await writeState();
 }
-process.once("SIGTERM", () => { void stop(); });
+process.once("SIGTERM", () => { if (mode !== "never-ready") void stop(); }); // never-ready leaves only SIGKILL
 process.once("SIGINT", () => { void stop(); });
 process.on("SIGUSR1", () => {
   const terminalId = [...terminalIds].at(-1);
