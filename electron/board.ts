@@ -1128,15 +1128,9 @@ export function claimBoardCard(
     const target = resolveCard(current.cards, cardId);
     const paneName = cleanAssignee(claimant.paneName) ?? "terminal";
     const held = target.claim;
-    const isOwn =
-      held &&
-      (claimant.paneId && held.paneId
-        ? held.paneId === claimant.paneId
-        : held.paneName.toLowerCase() === paneName.toLowerCase());
+    const isOwn = held && (claimant.paneId && held.paneId ? held.paneId === claimant.paneId : held.paneName.toLowerCase() === paneName.toLowerCase());
     if (held && !isOwn && !claimant.replace) {
-      throw new Error(
-        `${target.id} is already claimed by ${held.paneName} since ${hhmm(held.since)}. Not changed; pass --replace to take it over.`,
-      );
+      throw new Error(`${target.id} is already claimed by ${held.paneName} since ${hhmm(held.since)}. Not changed; pass --replace to take it over.`);
     }
     const iso = (claimant.now ?? new Date()).toISOString();
     const tookOver = held && !isOwn ? held : undefined;
@@ -1144,8 +1138,7 @@ export function claimBoardCard(
     if (!deliver) await withdraw();
     // Starting a pending task advances it regardless of the visual column order.
     const inProgress = current.columns.find((c) => c.id === STARTED_COLUMN_ID);
-    const nextColumnId =
-      isPendingColumn(target.columnId) && inProgress ? inProgress.id : target.columnId;
+    const nextColumnId = isPendingColumn(target.columnId) && inProgress ? inProgress.id : target.columnId;
     const updated: KanbanCard = {
       ...target,
       columnId: nextColumnId,
