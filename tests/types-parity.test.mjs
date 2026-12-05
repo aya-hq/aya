@@ -65,8 +65,23 @@ test('core API, project, preset and team exports cannot drift back into copies',
   }
 });
 
-// Main-only projections that keep fields the bridge must not carry (tokens, probe internals).
+// Main's own machine shapes carry more than the bridge (probe internals); the type checker below
+// keeps each assignable to the shared type it crosses the bridge as.
 const BACKEND_PROJECTIONS = new Set(['Machine', 'MachineSetup', 'MachineView', 'MachineStatus']);
+
+test('main machine projections stay assignable to their shared wire types', () => {
+  const config = ts.getParsedCommandLineOfConfigFile('electron/tsconfig.json', {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} });
+  const options = { ...config.options, composite: false, noEmit: true };
+  const check = resolve('electron/machine-wire-check.ts'), host = ts.createCompilerHost(options);
+  const text = `import type * as M from './machines'; import type * as P from './machines-probe'; import type * as W from '../shared/ipc-types';
+    export const wire: [W.Machine, W.MachineSetup, W.MachineView, W.MachineStatus] = [] as unknown as [M.Machine, M.MachineSetup, M.MachineView, P.MachineStatus];`;
+  const { getSourceFile, fileExists } = host;
+  host.getSourceFile = (file, ...rest) => resolve(file) === check ? ts.createSourceFile(file, text, ts.ScriptTarget.ES2022) : getSourceFile(file, ...rest);
+  host.fileExists = file => resolve(file) === check || fileExists(file);
+  const program = ts.createProgram([check], options, host);
+  const errors = ts.getPreEmitDiagnostics(program, program.getSourceFile(check)).map(d => ts.flattenDiagnosticMessageText(d.messageText, '\n'));
+  assert.deepEqual(errors, []);
+});
 
 test('no main or renderer module declares its own copy of a shared wire type', () => {
   const names = new Set(shared.flatMap(file => source(file).statements
