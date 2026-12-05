@@ -935,7 +935,6 @@ body {
   font-family: var(--font-mono);
 }
 .aya-pane-header-meta .dim { color: var(--aya-pane-muted); }
-.aya-pane-empty .aya-pane-close { background: transparent; border: 0; color: var(--aya-pane-subtle); cursor: pointer; font-size: 15px; line-height: 1; padding: 0 2px; }
 
 .aya-pane-active {
   position: absolute;
