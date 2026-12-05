@@ -151,8 +151,8 @@ function LoginScreen({
   );
 }
 
-/** Fixed overlay + /api/me polling; reload restores the session (the cookie
- *  survives, terminals re-attach exactly like after a desktop restart). */
+/** Fixed overlay + /api/me polling; any answer means the host is back, and the reload restores the session (terminals
+ *  re-attach exactly like after a desktop restart) or, when the session ended, shows the sign-in form. */
 function showDisconnectedOverlay(): void {
   const overlay = document.createElement("div");
   overlay.style.cssText =
@@ -161,21 +161,16 @@ function showDisconnectedOverlay(): void {
     "font-size:15px;backdrop-filter:blur(2px)";
   overlay.textContent = "Connection to Aya lost — reconnecting…";
   document.body.appendChild(overlay);
-  const timer = window.setInterval(async () => {
-    try {
-      const res = await fetch("/api/me");
-      if (res.ok) {
-        window.clearInterval(timer);
-        window.location.reload();
-      }
-    } catch {
-      // Host still unreachable — keep polling.
-    }
+  const timer = window.setInterval(() => {
+    fetch("/api/me").then(() => {
+      window.clearInterval(timer);
+      window.location.reload();
+    }, () => {}); // Host still unreachable — keep polling.
   }, RECONNECT_POLL_MS);
 }
 
 function WebBoot({ authenticated }: { authenticated: boolean }) {
-  const [phase, setPhase] = useState<"login" | "connecting" | "error">(
+  const [phase, setPhase] = useState<"login" | "connecting">(
     authenticated ? "connecting" : "login",
   );
   const [error, setError] = useState<string | null>(null);
@@ -198,7 +193,6 @@ function WebBoot({ authenticated }: { authenticated: boolean }) {
       } catch (err) {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : String(err));
-        setPhase("error");
       }
     })();
     return () => {
@@ -211,7 +205,7 @@ function WebBoot({ authenticated }: { authenticated: boolean }) {
   if (phase === "login") {
     return <LoginScreen onLoggedIn={() => setPhase("connecting")} />;
   }
-  if (phase === "error") {
+  if (error !== null) {
     return <CenteredMessage text={`Aya Web failed to start: ${error}`} />;
   }
   return <CenteredMessage text="Connecting to Aya…" />;
@@ -220,12 +214,7 @@ function WebBoot({ authenticated }: { authenticated: boolean }) {
 void (async () => {
   document.title = "Aya Web";
 document.documentElement.dataset.ayaWeb = "true";
-  let authenticated = false;
-  try {
-    authenticated = (await fetch("/api/me")).ok;
-  } catch {
-    authenticated = false;
-  }
+  const authenticated = await fetch("/api/me").then((res) => res.ok, () => false);
   root.render(
     <ErrorBoundary>
       <WebBoot authenticated={authenticated} />
