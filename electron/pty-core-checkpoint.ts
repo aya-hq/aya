@@ -4,7 +4,7 @@ import type { SpawnRequest } from "./types";
 import type { PaneLaunch } from "./launch-mode";
 import type { VtCheckpoint } from "./vt-checkpoint";
 import { VtCheckpointTerminal } from "./vt-checkpoint";
-import { parseCheckpointJson, validateCheckpointJson } from "./vt-checkpoint-schema";
+import { validateCheckpointJson } from "./vt-checkpoint-schema";
 import { checkpointMetadata } from "./vt-mirror";
 import { StringDecoder } from "node:string_decoder";
 import { validateReplayModeTracker, type ReplayModeTracker } from "./pty-replay-modes";
@@ -62,9 +62,6 @@ export async function validatePaneCoreCheckpoint(value: unknown): Promise<PaneCo
   try { if (trial.terminal.cols !== p.cols || trial.terminal.rows !== p.rows) fail(); }
   finally { trial.dispose(); }
   return value as PaneCoreCheckpoint;
-}
-export async function parsePaneCoreCheckpoint(bytes: Buffer): Promise<PaneCoreCheckpoint> {
-  return validatePaneCoreCheckpoint(parseCheckpointJson(bytes));
 }
 
 /** A retained, unacknowledged exit has no live master to attach. */
