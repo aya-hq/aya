@@ -77,8 +77,11 @@ export function registerUsageIpc(ipcMain: Pick<IpcMain, "handle">): void {
     const [claude, codex] = await Promise.all([installStatusHook(), installStatusCodexHook()]);
     return withCodexStatus(claude, codex);
   });
+  // Both run to the end before a failure is answered: Settings reads the state again after one.
   ipcMain.handle("status-hook:uninstall", async () => {
-    const [claude, codex] = await Promise.all([uninstallStatusHook(), uninstallStatusCodexHook()]);
-    return withCodexStatus(claude, codex);
+    const [claude, codex] = await Promise.allSettled([uninstallStatusHook(), uninstallStatusCodexHook()]);
+    if (claude.status === "rejected") throw claude.reason;
+    if (codex.status === "rejected") throw codex.reason;
+    return withCodexStatus(claude.value, codex.value);
   });
 }
