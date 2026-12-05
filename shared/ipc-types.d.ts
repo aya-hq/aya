@@ -865,7 +865,7 @@ export interface AyaApi {
   handoverDisplay(ptyId:string):Promise<HandoverDisplay|null>;
   acknowledgeHandoverDisplay(ptyId:string,generation:string,token?:string):Promise<void>;
   ptyWrite(ptyId: string, data: string): Promise<boolean>;
-  /** A new pane's first task, typed once its agent is ready; rejects with why it was not typed. */
+  /** Types a new pane's first task once its agent is ready; rejects with why it was not typed. */
   ptyInitialPrompt(projectSlug: string, ptyId: string, prompt: string): Promise<void>;
   ptyResize(ptyId: string, cols: number, rows: number): Promise<void>;
   ptyKill(ptyId: string, action?: "end-remote"): Promise<void>;

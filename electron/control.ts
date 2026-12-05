@@ -389,12 +389,21 @@ function deliverToPane(
   });
 }
 
-/** A new pane's first task (worktree batch), handed to `send` (aya pane send's path) once its agent has finished
- *  starting. Never retried: a pane that did not get ready or a refused send is reported, not typed twice. */
-export async function typeInitialPrompt(pane: Pick<TeamPaneDeps, "holdReason" | "startWaitMs">, send: (text: string) => Promise<unknown>, terminalId: string, prompt: string): Promise<void> {
-  const hold = await startedHold(pane, terminalId);
-  if (hold === HOLD_STARTING || hold === HOLD_NOT_RUNNING || isDialogHold(hold)) throw new PaneHeldError(`the new pane ${hold}; its task was not typed`);
-  await send(prompt.includes("\n") ? `${PASTE_START}${prompt}${PASTE_END}` : prompt);
+/** The pane a pane-rename or pane-close names, with the projects it was resolved in. */
+async function namedPane(listProjects: () => Promise<ProjectConfig[]>, request: { target: string; projectSlug?: string }) {
+  const projects = await listProjects(), resolved = resolvePaneTarget(projects, { name: request.target, projectSlug: request.projectSlug });
+  if (!resolved.ok) throw new Error(resolved.error);
+  return { projects, ...resolved.match };
+}
+
+/** A new pane's first task (worktree batch): once its agent has finished starting, sent on aya pane send's path, whose
+ *  checks under the pane lock and before Enter refuse any hold but a shell's (before Enter, not the task's own draft).
+ *  Never retried: a refused or failed send is reported, never typed twice. */
+export async function typeInitialPrompt(options: Parameters<typeof sendPaneTextThroughControl>[0] & Pick<TeamPaneDeps, "startWaitMs"> & { holdReason: (id: string, pasted?: string) => Promise<string | null> }, projectSlug: string, terminalId: string, prompt: string): Promise<void> {
+  await startedHold(options, terminalId);
+  const userOnly = options.paneInputProtection, held = (hold: string | null, pasted?: string) => hold && hold !== HOLD_SHELL && !(pasted !== undefined && hold === HOLD_DRAFT) ? hold : null;
+  await sendPaneTextThroughControl({ ...options, paneInputProtection: async (id, pasted, cancelled) => (await userOnly?.(id, pasted, cancelled)) ?? held(await options.holdReason(id, pasted), pasted) },
+    projectSlug, terminalId, prompt.includes("\n") ? `${PASTE_START}${prompt}${PASTE_END}` : prompt);
 }
 
 /** Adds paths to the user's input without submitting them. It shares pane-send's
@@ -636,10 +645,7 @@ async function handleRequest(
   }
   if (request.type === "pane-rename") {
     if (!options.listProjects || !options.changePane) throw new Error("pane control is not available");
-    const projects = await options.listProjects();
-    const resolved = resolvePaneTarget(projects, { name: request.target, projectSlug: request.projectSlug });
-    if (!resolved.ok) throw new Error(resolved.error);
-    const { projectSlug, terminalId, name } = resolved.match;
+    const { projects, projectSlug, terminalId, name } = await namedPane(options.listProjects, request);
     // A tab name is one line in the tab bar and in pane list.
     const newName = oneLine(request.name);
     if (!newName) throw new Error("the name has no visible characters; nothing was renamed");
@@ -654,10 +660,7 @@ async function handleRequest(
   }
   if (request.type === "pane-close") {
     if (!options.listProjects || !options.changePane || !options.paneState) throw new Error("pane control is not available");
-    const projects = await options.listProjects();
-    const resolved = resolvePaneTarget(projects, { name: request.target, projectSlug: request.projectSlug });
-    if (!resolved.ok) throw new Error(resolved.error);
-    const { projectSlug, terminalId, name } = resolved.match;
+    const { projects, projectSlug, terminalId, name } = await namedPane(options.listProjects, request);
     // The CLI dies with its own pane, so the caller would never learn the result.
     if (terminalId === caller.terminalId) throw new Error(`${name} is the pane running this command; close it from another pane or the tab bar; nothing was closed`);
     if (!request.force) {

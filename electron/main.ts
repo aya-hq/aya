@@ -248,6 +248,20 @@ const userRulePanes = new UserRulePanePolicy(userRuleInput, userRuleProvider, {
   legacyState: (id) => ptyHost.paneState(id),
 });
 if (builtinState.available) userRuleProvider.start();
+// Input to a pane from aya pane send and the windows: resolved against the on-disk project configs, typed through the
+// pty host after the user-rule hold and input protection, with a checked write.
+const paneSendOptions: Parameters<typeof sendPaneTextThroughControl>[0] = {
+  listProjects: () => listProjects(),
+  // Returned, not fire-and-forget: the boolean is how pane-send learns the pane was dead.
+  writePane: (id, data) => ptyHost.write(id, data),
+  writePaneChecked: (id, data, context) => userRuleInput.write("direct", id, data, context, context.cancelled),
+  paneHold: (id) => userRulePanes.holdReason(id),
+  paneInputProtection: async (id, pasted, cancelled) => {
+    if (userRuleInput.configured()) return userRuleInput.protection(id, pasted, cancelled);
+    const hold = await userRulePanes.holdReason(id, pasted);
+    return isUserOnlyHold(hold) ? hold : null;
+  },
+};
 const spawnGate = createSpawnGate();
 const paneRunning = async (ptyId: string) => (await ptyHost.getSize(ptyId)) !== null;
 const teamHold = settledAfterSubmit((terminalId, pasted) => userRulePanes.holdReason(terminalId, pasted));
@@ -592,6 +606,7 @@ const applicationMenuDeps = {
 };
 
 const squirrelUpdaterEvents = attachSquirrelUpdaterEvents(nativeAutoUpdater);
+const notifications = { isSupported: () => Notification.isSupported(), create: (options: Electron.NotificationConstructorOptions) => new Notification(quietWhenTesting(options, IS_E2E_HEADLESS)) };
 const updates = createUpdates({
   app,
   autoUpdater: () => autoUpdater,
@@ -606,10 +621,7 @@ const updates = createUpdates({
   captureSquirrelHandoffListeners: squirrelUpdaterEvents.captureHandoffListeners,
   dialog,
   shell: externalShell,
-  notifications: {
-    isSupported: () => Notification.isSupported(),
-    create: (options) => new Notification(quietWhenTesting(options, IS_E2E_HEADLESS)),
-  },
+  notifications,
   relaunchDeps,
   askRestart,
   preparePlannedUpdate:()=>plannedUpdate.prepare(),
@@ -888,23 +900,9 @@ function registerIpc(): TeamRunner {
       onError: (error) => console.warn("[aya] could not fully stop Git status checks before quit:", error),
     }),
   });
-  // Window-originated input to a pane: the same user-rule hold, input protection and checked write as aya pane send.
-  const paneSendOptions: Parameters<typeof sendPaneTextThroughControl>[0] = {
-    listProjects: () => listProjects(),
-    writePane: (id, data) => ptyHost.write(id, data),
-    writePaneChecked: (id, data, context) => userRuleInput.write("direct", id, data, context, context.cancelled),
-    paneHold: (id) => userRulePanes.holdReason(id),
-    paneInputProtection: async (id, pasted, cancelled) => {
-      if (userRuleInput.configured()) return userRuleInput.protection(id, pasted, cancelled);
-      const hold = await userRulePanes.holdReason(id, pasted);
-      return isUserOnlyHold(hold) ? hold : null;
-    },
-  };
   const sendPaneText = (projectSlug: string, terminalId: string, text: string) => sendPaneTextThroughControl(paneSendOptions, projectSlug, terminalId, text);
-  ipcMain.handle("pty:initial-prompt", (_e, projectSlug: unknown, ptyId: unknown, prompt: unknown) => {
-    const id = requireString(ptyId, "pty:initial-prompt.ptyId"), slug = requireString(projectSlug, "pty:initial-prompt.projectSlug");
-    return typeInitialPrompt({ holdReason: (pane) => ptyHost.holdReason(pane) }, (text) => sendPaneText(slug, id, text), id, requireString(prompt, "pty:initial-prompt.prompt"));
-  });
+  ipcMain.handle("pty:initial-prompt", (_e, projectSlug: unknown, ptyId: unknown, prompt: unknown) => typeInitialPrompt({ ...paneSendOptions, holdReason: (id, pasted) => userRulePanes.holdReason(id, pasted) },
+    requireString(projectSlug, "pty:initial-prompt.projectSlug"), requireString(ptyId, "pty:initial-prompt.ptyId"), requireString(prompt, "pty:initial-prompt.prompt")));
   registerDiffCommentsIpc({ ipcMain, ayaHome: AYA_HOME, listProjects: () => listProjects(), sendToPane: sendPaneText });
   const stopBoardTaskNotifications = registerBoardIpc({
     ipcMain,
@@ -928,10 +926,7 @@ function registerIpc(): TeamRunner {
     ipcMain,
     senderWindow,
     platform: process.platform,
-    notifications: {
-      isSupported: () => Notification.isSupported(),
-      create: (options) => new Notification(quietWhenTesting(options, IS_E2E_HEADLESS)),
-    },
+    notifications,
     shell: externalShell,
     systemPreferences,
     dock: app.dock,
@@ -1180,10 +1175,8 @@ app.whenReady().then(async () => {
       const done = await fetchUserRuleFile({ url, agent, replace, directory: path.join(AYA_HOME, "screen-rules"), builtin: builtinRuleSet });
       return `${done.replaced ? "replaced" : "added"} ${done.path}: ${done.ruleCount} rule${done.ruleCount === 1 ? "" : "s"}, version ${done.version}`;
     },
-    // Pane read/send resolve their target against the on-disk project configs
-    // and act through the pty host, so they work regardless of which window
-    // (if any) currently owns the target project.
-    listProjects: () => listProjects(),
+    // Pane read/send work regardless of which window (if any) currently owns the target project.
+    ...paneSendOptions,
     panePid: (terminalId) => ptyHost.getPid(terminalId),
     // Rendered here, not in the pty host: up to ~50 ms per 1 MB would stall every
     // pane's output there.
@@ -1193,16 +1186,6 @@ app.whenReady().then(async () => {
         ptyHost.getSize(terminalId),
       ]);
       return paneReadText(buffer, size);
-    },
-    // Returned, not fire-and-forget: the boolean is how pane-send learns the
-    // pane was dead, and dropping it made host rejections unhandled.
-    writePane: (terminalId, data) => ptyHost.write(terminalId, data),
-    writePaneChecked: (terminalId, data, context) => userRuleInput.write("direct", terminalId, data, context, context.cancelled),
-    paneHold: (terminalId) => userRulePanes.holdReason(terminalId),
-    paneInputProtection: async (terminalId, pasted, cancelled) => {
-      if (userRuleInput.configured()) return userRuleInput.protection(terminalId, pasted, cancelled);
-      const hold = await userRulePanes.holdReason(terminalId, pasted);
-      return isUserOnlyHold(hold) ? hold : null;
     },
     paneState: (terminalId) => userRulePanes.paneState(terminalId),
     // The host stream only says that a pane changed; its state is read through

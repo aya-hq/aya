@@ -150,6 +150,11 @@ interface Props {
   artifacts?: ReactNode;
 }
 
+/** Redraws every row, dropping WebGL's glyph cache; a renderer being recreated (sleep/wake) or disposed may throw. */
+function repaint(term: XTerm, webgl: WebglAddon | null) {
+  try { webgl?.clearTextureAtlas(); term.refresh(0, Math.max(term.rows - 1, 0)); } catch { /* redrawn on its next frame */ }
+}
+
 function terminalRenderStateEqual(a: TerminalState, b: TerminalState): boolean {
   return (
     a === b ||
@@ -541,14 +546,7 @@ function TerminalViewComponent({
   const recoverTerminalRender = useCallback(
     (shouldFocus = false) => {
       const refresh = () => {
-        const term = xtermRef.current;
-        if (!term) return;
-        try {
-          webglRef.current?.clearTextureAtlas();
-          term.refresh(0, Math.max(term.rows - 1, 0));
-        } catch {
-          /* ignore - renderer may be recreating after sleep/wake */
-        }
+        if (xtermRef.current) repaint(xtermRef.current, webglRef.current);
       };
       refresh();
       fitTerminal(shouldFocus);
@@ -1175,10 +1173,8 @@ function TerminalViewComponent({
       if (!awaitingReplay && !attachOnly && !attachIfReused && replayingOutputRef.current === 0 && isRestoringRef.current) {
         markRestoring(false);
       }
-      // Worktree batches and Kanban "Start in new terminal" pass an initial
-      // task to a fresh agent pane. The PTY process is already spawned here; a
-      // short startup grace lets the launcher hand control to its interactive
-      // agent before the prompt is entered.
+      // Kanban "Start in new terminal" dispatches its card after a short startup grace; a worktree batch's task is typed
+      // by main once the agent is ready.
       if (terminal.initialBoardCard) {
         initialPromptTimer = window.setTimeout(() => {
           if (disposed || attachCancelled) return;
@@ -1274,15 +1270,7 @@ function TerminalViewComponent({
     let cancelled = false;
     document.fonts.ready
       .then(() => {
-        if (cancelled) return;
-        const term = xtermRef.current;
-        if (!term) return;
-        try {
-          webglRef.current?.clearTextureAtlas();
-          term.refresh(0, Math.max(term.rows - 1, 0));
-        } catch {
-          /* ignore - terminal may be mid-dispose */
-        }
+        if (!cancelled && xtermRef.current) repaint(xtermRef.current, webglRef.current);
       })
       .catch(() => {});
     return () => {
