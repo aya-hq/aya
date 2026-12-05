@@ -221,8 +221,10 @@ export async function freezePtyCore(timeoutMs = 1000, maxBytes = MAX_CHECKPOINT_
   handoverGated = true; handoverFreezing = true;
   const epoch = ++handoverEpoch;
   const current = (): void => { if (!handoverGated || epoch !== handoverEpoch) throw new Error("Terminal handover was cancelled"); };
-  const ineligible = (id: string, child: OwnerPty, error: unknown): void => { child.resumeAfterHandoverAbort();
-    if (handoverGated && epoch === handoverEpoch && ptys.get(id) === child) ineligiblePanes.set(id, error instanceof Error ? error.message : "The pane cannot move at this moment"); };
+  const ineligible = (id: string, child: OwnerPty, error: unknown): void => {
+    child.resumeAfterHandoverAbort();
+    if (handoverGated && epoch === handoverEpoch && ptys.get(id) === child) ineligiblePanes.set(id, error instanceof Error ? error.message : "The pane cannot move at this moment");
+  };
   try {
     await bounded(Promise.all([...spawning.values()].map(flight => flight.done).concat([...killing])), timeoutMs);
     current();
@@ -230,9 +232,11 @@ export async function freezePtyCore(timeoutMs = 1000, maxBytes = MAX_CHECKPOINT_
     let endedBytes=0;
     for(const [id,pane] of restoredPanes){
       if(pane.exitCode===undefined||ptys.has(id))continue;
-      const output=outputBuffers.get(id)??emptyOutputBuffer(),nativeExit=pendingOwnerExits.get(id);
+      const output=outputBuffers.get(id)??emptyOutputBuffer();
+      const nativeExit=pendingOwnerExits.get(id);
       const dto:EndedCoreCheckpoint={format:1,kind:"ended",id,generation:pane.generation,exitCode:pane.exitCode,...(nativeExit?{ownerExit:{generation:nativeExit.generation,event:nativeExit.event}}:{}),output:outputDto(output,output.replayModesKnown)};
-      await validateCoreHandoverPart(dto);current();
+      await validateCoreHandoverPart(dto);
+      current();
       endedBytes+=Buffer.byteLength(JSON.stringify(dto));
       if(endedBytes>maxBytes)throw Error("Retained terminal exits exceed the aggregate core checkpoint budget");
       frozenEndedPanes.set(id,dto);
@@ -241,7 +245,10 @@ export async function freezePtyCore(timeoutMs = 1000, maxBytes = MAX_CHECKPOINT_
     current();
     const candidates=await Promise.all([...ptys].map(async([id,child])=>{
       try{return {id,child,adapter:await child.freezeForHandover(timeoutMs)};}
-      catch(error){ineligible(id,child,error);return null;}
+      catch(error){
+        ineligible(id,child,error);
+        return null;
+      }
     }));
     // Read barriers settle in parallel, but materialize/validate snapshots one
     // at a time. Retained producer DTOs share the same128MiB raw aggregate cap.
@@ -253,13 +260,19 @@ export async function freezePtyCore(timeoutMs = 1000, maxBytes = MAX_CHECKPOINT_
         current();
         const vt: VtCheckpoint = await checkpointVtPane(id);
         if (ptys.get(id) !== child || !spawnRequests.has(id) || !launches.has(id)) throw new Error("The pane changed during handover");
-        const dto: PaneCoreCheckpoint = { format: 1, id, adapter, request: spawnRequests.get(id)!, launch: launches.get(id)!, spawnedAt: spawnTimes.get(id)!,
-          output: outputDto(outputBuffers.get(id) ?? emptyOutputBuffer(), true), oscCarry: oscCarryBuffers.get(id) ?? "", vt };
+        const dto: PaneCoreCheckpoint = {
+          format: 1, id, adapter, request: spawnRequests.get(id)!, launch: launches.get(id)!, spawnedAt: spawnTimes.get(id)!,
+          output: outputDto(outputBuffers.get(id) ?? emptyOutputBuffer(), true),
+          oscCarry: oscCarryBuffers.get(id) ?? "", vt,
+        };
         const json=JSON.stringify(dto),bytes=Buffer.byteLength(json);
         if(bytes>MAX_VT_SNAPSHOT_BYTES||bytes>maxBytes-retained)throw new Error("The pane exceeds the aggregate core checkpoint budget");
         const checked = await validatePaneCoreCheckpoint(JSON.parse(json));
-        current(); retained+=bytes; frozenPanes.set(id, checked);
-      } catch (error) { ineligible(id, child, error); }
+        current();
+        retained+=bytes;frozenPanes.set(id, checked);
+      } catch (error) {
+        ineligible(id, child, error);
+      }
     }
     current();
     const owner = currentOwnerRuntime();
@@ -356,7 +369,6 @@ export async function restorePtyCorePane(value: unknown, sink: PtyEventSink): Pr
     }
     outputBuffers.set(pane.id,restoreOutputBuffer(pane.output));holdEndedPane(pane.id,pane.generation,pane.exitCode);return;
   }
-  if (ptys.has(pane.id) || spawning.size || shuttingDown) throw new Error("PTY restore target is not empty");
   await restoreVtPane(pane.id, pane.vt, (waiting, dialog) => {
     if (!sink.isDestroyed()) sink.sendPtyEvent(vtStatusEvent(pane.id, waiting, dialog));
   });
@@ -416,7 +428,10 @@ export interface PtyEventSink {
 
 function appendToOutputBuffer(ptyId: string, chunk: string): number {
   let buffer = outputBuffers.get(ptyId);
-  if (!buffer) outputBuffers.set(ptyId, buffer = emptyOutputBuffer());
+  if (!buffer) {
+    buffer = emptyOutputBuffer();
+    outputBuffers.set(ptyId, buffer);
+  }
   const streamOffset = buffer.byteEnd;
   buffer.chunks.push(chunk);
   buffer.total += chunk.length;

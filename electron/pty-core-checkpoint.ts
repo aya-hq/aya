@@ -85,7 +85,8 @@ export async function validateCoreHandoverPart(value:unknown):Promise<CoreHandov
  validateCheckpointJson(value);
  const d=object(value,["format","kind","id","generation","exitCode","output"],["ownerExit"]);
  if(d.ownerExit!==undefined){const receipt=object(d.ownerExit,["generation","event"]);if(!int(receipt.generation,1,0xffffffff)||!int(receipt.event,1,0xffffffff))fail();}
- if(d.format!==1||d.kind!=="ended"||!str(d.id,128)||!d.id.length||!str(d.generation,128)||!d.generation.length||!int(d.exitCode,0,255))fail();validateOutput(d.output);
+ if(d.format!==1||d.kind!=="ended"||!str(d.id,128)||!d.id.length||!str(d.generation,128)||!d.generation.length||!int(d.exitCode,0,255))fail();
+ validateOutput(d.output);
  return value as EndedCoreCheckpoint;
 }
 
