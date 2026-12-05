@@ -20,7 +20,7 @@ const MAX_LINE = 1024 * 1024;
 const MAX_FILES = 6000;
 export const MAX_USAGE_EVENTS = 200000;
 const cache = new Map<string, { mtime: number; size: number; partial: boolean; events: Event[] }>();
-let inFlight: Promise<UsageHistory> | null = null;
+const scans = new Map<string, Promise<UsageHistory>>(); // one running scan per sources-and-range key
 let previous: { key: string; at: number; value: UsageHistory } | null = null;
 export class UsageLogParser {
   private model = 'Unknown model';
@@ -163,7 +163,6 @@ export async function readUsageHistory(presets: Preset[], requestedDays: unknown
   sources.push(...(grok.length ? grok.map(p => ({ provider: 'grok' as const, home: expandUserPath(p.configDir || DEFAULT_GROK_HOME), label: p.name })) : [{ provider: 'grok' as const, home: DEFAULT_GROK_HOME, label: 'Grok' }]));
   const key = JSON.stringify([sources, days]);
   if (!refresh && previous?.key === key && Date.now() - previous.at < 15000) return previous.value;
-  if (inFlight) await inFlight;
-  inFlight = scanUsageHistory(sources, days);
-  try { const value = await inFlight; previous = { key, value, at: Date.now() }; return value; } finally { inFlight = null; }
+  if (!scans.has(key)) scans.set(key, scanUsageHistory(sources, days).then(value => (previous = { key, value, at: Date.now() }).value).finally(() => scans.delete(key)));
+  return scans.get(key)!;
 }
