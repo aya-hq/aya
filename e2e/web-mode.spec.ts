@@ -37,6 +37,9 @@ const REPO_ROOT = join(__dirname, "..");
 /** Unique per run: the anti-facade anchor. Only the bridge can put it on screen. */
 const PROJECT_NAME = `aya-web-probe-${randomUUID().slice(0, 8)}`;
 
+// Every test here serves the projects-state.json of the runner's one AYA_HOME, so they run one after another.
+test.describe.configure({ mode: "default" });
+
 type ServerHandle = {
   port: number;
   broadcast: (channel: string, payload: unknown) => void;
@@ -53,7 +56,7 @@ const STATE: ProjectCollectionState = {
   activeProject: "web-probe",
 };
 
-async function startServedApp(options: { tabs?: WorkingTab[] } = {}): Promise<{
+async function startServedApp(options: { tabs?: WorkingTab[]; state?: ProjectCollectionState; otherSlugs?: string[] } = {}): Promise<{
   base: string;
   stateFile: string;
   invocations: Array<{ channel: string; args: unknown[] }>;
@@ -65,7 +68,7 @@ async function startServedApp(options: { tabs?: WorkingTab[] } = {}): Promise<{
   const { PROJECTS_STATE_FILE } = await import("../dist-electron/paths.js");
   expect(PROJECTS_STATE_FILE.startsWith(`${process.env.AYA_HOME}/`), `state file outside the runner's AYA_HOME: ${PROJECTS_STATE_FILE}`).toBe(true);
   mkdirSync(dirname(PROJECTS_STATE_FILE), { recursive: true });
-  writeFileSync(PROJECTS_STATE_FILE, JSON.stringify(STATE));
+  writeFileSync(PROJECTS_STATE_FILE, JSON.stringify(options.state ?? STATE));
   const { startWebServer } = await import("../dist-electron/web-server.js");
   const { webCredentials } = await import("../dist-electron/web-config.js");
   const { captureIpcHandlers } = await import("../dist-electron/ipc/web-capture.js");
@@ -94,7 +97,7 @@ async function startServedApp(options: { tabs?: WorkingTab[] } = {}): Promise<{
     "env:cwd": projectDir,
     "env:home": projectDir,
     "env:git": { branch: "main", dirty: 0 },
-    "projects:list": [project],
+    "projects:list": [project, ...(options.otherSlugs ?? []).map((slug) => ({ slug, name: slug, directory: join(projectDir, slug), tabs: [] }))],
     "presets:list": [{ id: "shell", name: "Shell", icon: "$", color: "", command: "$SHELL" }],
     "themes:list": { themes: [], activeId: null },
     "snippets:list": [],
@@ -590,6 +593,44 @@ test("desktop web layout keeps its sidebar columns", async () => {
     await expect(page.getByTestId("sidebar-terminal")).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => page.locator(".aya-sidebar").evaluate((sidebar) => Math.round(sidebar.getBoundingClientRect().width))).toBe(240);
     await expect.poll(() => page.locator(".aya-main").evaluate((main) => getComputedStyle(main).gridTemplateColumns)).toBe("240px 784px");
+  } finally {
+    await browser?.close();
+    await stop();
+  }
+});
+
+test("a web save after a window closed a project keeps it closed", async () => {
+  const both = ["web-probe", "web-other"];
+  const { base, stateFile, stop } = await startServedApp({
+    tabs: [
+      { id: "web-first", presetId: "shell", name: "First pane" },
+      { id: "web-second", presetId: "shell", name: "Second pane" },
+    ],
+    state: { version: 1, order: both, open: both, recent: both, activeProject: "web-probe" },
+    otherSlugs: ["web-other"],
+  });
+  const saved = () => JSON.parse(readFileSync(stateFile, "utf8")) as ProjectCollectionState;
+  let browser: Browser | undefined;
+  try {
+    browser = await chromium.launch();
+    const page = await browser.newPage();
+    await page.goto(base);
+    expect((await page.request.post(`${base}/api/login`, { data: { user: USER, password: PASSWORD } })).ok()).toBeTruthy();
+    await page.reload();
+    await expect.poll(() => saved().activeTab?.["web-probe"], { timeout: 20_000 }).toBe("web-first");
+
+    // A desktop window closes web-other: its whole read, merge and write, finished inside the state transaction.
+    const { listProjectState, saveProjectState } = await import("../dist-electron/config.js");
+    const { projectStateTransaction } = await import("../dist-electron/project-state-queue.js");
+    await projectStateTransaction(async () => {
+      const disk = await listProjectState();
+      await saveProjectState({ ...disk, open: ["web-probe"] });
+    });
+
+    // Then the browser changes only its own selection.
+    await page.locator("[data-testid='sidebar-terminal'][data-terminal-id='web-second']").click();
+    await expect.poll(() => saved().activeTab?.["web-probe"]).toBe("web-second");
+    expect(saved().open).toEqual(["web-probe"]);
   } finally {
     await browser?.close();
     await stop();

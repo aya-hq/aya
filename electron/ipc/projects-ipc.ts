@@ -25,6 +25,27 @@ export interface ProjectsIpcDeps {
   mergeSave: (state: ProjectCollectionState, windowId: number, disk: ProjectCollectionState | null) => ProjectCollectionState;
 }
 
+/** `mine` saved by a client that last read or saved `base`, over the state now on `disk`: what the client changed since
+ *  `base` wins, and what changed on disk since then stays (a project another window closed is not reopened). */
+function mergeOverBase(base: ProjectCollectionState, mine: ProjectCollectionState, disk: ProjectCollectionState): ProjectCollectionState {
+  const list = (key: "order" | "open" | "recent") => [
+    ...mine[key].filter((slug) => disk[key].includes(slug) || !base[key].includes(slug)),
+    ...disk[key].filter((slug) => !base[key].includes(slug) && !mine[key].includes(slug)),
+  ];
+  const record = (key: "activeTab" | "singleView") => {
+    const merged = { ...disk[key] };
+    for (const slug of new Set([...Object.keys(base[key] ?? {}), ...Object.keys(mine[key] ?? {})])) {
+      const value = mine[key]?.[slug];
+      if (value === base[key]?.[slug]) continue;
+      if (value === undefined) delete merged[slug];
+      else merged[slug] = value;
+    }
+    return merged;
+  };
+  const activeProject = mine.activeProject === base.activeProject ? disk.activeProject : mine.activeProject;
+  return { ...mine, order: list("order"), open: list("open"), recent: list("recent"), activeProject, activeTab: record("activeTab"), singleView: record("singleView") };
+}
+
 export function registerProjectsIpc(deps: ProjectsIpcDeps): void {
   const { ipcMain } = deps;
   const senderWindow = (e: IpcMainInvokeEvent) => (e.sender ? deps.senderWindow(e) : null);
@@ -37,10 +58,16 @@ export function registerProjectsIpc(deps: ProjectsIpcDeps): void {
     // sender, the remote server path) gets the full on-disk state, and saves it whole in the same transaction.
     return win ? deps.stateForWindow(state, win.id) : state;
   });
-  ipcMain.handle("projects:save-state", async (e, state: unknown) => {
+  ipcMain.handle("projects:save-state", async (e, state: unknown, base?: unknown) => {
     const valid = validateProjectCollectionState(state);
     const win = senderWindow(e);
-    if (!win) return projectStateTransaction(() => saveProjectState(valid));
+    // Aya Web sends the state it last read or saved as `base`, so only its own changes since then go over the disk's.
+    const read = base === undefined ? null : validateProjectCollectionState(base);
+    if (!win) {
+      return projectStateTransaction(async () =>
+        saveProjectState(read ? mergeOverBase(read, valid, await listProjectState()) : valid),
+      );
+    }
     return projectStateTransaction(async () => {
       const disk = await listProjectState().catch(() => null);
       return saveProjectState(deps.mergeSave(valid, win.id, disk));

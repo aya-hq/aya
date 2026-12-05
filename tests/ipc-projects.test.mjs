@@ -89,3 +89,19 @@ test("Aya Web saves the project state through the window handler, inside its tra
   await Promise.all([held, saved]).finally(() => (config.saveProjectState = saveProjectState));
   assert.deepEqual(order, ["transaction done", "web save"]);
 });
+
+test("an Aya Web save goes over the disk with only what the client changed since the state it sent as its base", async () => {
+  const { call } = setup(), { saveProjectState } = await import("../dist-electron/config.js");
+  const base = { version: 1, order: ["a", "b", "c"], open: ["a", "b"], recent: ["a"], activeProject: "a", activeTab: { a: "1", b: "2" }, singleView: {} };
+  // Since the client read it, a window closed b and opened d, chose another pane in b, and made d active.
+  await saveProjectState({ ...base, order: ["a", "b", "c", "d"], open: ["a", "d"], activeProject: "d", activeTab: { a: "1", b: "3" } });
+  // The client meanwhile reordered, closed a, chose another pane in a and dropped b's, and showed one pane of c.
+  const mine = { ...base, order: ["c", "b", "a"], open: ["b"], activeTab: { a: "4" }, singleView: { c: "5" } };
+  await call("projects:save-state", { sender: null }, mine, base);
+  assert.deepEqual(await call("projects:state", { sender: null }), {
+    ...base, order: ["c", "b", "a", "d"], open: ["d"], activeProject: "d", activeTab: { a: "4" }, singleView: { c: "5" },
+  });
+  // Without a base (a raw WebSocket client, the remote server path) the whole state is written, as before.
+  await call("projects:save-state", { sender: null }, mine);
+  assert.deepEqual(await call("projects:state", { sender: null }), { ...mine, activeProject: "a" });
+});
