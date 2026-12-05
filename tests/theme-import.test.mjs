@@ -95,9 +95,9 @@ test("iTerm2 .itermcolors: gives stable position to all 16 ANSI slots", () => {
     "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue",
     "brightMagenta", "brightCyan", "brightWhite",
   ];
-  for (const s of slots) {
-    assert.match(t.colors[s], /^#[0-9a-f]{6}$/, `${s} should be a hex color`);
-  }
+  // Ansi i in the fixture is (17i, 0, 255 - 17i): each slot must take its own index, in palette order.
+  const hex = (v) => v.toString(16).padStart(2, "0");
+  slots.forEach((s, i) => assert.equal(t.colors[s], `#${hex(17 * i)}00${hex(255 - 17 * i)}`, s));
 });
 
 // --- Dispatcher ------------------------------------------------------------

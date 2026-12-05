@@ -52,7 +52,7 @@ export function ThemesTab({
         </button>
         {importError && (
           <div className="aya-settings-errors" style={{ marginTop: 8 }}>
-            Import failed: {importError}
+            {importError}
           </div>
         )}
       </div>
