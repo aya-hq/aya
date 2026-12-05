@@ -1,7 +1,7 @@
-import { test, expect, launchApp, closeAndWait } from "./fixtures";
+import { test, expect, launchApp, cleanUpSeeded } from "./fixtures";
 import { seedEnv } from "./helpers/seed";
 import { sidebarRow } from "./helpers/sidebar";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // A pane picked from the sidebar while the project has a split, but which is not in it, shows on its own (single
@@ -35,7 +35,6 @@ test("a pane shown on its own stays when clicked", async () => {
     await expect(pane("shell 2")).toBeVisible();
     await expect(pane("shell 3")).toBeHidden();
   } finally {
-    await closeAndWait(app);
-    rmSync(seed.root, { recursive: true, force: true });
+    await cleanUpSeeded(seed, app);
   }
 });

@@ -1,6 +1,6 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedEnv } from './helpers/seed';
-import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 function guiSeed() {
@@ -28,7 +28,7 @@ test('a new GUI goal is active after completing its predecessor', async () => {
     await expect(gui.locator('.aya-gui-goal-objective')).toHaveText('Second objective');
     await expect(gui.getByRole('article', { name: 'Goal set', exact: true })).toHaveCount(2);
     await expect(gui.getByRole('article', { name: 'Goal completed' })).toContainText('First objective');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('renderer crashes preserve the running GUI process, streamed answer and pending approval', async () => {
@@ -79,7 +79,7 @@ test('renderer crashes preserve the running GUI process, streamed answer and pen
     await live(`[...document.querySelectorAll('button')].find(button => button.textContent === 'Reconnect').click()`);
     await expect.poll(() => live<string>(`document.querySelector('.aya-gui-header [role="status"]')?.textContent`)).toBe('Ready');
     expect(readFileSync(starts, 'utf8').trim().split('\n')).toHaveLength(2);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('an artifact render failure preserves the conversation, running agent and draft', async () => {
@@ -101,7 +101,7 @@ test('an artifact render failure preserves the conversation, running agent and d
     expect(readFileSync(starts, 'utf8').trim().split('\n')).toHaveLength(1);
     await gui.getByRole('button', { name: 'Stop', exact: true }).click();
     await expect(gui.getByRole('status', { name: 'Turn status' })).toHaveText('Interrupted');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a recovered GUI reports the running session approval mode, not an edited preset', async () => {
@@ -140,5 +140,5 @@ test('a recovered GUI reports the running session approval mode, not an edited p
     await expect.poll(() => live<string>(`document.querySelector('.aya-gui-header [role="status"]')?.textContent`)).toBe('Ready');
     // The pane keeps its own permission mode; the edited preset only sets the mode of new panes.
     expect(await live<boolean>(`!!document.querySelector('.aya-gui-unsafe-badge')`)).toBe(true);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
