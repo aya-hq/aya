@@ -185,16 +185,18 @@ function isColor(s: unknown): s is string {
   return isHexColor(s) || (typeof s === "string" && RGB_COLOR.test(s));
 }
 
+/** The 16 ANSI slots in palette order (index 0-15), as every theme spells them. */
+const ANSI_KEYS = [
+  "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+  "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue",
+  "brightMagenta", "brightCyan", "brightWhite",
+] as const;
+type AnsiColors = Record<(typeof ANSI_KEYS)[number], string>;
+
 function isThemeColors(x: unknown): x is ThemeColors {
   if (typeof x !== "object" || x === null) return false;
   const r = x as Record<string, unknown>;
-  const required = [
-    "background", "foreground", "cursor",
-    "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
-    "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue",
-    "brightMagenta", "brightCyan", "brightWhite",
-  ] as const;
-  return required.every((k) => isColor(r[k]));
+  return ["background", "foreground", "cursor", ...ANSI_KEYS].every((k) => isColor(r[k]));
 }
 
 function isTheme(x: unknown): x is Theme {
@@ -268,7 +270,6 @@ export function parseItermColors(xml: string, fallbackName: string): Theme {
   }
   const bg = colorFromItermDict(data["Background Color"]);
   const fg = colorFromItermDict(data["Foreground Color"]);
-  const cursor = colorFromItermDict(data["Cursor Color"]) ?? fg;
   if (!bg || !fg) {
     throw new Error("iTerm2 theme has no usable Background or Foreground Color");
   }
@@ -281,25 +282,10 @@ export function parseItermColors(xml: string, fallbackName: string): Theme {
     colors: {
       background: bg,
       foreground: fg,
-      cursor: cursor ?? fg,
+      cursor: colorFromItermDict(data["Cursor Color"]) ?? fg,
       cursorAccent: bg,
       selectionBackground: selection ?? undefined,
-      black: ansi[0],
-      red: ansi[1],
-      green: ansi[2],
-      yellow: ansi[3],
-      blue: ansi[4],
-      magenta: ansi[5],
-      cyan: ansi[6],
-      white: ansi[7],
-      brightBlack: ansi[8],
-      brightRed: ansi[9],
-      brightGreen: ansi[10],
-      brightYellow: ansi[11],
-      brightBlue: ansi[12],
-      brightMagenta: ansi[13],
-      brightCyan: ansi[14],
-      brightWhite: ansi[15],
+      ...(Object.fromEntries(ANSI_KEYS.map((key, i) => [key, ansi[i]])) as AnsiColors),
     },
   };
 }
@@ -315,6 +301,8 @@ function importedColor(value: string, field: string): string {
 
 /** Windows Terminal calls the magenta channels `purple` / `brightPurple`.
  *  Everything else lines up with xterm.js naming. */
+const WINDOWS_TERMINAL_NAMES: Partial<AnsiColors> = { magenta: "purple", brightMagenta: "brightPurple" };
+
 export function parseWindowsTerminalJson(
   json: string,
   fallbackName: string,
@@ -345,22 +333,7 @@ export function parseWindowsTerminalJson(
       cursor: opt("cursorColor") ?? ck("foreground"),
       cursorAccent: ck("background"),
       selectionBackground: opt("selectionBackground"),
-      black: ck("black"),
-      red: ck("red"),
-      green: ck("green"),
-      yellow: ck("yellow"),
-      blue: ck("blue"),
-      magenta: ck("purple"),
-      cyan: ck("cyan"),
-      white: ck("white"),
-      brightBlack: ck("brightBlack"),
-      brightRed: ck("brightRed"),
-      brightGreen: ck("brightGreen"),
-      brightYellow: ck("brightYellow"),
-      brightBlue: ck("brightBlue"),
-      brightMagenta: ck("brightPurple"),
-      brightCyan: ck("brightCyan"),
-      brightWhite: ck("brightWhite"),
+      ...(Object.fromEntries(ANSI_KEYS.map((key) => [key, ck(WINDOWS_TERMINAL_NAMES[key] ?? key)])) as AnsiColors),
     },
   };
 }
