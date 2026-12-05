@@ -67,7 +67,7 @@ test('core API, project, preset and team exports cannot drift back into copies',
 
 // Main's own machine shapes carry more than the bridge (probe internals); the type checker below
 // keeps each assignable to the shared type it crosses the bridge as.
-const BACKEND_PROJECTIONS = new Set(['Machine', 'MachineSetup', 'MachineView', 'MachineStatus']);
+const BACKEND_PROJECTIONS = new Set(['electron/machines.ts: Machine', 'electron/machines.ts: MachineSetup', 'electron/machines.ts: MachineView', 'electron/machines-probe.ts: MachineStatus']);
 
 test('main machine projections stay assignable to their shared wire types', () => {
   const config = ts.getParsedCommandLineOfConfigFile('electron/tsconfig.json', {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} });
@@ -90,7 +90,7 @@ test('no main or renderer module declares its own copy of a shared wire type', (
     .concat(readdirSync('src', { recursive: true }).map(file => join('src', file)))
     .filter(file => /\.tsx?$/.test(file) && !file.endsWith('.d.ts'))
     .flatMap(file => source(file).statements
-      .filter(node => (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) && names.has(node.name.text) && !BACKEND_PROJECTIONS.has(node.name.text))
-      .map(node => `${file}: ${node.name.text}`));
+      .filter(node => (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) && names.has(node.name.text))
+      .map(node => `${file}: ${node.name.text}`)).filter(copy => !BACKEND_PROJECTIONS.has(copy));
   assert.deepEqual(copies, []);
 });
