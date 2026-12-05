@@ -14,6 +14,8 @@ test('Codex counts cumulative deltas and cache exactly once, including repeated 
   assert.equal(events.length, 2);
   assert.deepEqual(events.reduce((sum, e) => [sum[0] + e.input, sum[1] + e.cacheRead, sum[2] + e.output], [0, 0, 0]), [100, 60, 35]);
   assert.ok(events.every(e => e.model === 'test-model'));
+  parser.line(JSON.stringify({ timestamp, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 200, cached_input_tokens: 60, output_tokens: 40, transcript: 'kept out of the parser' } } } }));
+  assert.deepEqual(Object.keys(parser.previous), ['input_tokens', 'output_tokens', 'cached_input_tokens', 'reasoning_output_tokens'], 'only the counters stay with a cached parser');
 });
 test('Claude streamed assistant records merge by message ID instead of double counting', () => {
   const parser = new UsageLogParser('claude');
