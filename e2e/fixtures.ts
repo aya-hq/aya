@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSy
 import * as net from "node:net";
 import { join } from "node:path";
 import { headlessUiEventMismatch, type HeadlessUiEventExpectation, type HeadlessUiEventRecord } from "../dist-electron/e2e-headless-ui.js";
-import { appEnv, seedEnv, type SeededEnv, type SeedOptions } from "./helpers/seed";
+import { appEnv, refuseUnsafeLaunch, seedEnv, type SeededEnv, type SeedOptions } from "./helpers/seed";
 
 export const {spawnAuthenticatedHost,authenticateFixtureSocket,redeemFixtureQuit,forgetFixtureAuthority}=require("../tests/helpers/pty-host-launch.cjs") as {
   spawnAuthenticatedHost:typeof spawn;
@@ -184,10 +184,6 @@ export function launchApp(seeded: SeededEnv): Promise<ElectronApplication> {
   // No AYA_DEV: load the built dist/index.html; no ELECTRON_RUN_AS_NODE, or
   // Electron starts as plain Node with no `app`. Both are dropped by appEnv.
   const env = appEnv(seeded);
-  if (!process.env.CI && env.AYA_E2E_HEADLESS !== "1") {
-    throw new Error("Local e2e must launch Aya with hidden windows");
-  }
-  if (env.HOME === process.env.HOME) throw new Error("e2e must launch Aya with the seeded HOME, not the account's");
 
   // The built main entry, not the app root: a bare directory arg reads as
   // "open this project". main.ts skips argv entries ending in "main.js".
@@ -240,10 +236,7 @@ export function headlessElectronBinary(): string {
 /** Every Electron e2e launch, including wrapper-main launches, shares this local headless gate. */
 export function launchE2eElectron(options: Parameters<typeof electron.launch>[0]): Promise<ElectronApplication> {
   const env = { ...(options.env as NodeJS.ProcessEnv | undefined) };
-  if (env.AYA_E2E_RUN === "1" && !process.env.CI && env.AYA_E2E_HEADLESS !== "1") {
-    throw new Error("Local e2e must launch Aya with hidden windows");
-  }
-  if (env.HOME === process.env.HOME) throw new Error("e2e must launch Aya with the seeded HOME, not the account's");
+  refuseUnsafeLaunch(env);
   if (env.AYA_E2E_HEADLESS === "1") {
     if (!env.AYA_E2E_HEADLESS_UI_LOG) throw new Error("Headless e2e launch is missing its UI event log");
     const args = [...(options.args ?? [])];
@@ -266,10 +259,7 @@ export function spawnE2eElectron(
   options: import("node:child_process").SpawnOptions,
 ): ReturnType<typeof spawn> {
   const env = { ...(options.env as NodeJS.ProcessEnv | undefined) };
-  if (env.AYA_E2E_RUN === "1" && !process.env.CI && env.AYA_E2E_HEADLESS !== "1") {
-    throw new Error("Local e2e must launch Aya with hidden windows");
-  }
-  if (env.HOME === process.env.HOME) throw new Error("e2e must launch Aya with the seeded HOME, not the account's");
+  refuseUnsafeLaunch(env);
   // Electron-run-as-Node helpers (the prestart host ticket issuer) do not load
   // Aya main or create windows. Keep the local headless check above, then avoid
   // wrapping this plain Node entry in the Electron UI bootstrap.

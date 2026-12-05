@@ -1,17 +1,15 @@
 import { test, expect, launchApp, closeAndWait } from './fixtures';
 import { seedEnv } from './helpers/seed';
-import { seedCodexGui } from './helpers/codex-gui';
-import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { installFakeGui, seedCodexGui } from './helpers/codex-gui';
+import { readdirSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 
 function seedClaudeGui(resetSeconds: number) {
   const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Claude GUI' }, presetList: [
     { id: 'gui', name: 'Claude GUI', icon: '✦', color: '', command: 'claude', agent: 'claude', interfaceMode: 'gui' },
   ] });
-  const bin = join(seed.root, 'limits-bin'); mkdirSync(bin);
-  copyFileSync(resolve('tests/helpers/fake-claude-gui.cjs'), join(bin, 'claude'));
-  chmodSync(join(bin, 'claude'), 0o755);
-  seed.launchEnv = { AYA_E2E_CLAUDE_BIN: join(bin, 'claude'), AYA_FAKE_LIMIT_RESET_S: String(resetSeconds) };
+  installFakeGui(seed, 'claude');
+  seed.launchEnv = { ...seed.launchEnv, AYA_FAKE_LIMIT_RESET_S: String(resetSeconds) };
   return seed;
 }
 

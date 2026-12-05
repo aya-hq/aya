@@ -1,5 +1,6 @@
 import { test, expect, launchApp, closeAndWait } from './fixtures';
 import { seedEnv } from './helpers/seed';
+import { installFakeGui } from './helpers/codex-gui';
 import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -106,9 +107,7 @@ test('an artifact render failure preserves the conversation, running agent and d
 
 test('a recovered GUI reports the running session approval mode, not an edited preset', async () => {
   const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Codex GUI' }, presetList: [{ id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui', unsafeMode: true }] });
-  const bin = join(seed.root, 'bin'); mkdirSync(bin);
-  writeFileSync(join(bin, 'codex'), `#!/usr/bin/env node\nrequire(${JSON.stringify(resolve('tests/helpers/fake-codex-gui.cjs'))});\n`, { mode: 0o755 });
-  seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, 'codex') };
+  installFakeGui(seed);
   const app = await launchApp(seed);
   try {
     const page = await app.firstWindow(), gui = page.locator('.aya-conversation');

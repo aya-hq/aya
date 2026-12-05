@@ -1,16 +1,13 @@
 import { test, expect, launchApp, closeAndWait } from './fixtures';
 import { fireShortcut } from './helpers/shortcut';
-import { seedEnv } from './helpers/seed';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { seedCodexGui } from './helpers/codex-gui';
+import { writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
 
 test('image source changes show errors and retry; repaired artifact revisions recover', async () => {
-  const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Codex GUI' }, presetList: [{ id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui' }] });
-  const bin = join(seed.root, 'bin'); mkdirSync(bin);
-  writeFileSync(join(bin, 'codex'), `#!/usr/bin/env node\nrequire(${JSON.stringify(resolve('tests/helpers/fake-codex-gui.cjs'))});\n`, { mode: 0o755 });
-  seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, 'codex') };
+  const seed = seedCodexGui();
   writeFileSync(join(seed.projectDir, 'first.png'), Buffer.from(png, 'base64'));
   const app = await launchApp(seed);
   try {

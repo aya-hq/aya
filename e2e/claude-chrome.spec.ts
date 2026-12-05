@@ -1,16 +1,13 @@
 import { test, expect, launchApp, closeAndWait } from './fixtures';
 import { seedEnv } from './helpers/seed';
-import { copyFileSync, chmodSync, mkdirSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { installFakeGui } from './helpers/codex-gui';
+import { rmSync } from 'node:fs';
 
 test('Claude GUI enables Chrome at startup and supports connection commands without sending a model prompt', async () => {
   const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Claude GUI' }, presetList: [
     { id: 'gui', name: 'Claude GUI', icon: '✦', color: '', command: 'claude', agent: 'claude', interfaceMode: 'gui' },
   ] });
-  const bin = join(seed.root, 'chrome-test-bin'); mkdirSync(bin);
-  copyFileSync(resolve('tests/helpers/fake-claude-gui.cjs'), join(bin, 'claude'));
-  chmodSync(join(bin, 'claude'), 0o755);
-  seed.launchEnv = { AYA_E2E_CLAUDE_BIN: join(bin, 'claude') };
+  installFakeGui(seed, 'claude');
   const app = await launchApp(seed);
   try {
     const page = await app.firstWindow(), gui = page.locator('.aya-conversation');

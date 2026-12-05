@@ -1,6 +1,7 @@
-import { copyFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test, expect, launchApp, closeAndWait } from "./fixtures";
+import { installFakeGui } from "./helpers/codex-gui";
 import { BOARD_TAB, boardFiles, populatedBoard } from "./helpers/board";
 
 test.use({ seedOptions: {
@@ -10,11 +11,8 @@ test.use({ seedOptions: {
 } });
 
 test("a full board keeps receiving live updates after cancelling Quit during a GUI turn", async ({ seeded }) => {
-  const bin = join(seeded.root, "gui-bin");
-  mkdirSync(bin);
-  copyFileSync(resolve("tests/helpers/fake-codex-gui.cjs"), join(bin, "codex"));
-  chmodSync(join(bin, "codex"), 0o755);
-  seeded.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, "codex"), AYA_E2E_PTY_SHUTDOWN: "0" };
+  installFakeGui(seeded);
+  seeded.launchEnv = { ...seeded.launchEnv, AYA_E2E_PTY_SHUTDOWN: "0" };
   const file = join(seeded.ayaHome, "projects/e2e-proj.json");
   const project = JSON.parse(readFileSync(file, "utf8"));
   project.tabs[0] = { id: project.tabs[0].id, ...BOARD_TAB };

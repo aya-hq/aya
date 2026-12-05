@@ -1,9 +1,7 @@
 // "Stacked" layout: no tabs on top; projects and the project's terminals in two boxes on the left (each scrolling
 // inside itself); the active terminal's header sits in the top bar.
 import { test, expect, launchApp, closeAndWait } from "./fixtures";
-import { seedEnv } from "./helpers/seed";
-import { mkdirSync, copyFileSync, chmodSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { seedCodexGui } from "./helpers/codex-gui";
 import { fireShortcut } from "./helpers/shortcut";
 
 test("stacked layout: terminals under projects, header in the top bar, scrolling inside the box", async ({ window, app }) => {
@@ -49,10 +47,7 @@ test("stacked layout: terminals under projects, header in the top bar, scrolling
 });
 
 test("stacked layout: a conversation pane's header takes the top bar too", async () => {
-  const seed = seedEnv({ singleTab: { presetId: "gui", name: "Codex GUI" }, presetList: [{ id: "gui", name: "Codex GUI", icon: "◆", color: "", command: "codex", agent: "codex", interfaceMode: "gui" }] });
-  const bin = join(seed.root, "gui-bin"); mkdirSync(bin);
-  copyFileSync(resolve("tests/helpers/fake-codex-gui.cjs"), join(bin, "codex")); chmodSync(join(bin, "codex"), 0o755);
-  seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, "codex") };
+  const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
     const window = await app.firstWindow();

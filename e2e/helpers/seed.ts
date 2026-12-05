@@ -595,7 +595,13 @@ HOME=${shellQuote(remoteHome)} XDG_RUNTIME_DIR=${shellQuote(remoteRuntime)} exec
 
 export const insideRoot = (path: string, root: string): boolean => path.startsWith(`${root}/`);
 
-const DROPPED_FROM_APP_ENV = ["ELECTRON_RUN_AS_NODE", "AYA_DEV", "AYA_SOCKET", "AYA_TERMINAL_ID", "AYA_PROJECT_SLUG", "AYA_PRESET_ID", "AYA_E2E_RUN", "AYA_E2E_OPEN_EXTERNAL_LOG", "AYA_E2E_HEADLESS_UI_LOG", "AYA_E2E_GIT_PUBLISH_STATUS_LOG"];
+const DROPPED_FROM_APP_ENV = ["ZDOTDIR", "ELECTRON_RUN_AS_NODE", "AYA_DEV", "AYA_SOCKET", "AYA_TERMINAL_ID", "AYA_PROJECT_SLUG", "AYA_PRESET_ID", "AYA_E2E_RUN", "AYA_E2E_OPEN_EXTERNAL_LOG", "AYA_E2E_HEADLESS_UI_LOG", "AYA_E2E_GIT_PUBLISH_STATUS_LOG"];
+
+/** Refuses an e2e launch env that would show a window locally or give Aya the account's HOME (with none, os.homedir() falls back to it). */
+export function refuseUnsafeLaunch(env: NodeJS.ProcessEnv, runner: NodeJS.ProcessEnv = process.env): void {
+  if (env.AYA_E2E_RUN === "1" && !runner.CI && env.AYA_E2E_HEADLESS !== "1") throw new Error("Local e2e must launch Aya with hidden windows");
+  if (!env.HOME || env.HOME === runner.HOME) throw new Error("e2e must launch Aya with the seeded HOME, not the account's");
+}
 
 /** The env for the app (or its pty host): the runner's env with every config dir
  *  pointing into the seeded root, so no launch reads or writes the account's. */
