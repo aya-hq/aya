@@ -1,5 +1,9 @@
-// Atomic file write: a sibling temp file renamed over the target, so a crash leaves the old or the new contents, never
-// a truncated file. Used for every config Aya rewrites in place, other tools' files among them via the hook installers.
+// Atomic file write — writes to a sibling .tmp file then renames over the
+// target. POSIX rename is atomic, so a crash during the write leaves either
+// the old or new contents intact (never a truncated half-written file).
+//
+// Used for every config Aya rewrites in place, including other tools' files via
+// the hook installers. All are small (<10kb), so the extra disk I/O is cheap.
 
 import { promises as fs } from "node:fs";
 import * as path from "node:path";
@@ -13,10 +17,16 @@ const PERMISSION_BITS = 0o7777;
 
 /** `mode`, else the mode of the file being replaced, is set exactly (umask aside) before the rename: a new inode
  *  must not widen a 0600 file to the umask default. A file that did not exist gets the umask default. */
-export async function writeFileAtomic(filePath: string, data: string, mode?: number): Promise<void> {
+export async function writeFileAtomic(
+  filePath: string,
+  data: string,
+  mode?: number,
+): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   mode ??= await fs.stat(filePath).then(s => s.mode & PERMISSION_BITS, () => undefined);
-  // PID plus a secure random suffix: an unpredictable temp path, distinct even if two callers race.
+  // Embed PID + a random suffix in case two callers race on the same path
+  // (shouldn't happen given the single-instance lock, but defensive). Use a
+  // secure RNG so the temp path isn't predictable (symlink-attack hygiene).
   const tmpPath = atomicTempPath(filePath);
   try {
     // "wx": the temp file is created here or not at all. A file or symlink planted at the (random) temp path is an
@@ -24,7 +34,8 @@ export async function writeFileAtomic(filePath: string, data: string, mode?: num
     await fs.writeFile(tmpPath, data, { mode, flag: "wx" });
     if (mode !== undefined) await fs.chmod(tmpPath, mode);
     await fs.rename(tmpPath, filePath);
-    // The config watcher tells our own saves apart from outside edits by this record (see config-echo.ts).
+    // Remember what we just wrote so the config watcher can tell our own
+    // saves apart from edits made outside the app (see config-echo.ts).
     recordConfigWrite(filePath, data);
   } catch (err) {
     // Best effort: clean up the tmp file if the rename never happened.

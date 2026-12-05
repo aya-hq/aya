@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import {
   mkdtemp,
   readdir,
-  chmod,
   readFile,
   rm,
   stat,
@@ -22,6 +21,9 @@ import { isEcho } from "../dist-electron/config-echo.js";
 const RACE_TEST_PAYLOAD_SIZE = 2000;
 // Large-payload stress size (bytes) for the atomic-write durability test.
 const ATOMIC_WRITE_LARGE_PAYLOAD_BYTES = 200000;
+
+// The usual umask: a new inode would widen a 0600 file to 0644 and narrow a given 0775 to 0755.
+process.umask(0o022);
 
 async function makeTmpDir() {
   return mkdtemp(path.join(tmpdir(), "aya-atomic-"));
@@ -57,8 +59,9 @@ test("overwrites an existing file atomically (no leftover .tmp)", async () => {
   const dir = await makeTmpDir();
   try {
     const target = path.join(dir, "themes.json");
-    await writeFile(target, '{"old":true}');
+    await writeFile(target, '{"old":true}', { mode: 0o600 });
     await writeFileAtomic(target, '{"new":true}');
+    assert.equal((await stat(target)).mode & 0o777, 0o600, "the replaced file's mode stays");
     const contents = await readFile(target, "utf8");
     assert.equal(contents, '{"new":true}');
     const remaining = await readdir(dir);
@@ -67,24 +70,9 @@ test("overwrites an existing file atomically (no leftover .tmp)", async () => {
       ["themes.json"],
       `expected only the target file, got: ${remaining.join(", ")}`,
     );
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("keeps the replaced file's mode, and a given mode wins exactly, umask aside", async () => {
-  const dir = await makeTmpDir();
-  const umask = process.umask(0o022);
-  try {
-    const target = path.join(dir, "config.toml");
-    await writeFile(target, "old");
-    await chmod(target, 0o600);
-    await writeFileAtomic(target, "new");
-    assert.equal((await stat(target)).mode & 0o777, 0o600);
     await writeFileAtomic(target, "#!/bin/sh", 0o775);
-    assert.equal((await stat(target)).mode & 0o777, 0o775);
+    assert.equal((await stat(target)).mode & 0o777, 0o775, "a given mode is set exactly, umask aside");
   } finally {
-    process.umask(umask);
     await rm(dir, { recursive: true, force: true });
   }
 });
