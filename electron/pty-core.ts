@@ -167,9 +167,9 @@ function newFlight(): [SpawnFlight, () => void] {
 // command typed into a pane that looked ready vanished with no echo and no
 // error. Held only across the spawn window: once the PTY registers, these are
 // written in order and the map entry is gone (see spawnPty's flush + finally).
-// Buffering is not delivery: each chunk settles with its own write's outcome,
-// and a chunk the window discards settles false.
-const pendingWrites = new Map<string, { data: string; settle: (delivered: boolean) => void }[]>();
+// Buffering is not delivery: each chunk answers as a live write would - true, or its write's own
+// error (which may say part of it arrived) - and a chunk never handed to a PTY settles false.
+const pendingWrites = new Map<string, { data: string; settle: (delivered: boolean) => void; fail: (error: unknown) => void }[]>();
 // Bound per id, so a spawn that never completes (or a paste into a pane whose
 // command hangs in preflight) cannot grow the host's memory without limit.
 // Well above any realistic burst of typing; a chunk past it is refused whole.
@@ -781,11 +781,9 @@ export async function spawnPty(req: SpawnRequest, sink: PtyEventSink, services: 
     launches.set(req.ptyId, launch);
     spawnTimes.set(req.ptyId, prepared.spawnedAt);
     spawnRequests.set(req.ptyId, { ...req });
-    // Replay anything typed during the spawn window, in order, before the pane
-    // takes live input. Writes arriving after this point find the PTY through
-    // `ptys` on the normal path, so there is no gap between flush and cleanup.
+    // Replay what was typed during the spawn window before live input: the owner keeps the order, each
+    // chunk answers on its own, and later writes find the PTY through `ptys`, so nothing falls in a gap.
     const queued = pendingWrites.get(req.ptyId);
-    const flushed: Promise<void>[] = [];
     if (queued?.length) {
       pendingWrites.delete(req.ptyId);
       ptyLog.append("pending-write-flush", {
@@ -793,7 +791,7 @@ export async function spawnPty(req: SpawnRequest, sink: PtyEventSink, services: 
         chunks: queued.length,
       });
       // PTY input is the user's own shell input; no code-injection boundary.
-      for (const { data, settle } of queued) flushed.push(child.writeAsync(data).then(() => settle(true), () => settle(false))); // lgtm[js/code-injection]
+      for (const { data, settle, fail } of queued) void child.writeAsync(data).then(() => settle(true), fail); // lgtm[js/code-injection]
     }
     // Mirror of the pane's screen, used to tell what it SHOWS (see vt-state.ts).
     // Fires on both edges, so a prompt appearing AND being answered both
@@ -827,7 +825,6 @@ export async function spawnPty(req: SpawnRequest, sink: PtyEventSink, services: 
     const stopSessionWatch = services.opened?.(req, child.pid, prepared, sink) ?? (() => {});
 
     installChildObservers(req, child, sink, stopSessionWatch);
-    await Promise.all(flushed);
   } finally {
     // A restart may have taken the id over while this (cancelled) spawn was in
     // preflight: the entry and any input queued since belong to it then.
@@ -985,7 +982,7 @@ export async function writePty(ptyId: string, data: string, fence?: VtSnapshotFe
     // No PTY yet, but one is on its way: hold the input rather than discard it.
     // Anything else (an exited or unknown id) still drops, as before.
     // Queued is not delivered: the answer waits for this chunk's own write.
-    if (spawning.has(ptyId)) return new Promise<boolean>((settle) => bufferPendingWrite(ptyId, data, settle));
+    if (spawning.has(ptyId)) return new Promise<boolean>((settle, fail) => bufferPendingWrite(ptyId, data, settle, fail));
     return false;
   }
   // Writing to the user's own PTY is the whole point of a terminal: the
@@ -997,7 +994,7 @@ export async function writePty(ptyId: string, data: string, fence?: VtSnapshotFe
 
 /** Queue input for an in-flight spawn, capped at PENDING_WRITE_MAX_BYTES. Settles false at once
  *  when the chunk cannot be queued WHOLE: a cut paste would leave the pane mid-paste. */
-function bufferPendingWrite(ptyId: string, data: string, settle: (delivered: boolean) => void): void {
+function bufferPendingWrite(ptyId: string, data: string, settle: (delivered: boolean) => void, fail: (error: unknown) => void): void {
   const queued = pendingWrites.get(ptyId) ?? [];
   const used = queued.reduce((n, w) => n + Buffer.byteLength(w.data), 0);
   const bytes = Buffer.byteLength(data);
@@ -1005,7 +1002,7 @@ function bufferPendingWrite(ptyId: string, data: string, settle: (delivered: boo
     ptyLog.append("pending-write-dropped", { ptyId, bytes });
     return settle(false);
   }
-  queued.push({ data, settle });
+  queued.push({ data, settle, fail });
   pendingWrites.set(ptyId, queued);
 }
 
