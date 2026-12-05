@@ -1,4 +1,5 @@
 import { test, expect, launchApp, closeAndWait } from './fixtures';
+import type { Locator } from '@playwright/test';
 import { fireShortcut } from './helpers/shortcut';
 import { seedEnv } from './helpers/seed';
 import { installFakeCodexGui, readyCodexGui, seedCodexGui } from './helpers/codex-gui';
@@ -804,6 +805,17 @@ test('a resumed turn stays controllable when subagent events arrive before resum
 });
 
 // Main refuses the first file before it caches the snapshot, the second only while preparing it.
+/** How a text box looks: cursor, border style, and the WCAG contrast of its placeholder against its fill and of its border
+ *  against what surrounds it. */
+const boxLook = (box: Locator) => box.evaluate(el => {
+  const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).map(Number);
+  const luminance = (color: string) => { const [r, g, b] = channels(color).slice(0, 3).map(v => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const contrast = (a: string, b: string) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+  const fill = (node: Element | null): string => { for (; node; node = node.parentElement) { const color = getComputedStyle(node).backgroundColor; if (channels(color)[3] !== 0) return color; } return 'rgb(255, 255, 255)'; };
+  const style = getComputedStyle(el);
+  return { cursor: style.cursor, border: style.borderTopStyle, text: contrast(getComputedStyle(el, '::placeholder').color, fill(el)), outline: contrast(style.borderTopColor, fill(el.parentElement)) };
+});
+
 for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.replace('{', '{"storageVersion":99,')], ['a null artifact', (h: string) => h.replace(/]}}$/, '],"artifacts":[null]}}')]] as const) test(`a history that failed to load (${fault}) is read again on Reconnect and never saved over`, async () => {
   const seed = seedCodexGui();
   const snapshots = join(seed.ayaHome, 'conversations'), file = join(snapshots, createHash('sha256').update(seed.tabIds.left).digest('hex') + '.json');
@@ -813,10 +825,20 @@ for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.
   try {
     const gui = (await app.firstWindow()).locator('.aya-conversation');
     await expect(gui.getByRole('alert')).toBeVisible();
-    await expect(gui.getByRole('textbox', { name: 'Message Codex' })).toBeDisabled();
+    const composer = gui.getByRole('textbox', { name: 'Message Codex' });
+    await expect(composer).toBeDisabled();
+    // It must look disabled and say why (WCAG 2.2 AA: 4.5:1 text, 3:1 outline), not pass for an empty box.
+    await expect(composer).toHaveAccessibleDescription(/history did not load\. Press Reconnect/);
+    await expect(composer).toHaveAttribute('placeholder', /history did not load/);
+    const locked = await boxLook(composer);
+    expect(locked).toMatchObject({ cursor: 'not-allowed', border: 'dashed' });
+    expect(locked.text).toBeGreaterThanOrEqual(4.5); expect(locked.outline).toBeGreaterThanOrEqual(3);
     expect(readFileSync(file, 'utf8')).toBe(broken); writeFileSync(file, history);
     await gui.getByRole('button', { name: 'Reconnect', exact: true }).click();
     await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    await expect(composer).toBeEnabled();
+    await expect(composer).not.toHaveAccessibleDescription(/did not load/);
+    expect(await boxLook(composer)).toMatchObject({ cursor: 'text', border: 'solid' });
     await expect(gui.locator('article.user')).toContainText('Previous task');
   } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
 });
