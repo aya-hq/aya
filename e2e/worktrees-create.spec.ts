@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fireShortcut } from "./helpers/shortcut";
+import { AGENT_TEST_TIMEOUT_MS, SLOW_EXPECT_TIMEOUT_MS } from "./timeouts";
 
 test.use({
   seedOptions: {
@@ -15,6 +16,17 @@ test.use({
 });
 
 const SHOTS = "/tmp/aya-worktrees-ga-screens";
+/** Opens "Start in worktrees"; `fill` sets its name, count and prompt, then starts them unless `start` is false. */
+async function worktreeDialog(window: import("@playwright/test").Page) {
+  await window.locator(".aya-worktree-add").click();
+  return window.getByRole("dialog", { name: "Start in worktrees" });
+}
+async function fill(dialog: import("@playwright/test").Locator, name: string, count: string, prompt = "", start = true) {
+  await dialog.getByLabel("Worktree name").fill(name);
+  await dialog.getByLabel("Number of worktrees").fill(count);
+  if (prompt) await dialog.getByLabel("Prompt").fill(prompt);
+  if (start) await dialog.getByRole("button", { name: "Start worktrees" }).click();
+}
 const paneBuffer = (window: import("@playwright/test").Page, id: string) => window.evaluate((paneId) => window.aya.ptyBuffer(paneId), id);
 
 test("create worktrees from one prompt and offer safe branch deletion", async ({ window, seeded }) => {
@@ -32,16 +44,12 @@ test("create worktrees from one prompt and offer safe branch deletion", async ({
   await window.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
 
-  await window.locator(".aya-worktree-add").click();
-  const dialog = window.getByRole("dialog", { name: "Start in worktrees" });
+  const dialog = await worktreeDialog(window);
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel("Starting branch or ref")).toHaveValue("feature/foo");
   await dialog.screenshot({ path: join(SHOTS, "create-dialog-after.png") });
   await dialog.getByLabel("Starting branch or ref").fill("feature/foo");
-  await dialog.getByLabel("Worktree name").fill("batch");
-  await dialog.getByLabel("Number of worktrees").fill("2");
-  await dialog.getByLabel("Prompt").fill("say hello from the shared task");
-  await dialog.getByRole("button", { name: "Start worktrees" }).click();
+  await fill(dialog, "batch", "2", "say hello from the shared task");
   await expect(dialog).toHaveCount(0);
 
   await expect(window.locator(".aya-worktree-header")).toHaveCount(3);
@@ -76,12 +84,10 @@ test("create worktrees from one prompt and offer safe branch deletion", async ({
   await unsafeDialog.getByRole("button", { name: "Remove worktree" }).click();
   await expect(unsafeDialog).toHaveCount(0);
 
-  await window.locator(".aya-worktree-add").click();
-  const lateDialog = window.getByRole("dialog", { name: "Start in worktrees" });
+  const lateDialog = await worktreeDialog(window);
   await expect(lateDialog.getByLabel("Starting branch or ref")).toHaveValue("feature/foo");
-  await lateDialog.getByLabel("Worktree name").fill("late-safe-check");
+  await fill(lateDialog, "late-safe-check", "1", "", false);
   await expect(lateDialog.getByLabel("Worktree name")).toHaveValue("late-safe-check");
-  await lateDialog.getByLabel("Number of worktrees").fill("1");
   await lateDialog.getByRole("button", { name: "Start worktrees" }).click();
   const lateHeader = window.locator(".aya-worktree-header").filter({ hasText: /late-safe-check-1/ });
   await expect(lateHeader).toHaveCount(1);
@@ -103,10 +109,8 @@ test("create worktrees from one prompt and offer safe branch deletion", async ({
   assert.equal(execFileSync("git", ["branch", "--list", lateBranchName], { cwd: seeded.projectDir }).toString().trim(), lateBranchName);
 
   const existingRowsBeforeBlank = await window.locator(".aya-sidebar-row").count();
-  await window.locator(".aya-worktree-add").click();
-  const noPrompt = window.getByRole("dialog", { name: "Start in worktrees" });
-  await noPrompt.getByLabel("Worktree name").fill("blank");
-  await noPrompt.getByLabel("Number of worktrees").fill("1");
+  const noPrompt = await worktreeDialog(window);
+  await fill(noPrompt, "blank", "1", "", false);
   await expect(noPrompt.getByRole("button", { name: "Start worktrees" })).toBeEnabled();
   await noPrompt.getByRole("button", { name: "Start worktrees" }).click();
   const rowsAfterBlank = window.locator(".aya-sidebar-row");
@@ -133,8 +137,7 @@ test.describe("project switching during worktree creation", () => {
       cwd: seeded.projectDir,
     }).toString();
 
-    await window.locator(".aya-worktree-add").click();
-    const dialog = window.getByRole("dialog", { name: "Start in worktrees" });
+    const dialog = await worktreeDialog(window);
     await expect(dialog).toBeVisible();
     await dialog.getByLabel("Worktree name").fill("must-not-start");
 
@@ -154,12 +157,10 @@ test.describe("project switching during worktree creation", () => {
   test("starts new panes in the project where the worktree dialog was opened", async ({ app, window, seeded }) => {
     const hook = join(seeded.projectDir, ".git", "hooks", "post-checkout");
     writeFileSync(hook, "#!/bin/sh\nsleep 2\n", { mode: 0o755 });
-    await window.locator(".aya-worktree-add").click();
-    const dialog = window.getByRole("dialog", { name: "Start in worktrees" });
+    const dialog = await worktreeDialog(window);
     await expect(dialog.getByLabel("Starting branch or ref")).toHaveValue("feature/foo");
-    await dialog.getByLabel("Worktree name").fill("switch-race");
+    await fill(dialog, "switch-race", "1", "", false);
     await expect(dialog.getByLabel("Worktree name")).toHaveValue("switch-race");
-    await dialog.getByLabel("Number of worktrees").fill("1");
     await dialog.getByRole("button", { name: "Start worktrees" }).click();
     // Modal shortcuts are intentionally blocked. Simulate an external project
     // selection through the tab handler to test ownership across state changes.
@@ -172,5 +173,40 @@ test.describe("project switching during worktree creation", () => {
     await expect(window.locator(".aya-sidebar-row")).toHaveCount(2);
     await fireShortcut(app, "project-2");
     await expect(window.locator(".aya-sidebar-row")).toHaveCount(1);
+  });
+});
+
+test.describe("a task the new pane cannot take", () => {
+  test.use({ seedOptions: { gitRepo: true, split: false, singleTab: true, presetList: [{ id: "shell", name: "Shell", icon: "$", color: "", command: "true" }] } });
+
+  const WCAG_AA_TEXT_CONTRAST = 4.5;
+  const luminance = (css: string) => {
+    const [r, g, b] = css.match(/\d+/g)!.slice(0, 3).map((v) => { const c = Number(v) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+
+  test("is reported in the pane instead of being lost, readable in either appearance", async ({ window, app }) => {
+    test.setTimeout(AGENT_TEST_TIMEOUT_MS);
+    await fill(await worktreeDialog(window), "exited", "1", "say hello from the shared task");
+    const notice = window.getByTestId("terminal-history-notice");
+    await expect(notice).toHaveText('Your task was not typed into "Shell" because it is not running. Restart it with Shift+Enter, then send the task again.', { timeout: SLOW_EXPECT_TIMEOUT_MS });
+    for (const mode of ["Light", "Dark"]) {
+      await fireShortcut(app, "open-settings");
+      await window.locator(".aya-modal--settings").getByTestId("appearance-segment").filter({ hasText: mode }).click();
+      await expect.poll(() => window.evaluate(() => document.documentElement.dataset.theme)).toBe(mode.toLowerCase());
+      await window.keyboard.press("Escape");
+      const [fg, bg] = (await notice.evaluate((el) => { const s = getComputedStyle(el); return [s.color, s.backgroundColor]; })).map(luminance).sort((a, b) => b - a);
+      expect((fg + 0.05) / (bg + 0.05), `${mode} contrast`).toBeGreaterThanOrEqual(WCAG_AA_TEXT_CONTRAST);
+    }
+  });
+});
+
+test.describe("a task for an agent that never finishes starting", () => {
+  test.use({ seedOptions: { gitRepo: true, split: false, singleTab: true, presetList: [{ id: "claude", name: "Agent", icon: "a", color: "", agent: "claude", command: "exec sleep 600" }] } });
+
+  test("says so in plain words", async ({ window }) => {
+    test.setTimeout(AGENT_TEST_TIMEOUT_MS);
+    await fill(await worktreeDialog(window), "slow", "1", "say hello from the shared task");
+    await expect(window.getByTestId("terminal-history-notice")).toHaveText('Your task was not typed into "Agent" because it did not finish starting. Send the task again once it is ready.', { timeout: SLOW_EXPECT_TIMEOUT_MS });
   });
 });
