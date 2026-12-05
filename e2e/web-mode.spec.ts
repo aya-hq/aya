@@ -60,8 +60,8 @@ async function startServedApp(options: { tabs?: WorkingTab[] } = {}): Promise<{
   broadcast: (channel: string, payload: unknown) => void;
   stop: () => Promise<void>;
 }> {
-  // The web server answers projects:state and projects:save-state from the projects-state.json of the AYA_HOME this
-  // process loaded paths.ts with, not from the stubs below: playwright.config.ts gives the runner a throwaway one.
+  // The app's own project handlers (registered below, as in Aya Web) answer projects:state and projects:save-state from
+  // the projects-state.json of the AYA_HOME this process loaded paths.ts with: playwright.config.ts gives a throwaway one.
   const { PROJECTS_STATE_FILE } = await import("../dist-electron/paths.js");
   expect(PROJECTS_STATE_FILE.startsWith(`${process.env.AYA_HOME}/`), `state file outside the runner's AYA_HOME: ${PROJECTS_STATE_FILE}`).toBe(true);
   mkdirSync(dirname(PROJECTS_STATE_FILE), { recursive: true });
@@ -76,6 +76,7 @@ async function startServedApp(options: { tabs?: WorkingTab[] } = {}): Promise<{
     typeof captureIpcHandlers
   >[0];
   captureIpcHandlers(stubIpcMain);
+  (await import("../dist-electron/ipc/projects-ipc.js")).registerProjectsIpc({ ipcMain: stubIpcMain, senderWindow: () => null, stateForWindow: (s) => s, mergeSave: (s) => s });
 
   const projectDir = mkdtempSync(join(tmpdir(), "aya-web-proj-"));
   const project = {

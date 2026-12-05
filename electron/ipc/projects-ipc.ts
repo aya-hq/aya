@@ -14,7 +14,7 @@ import { projectStateTransaction } from "../project-state-queue";
 import { PROJECTS_STATE_DELAY_MS } from "../paths";
 import { readRepoProjectConfig } from "../project-local";
 import type { ProjectCollectionState } from "../types";
-import { requireString, validateProjectCollectionState, validateProjectConfig } from "../validation";
+import { requireRecord, requireString, validateProjectCollectionState, validateProjectConfig } from "../validation";
 
 export interface ProjectsIpcDeps {
   ipcMain: Pick<IpcMain, "handle">;
@@ -26,14 +26,15 @@ export interface ProjectsIpcDeps {
 }
 
 export function registerProjectsIpc(deps: ProjectsIpcDeps): void {
-  const { ipcMain, senderWindow } = deps;
+  const { ipcMain } = deps;
+  const senderWindow = (e: IpcMainInvokeEvent) => (e.sender ? deps.senderWindow(e) : null);
   ipcMain.handle("projects:list", async () => listProjects());
   ipcMain.handle("projects:state", async (e) => {
     if (PROJECTS_STATE_DELAY_MS) await new Promise((resolve) => setTimeout(resolve, PROJECTS_STATE_DELAY_MS));
     const state = await listProjectState();
     const win = senderWindow(e);
-    // Each window sees only its own open-project slice (multi-window). No
-    // window (e.g. remote server path) gets the full on-disk state.
+    // Each window sees only its own open-project slice (multi-window). No window (Aya Web's stub event has no
+    // sender, the remote server path) gets the full on-disk state, and saves it whole in the same transaction.
     return win ? deps.stateForWindow(state, win.id) : state;
   });
   ipcMain.handle("projects:save-state", async (e, state: unknown) => {
@@ -52,16 +53,14 @@ export function registerProjectsIpc(deps: ProjectsIpcDeps): void {
     ),
   );
   ipcMain.handle("projects:create-remote", async (_e, req: unknown) => {
-    if (typeof req !== "object" || req === null || Array.isArray(req)) {
-      throw new Error("projects:create-remote.req must be an object");
-    }
-    const r = req as Record<string, unknown>;
+    const r = requireRecord(req, "projects:create-remote.req");
+    const field = (key: string) => requireString(r[key], `projects:create-remote.${key}`);
     return createRemoteProject({
-      name: requireString(r.name, "projects:create-remote.name"),
-      directory: requireString(r.directory, "projects:create-remote.directory"),
-      hostId: requireString(r.hostId, "projects:create-remote.hostId"),
-      label: requireString(r.label, "projects:create-remote.label"),
-      sshTarget: requireString(r.sshTarget, "projects:create-remote.sshTarget"),
+      name: field("name"),
+      directory: field("directory"),
+      hostId: field("hostId"),
+      label: field("label"),
+      sshTarget: field("sshTarget"),
     });
   });
   ipcMain.handle("projects:update", async (_e, project: unknown) =>

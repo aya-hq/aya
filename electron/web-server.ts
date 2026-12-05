@@ -29,8 +29,6 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { listProjectState, saveProjectState } from "./config";
-import { validateProjectCollectionState } from "./validation";
 import { isLoopbackHost, verifyWebPasswordAsync, type WebConfig } from "./web-config";
 import {
   hasCapturedIpcHandler,
@@ -102,10 +100,6 @@ const CHANNEL_OVERRIDES: Record<
   string,
   (args: unknown[]) => Promise<unknown>
 > = {
-  // Web sessions see the full on-disk state, not a per-window slice.
-  "projects:state": async () => listProjectState(),
-  "projects:save-state": async (args) =>
-    saveProjectState(validateProjectCollectionState(args[0])),
   "windows:list-others": async () => [],
   "windows:resolve-drop": async () => ({ kind: "self" }),
   "windows:adopt-project": async () => {
