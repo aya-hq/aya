@@ -1047,7 +1047,8 @@ function hhmm(iso: string): string {
 }
 
 /** With `deliver`, claim and delivery share one lock: a task that never reached the pane saves the
- *  board as read back, so the card stays with its owner and the queued withdrawal is dropped. */
+ *  board as read back, so the card stays with its owner, who is told nothing; the owner is told only
+ *  once the new pane may have its task. */
 export function claimBoardCard(
   ayaHome: string,
   project: Pick<ProjectConfig, "slug" | "directory">,
@@ -1071,7 +1072,9 @@ export function claimBoardCard(
       );
     }
     const iso = (claimant.now ?? new Date()).toISOString();
-    if (held && !isOwn) await notifyTaskWithdrawal(ayaHome, project.slug, target, WITHDRAWAL_REASON.reassignedTo(paneName));
+    const tookOver = held && !isOwn ? held : undefined;
+    const withdraw = async () => { if (tookOver) await notifyTaskWithdrawal(ayaHome, project.slug, target, WITHDRAWAL_REASON.reassignedTo(paneName)); };
+    if (!deliver) await withdraw();
     // Starting a pending task advances it regardless of the visual column order.
     const inProgress = current.columns.find((c) => c.id === STARTED_COLUMN_ID);
     const nextColumnId =
@@ -1091,13 +1094,15 @@ export function claimBoardCard(
     const cards = current.cards.map((c) => (c.id === target.id ? updated : c));
     const board = await saveBoardUnlocked(ayaHome, project, current, { cards });
     notifyBoardChanged(project.slug);
+    let reached = !!deliver;
     try { await deliver?.(updated); }
     catch (error) {
-      if (!inputMayHaveBeenWritten(error)) await saveBoardUnlocked(ayaHome, project, current, { cards: current.cards });
+      reached = inputMayHaveBeenWritten(error);
+      if (!reached) await saveBoardUnlocked(ayaHome, project, current, { cards: current.cards });
       notifyBoardChanged(project.slug);
       throw error;
-    }
-    return { board, card: updated, previous: target, ...(held && !isOwn ? { tookOver: held } : {}) };
+    } finally { if (reached) await withdraw(); }
+    return { board, card: updated, previous: target, ...(tookOver ? { tookOver } : {}) };
   });
 }
 
