@@ -1192,7 +1192,11 @@ test('Ctrl+Enter answers only the approval of the active pane, and none behind a
     await page.keyboard.press('Control+Enter');
     await expect(requests(active)).toHaveCount(0);
     await expect(requests(1 - active)).toHaveCount(1);
-    await panes.nth(1 - active).getByRole('textbox', { name: 'Message Codex' }).click();
+    await expect(requests(1 - active).getByRole('button', { name: 'Allow once', exact: true })).not.toHaveAttribute('aria-keyshortcuts');
+    await panes.nth(1 - active).getByRole('button', { name: 'Resume a saved conversation' }).click();
+    await page.keyboard.press('Control+Enter');
+    await expect(requests(1 - active)).toHaveCount(1);
+    await page.keyboard.press('Escape');
     await page.getByTitle('Open attention center').click();
     await page.keyboard.press('Control+Enter');
     await expect(requests(1 - active)).toHaveCount(1);
