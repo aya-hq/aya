@@ -8,6 +8,7 @@ import { rmSync } from 'node:fs';
 import { copyFile,lstat,mkdtemp,readdir,rm,stat,utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
+import type { GuiActions } from '../shared/gui-actions.cjs';
 
 /** A snapshot slower than this is abandoned; the repository is then skipped for the rest of the session. */
 export const SNAPSHOT_TIME_LIMIT_MS = 3000;
@@ -321,14 +322,13 @@ export class GuiTurnDiffs {
 }
 
 /** The `codex-gui` IPC actions behind the diff viewer. `cwd` comes from the main process's record of the pane. */
-export async function handleGuiDiffAction(diffs: GuiTurnDiffs, key: string, cwd: string, action: string, value: unknown): Promise<unknown> {
-  const request = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+export async function handleGuiDiffAction(diffs: GuiTurnDiffs, key: string, cwd: string, action: string, request: Partial<GuiActions['diff-turn']['value'] & GuiActions['diff-commits']['value'] & GuiActions['diff-commit']['value']>): Promise<unknown> {
   const repo = await repositoryOf(cwd);
   if (!repo) throw Error('This folder is not in a git repository.');
   const where = { root: repo.root, prefix: repo.prefix };
   if (action === 'diff-turn') {
-    const start = typeof request.start === 'string' ? request.start : null;
-    const end = typeof request.end === 'string' ? request.end : null;
+    const start = request.start ?? null;
+    const end = request.end ?? null;
     if (start && end) return { ...where, diff: await diffSnapshots(repo.root, start, end) };
     // The running turn: from its start snapshot to the working tree now.
     const current = await (await diffs.currentStart(key));
@@ -337,7 +337,7 @@ export async function handleGuiDiffAction(diffs: GuiTurnDiffs, key: string, cwd:
     if (!now) throw Error('Aya could not record the working tree in time.');
     return { ...where, start: current.tree, startHead: current.head, diff: await diffSnapshots(repo.root, current.tree, now.tree) };
   }
-  if (action === 'diff-commits') return { ...where, ...await listBranchCommits(repo.root, typeof request.since === 'string' ? request.since : null) };
-  if (action === 'diff-commit') return { ...where, diff: await commitDiff(repo.root, String(request.sha || '')) };
+  if (action === 'diff-commits') return { ...where, ...await listBranchCommits(repo.root, request.since ?? null) };
+  if (action === 'diff-commit') return { ...where, diff: await commitDiff(repo.root, request.sha ?? '') };
   throw Error('Unknown diff action');
 }
