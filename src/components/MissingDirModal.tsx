@@ -60,7 +60,7 @@ export function MissingDirModal({
         <div className="aya-modal-hint aya-modal-hint--path">{homeDir}</div>
 
         {error && (
-          <div className="aya-settings-errors" style={{ marginTop: 12 }}>
+          <div role="alert" className="aya-settings-errors" style={{ marginTop: 12 }}>
             {error}
           </div>
         )}

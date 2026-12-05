@@ -57,7 +57,7 @@ test("a folder Aya may not create gets a plain reason; the raw IPC error goes to
   chmodSync(parent, 0o555);
   try {
     await modal(window).locator(".aya-modal-btn--primary", { hasText: "Create folder" }).click();
-    await expect(modal(window).locator(".aya-settings-errors")).toHaveText(
+    await expect(modal(window).getByRole("alert")).toHaveText(
       "Aya could not create this folder: permission denied. Use home for now, or create it yourself and try again.",
     );
   } finally {
