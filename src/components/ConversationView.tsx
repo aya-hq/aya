@@ -51,9 +51,10 @@ const obj = (value: unknown): Record<string, unknown> => value && typeof value =
 const str = (value: unknown) => typeof value === 'string' ? value : '';
 const STEER_PENDING_ERROR = 'A steer is already being sent. Wait for it to finish before trying again.';
 // A history that fails to load stays unreadable on Reconnect unless its file changes (only a passing read error clears),
-// so the way on is the terminal view.
-const HISTORY_LOAD_FAILED = 'Couldn\'t load this conversation\'s history. Switch to the terminal view to keep working.';
-const COMPOSER_LOCKED = 'You can\'t send messages here because this conversation\'s history couldn\'t be loaded. Switch to the terminal view to keep working.';
+// so the way on is the terminal view; Reconnect stays, as it reads a repaired file, and says so when it read the same fault.
+const USE_TERMINAL = 'Switch to the terminal view to keep working.';
+const historyLoadFailed = (retried: boolean) => `${retried ? 'Still couldn\'t' : 'Couldn\'t'} load this conversation's history. ${USE_TERMINAL}`;
+const COMPOSER_LOCKED = 'You can\'t send messages here. Use the terminal view to keep working.';
 const LOAD_FAILED_STATUS = 'Couldn\'t load';
 const goalText = (value: unknown) => { const goal = obj(value); return [str(goal.objective), str(goal.status)].filter(Boolean).join(' · '); };
 interface Attachment { id: string; name: string; path: string; image: boolean }
@@ -141,10 +142,11 @@ type ConversationProps = {
   onSwitchToTerminal?: (sessionId?: string) => void;
 };
 export const ConversationView = memo(function ConversationView(props: ConversationProps) {
-  const [generation, setGeneration] = useState(0);
-  return <WorkspaceFileLinks key={`${props.terminal.id}:${generation}`} terminalId={props.terminal.id} hidden={props.hidden}><ConversationSession {...props} onSwitch={() => setGeneration(n => n + 1)} /></WorkspaceFileLinks>;
+  const [generation, setGeneration] = useState(0), [retried, setRetried] = useState(false);
+  const remount = (retry: boolean) => { setRetried(retry); setGeneration(n => n + 1); };
+  return <WorkspaceFileLinks key={`${props.terminal.id}:${generation}`} terminalId={props.terminal.id} hidden={props.hidden}><ConversationSession {...props} retried={retried} onSwitch={() => remount(false)} onRetryLoad={() => remount(true)} /></WorkspaceFileLinks>;
 });
-function ConversationSession({ headerSlot = null, terminal, preset, snippets, snippetsOpen, onSnippetsOpenChange, onOpenSettings, paneStyle, hidden = false, isActivePane = false, onActivatePane, onReportStatus, findOpen = false, onCloseFind, listSiblingTerminals, onSwitch, onSwitchToTerminal }: ConversationProps & { onSwitch: () => void }) {
+function ConversationSession({ headerSlot = null, terminal, preset, snippets, snippetsOpen, onSnippetsOpenChange, onOpenSettings, paneStyle, hidden = false, isActivePane = false, onActivatePane, onReportStatus, findOpen = false, onCloseFind, listSiblingTerminals, onSwitch, onSwitchToTerminal, retried, onRetryLoad }: ConversationProps & { onSwitch: () => void; retried: boolean; onRetryLoad: () => void }) {
   const api = window.ayaGui;
   const guiAgent = guiSupportedAgent(preset) ?? 'codex';
   const agentLabel = guiAgent === 'pi' ? 'Pi' : guiAgent === 'claude' ? 'Claude' : guiAgent === 'antigravity' ? 'Antigravity' : 'Codex';
@@ -503,7 +505,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       }
     });
     void (async () => {
-      const saved = obj(await api.invoke(terminal.id, 'load', { cwd: terminal.cwd, configDir: preset.configDir, agent: guiAgent }).catch(error => { if (!mounted) throw error; console.error(error); setLoadFailed(true); setModel(LOAD_FAILED_STATUS); throw Error(HISTORY_LOAD_FAILED); }));
+      const saved = obj(await api.invoke(terminal.id, 'load', { cwd: terminal.cwd, configDir: preset.configDir, agent: guiAgent }).catch(error => { if (!mounted) throw error; console.error(error); setLoadFailed(true); setModel(LOAD_FAILED_STATUS); throw Error(historyLoadFailed(retried)); }));
       if (!mounted) return;
       eventSequence.current = Number(saved.eventSequence || 0); receivedEventSequence.current = eventSequence.current;
       setImportNotice(str(saved.importNotice));
@@ -840,6 +842,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     } catch (e) { fail(e); }
   };
   const useSnippet = (snippet: Snippet) => {
+    // Nothing goes into a composer that cannot send; the alert keeps saying why.
+    if (loadFailed) { onSnippetsOpenChange(false); setError(historyLoadFailed(retried)); return; }
     const input = composer.current;
     const start = input?.selectionStart ?? prompt.length;
     const end = input?.selectionEnd ?? start;
@@ -947,7 +951,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           <button type="button" role="menuitemcheckbox" aria-checked={view.zen} aria-keyshortcuts="Control+Alt+Z Meta+Alt+Z" title="Only your messages and the final reply of each turn" onClick={() => setGuiViewPrefs({ zen: !view.zen })}>Zen mode <kbd>⌘⌥Z</kbd></button>
         </div>}
       </span>
-      {!ready && (restored || loadFailed) && <button type="button" disabled={connecting} onClick={() => restored ? void reconnect() : onSwitch()}>{connecting ? 'Connecting…' : 'Reconnect'}</button>}
+      {!ready && (restored || loadFailed) && <button type="button" disabled={connecting} onClick={() => restored ? void reconnect() : onRetryLoad()}>{connecting ? 'Connecting…' : 'Reconnect'}</button>}
       <ContextMeter usage={assist.usage} />
       {ready && <button className="aya-gui-icon-button" disabled={busy || switching} aria-label="Restart agent session" title="Restart agent session: reload skills and MCP servers and resume this conversation (/restart)" onClick={() => void reconnect(true)}><span className="aya-gui-icon" aria-hidden="true">restart_alt</span></button>}
       <button className="aya-gui-icon-button" disabled={!ready || switching} aria-label="Resume a saved conversation" title="Resume a saved conversation" onClick={() => void openHistory().catch(fail)}><span className="aya-gui-icon" aria-hidden="true">history</span></button>
@@ -1083,7 +1087,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
         </div>)}
       </div>}
       {suggestion && <div className="aya-widget-suggestion"><div><small>FROM ARTIFACT</small><p>{suggestion}</p></div><button type="button" onClick={() => { setPrompt(old => old ? `${old}\n\n${suggestion}` : suggestion); setSuggestion(''); composer.current?.focus(); }}>Add to message</button><button type="button" aria-label="Dismiss suggestion" onClick={() => setSuggestion('')}>×</button></div>}
-      {error && <div role="alert" className="aya-gui-error"><span>{error}</span>{error === HISTORY_LOAD_FAILED && onSwitchToTerminal && <button type="button" className="aya-gui-error-action" onClick={() => void switchToTerminal().then(refusal => { if (refusal) setError(refusal); })}>Switch to terminal view</button>}<button type="button" aria-label="Dismiss error" title="Dismiss error" onClick={() => { setError(''); composer.current?.focus(); }}>×</button></div>}
+      {error && <div role="alert" className="aya-gui-error"><span>{error}</span>{loadFailed && error.endsWith(USE_TERMINAL) && onSwitchToTerminal && <button type="button" className="aya-gui-error-action" onClick={() => void switchToTerminal().then(refusal => { if (refusal) setError(refusal); })}>Switch to terminal view</button>}<button type="button" aria-label="Dismiss error" title="Dismiss error" onClick={() => { setError(''); composer.current?.focus(); }}>×</button></div>}
       {prompt.startsWith('/') && <div className="aya-gui-commands">{availableCommands.filter(item => item.name.startsWith(prompt.slice(1).split(/\s/)[0])).map(item => <button type="button" key={item.name} title={item.description} onClick={() => setPrompt('/' + item.name + ' ')}>/{item.name}</button>)}{assist.slashMenuItems}</div>}
       {assist.menu}
       {attachments.length > 0 && <div className="aya-gui-attachments">{attachments.map(a => <span key={a.id} title={a.path}>📎 {a.name}{needsReattachment(a) && <strong role="status"> · Reattach</strong>}<button type="button" aria-label={`Remove ${a.name}`} onClick={() => setAttachments(old => old.filter(f => f.id !== a.id))}>×</button></span>)}</div>}

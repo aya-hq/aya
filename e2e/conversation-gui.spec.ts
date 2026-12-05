@@ -806,16 +806,18 @@ test('a resumed turn stays controllable when subagent events arrive before resum
 });
 
 // Main refuses the first file before it caches the snapshot, the second only while preparing it.
-/** How an element looks: cursor, own background, and the WCAG contrast of its text (or of its placeholder) against its fill. */
+/** How an element looks: cursor, own background, and the WCAG contrast of its text (or of its placeholder) against its
+ *  fill, with the text's alpha and opacity blended in. */
 const look = (el: Locator, pseudo?: '::placeholder') => el.evaluate((node, pseudo) => {
   const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).map(Number);
-  const luminance = (color: string) => { const [r, g, b] = channels(color).slice(0, 3).map(v => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-  const contrast = (a: string, b: string) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+  const luminance = ([r, g, b]: number[]) => [r, g, b].map(v => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
   const fill = (from: Element | null): string => { for (; from; from = from.parentElement) { const color = getComputedStyle(from).backgroundColor; if (channels(color)[3] !== 0) return color; } return 'rgb(255, 255, 255)'; };
-  const style = getComputedStyle(node);
-  return { cursor: style.cursor, background: style.backgroundColor, contrast: contrast(getComputedStyle(node, pseudo).color, fill(node)) };
+  const style = getComputedStyle(node), text = getComputedStyle(node, pseudo), back = channels(fill(node)), [r, g, b, a = 1] = channels(text.color);
+  const alpha = a * Number(text.opacity) * Number(style.opacity), shown = [r, g, b].map((v, i) => v * alpha + back[i] * (1 - alpha));
+  const [hi, lo] = [luminance(shown), luminance(back)].sort((x, y) => y - x);
+  return { cursor: style.cursor, background: style.backgroundColor, contrast: (hi + 0.05) / (lo + 0.05) };
 }, pseudo);
-const HISTORY_LOAD_FAILED = "Couldn't load this conversation's history. Switch to the terminal view to keep working.";
+const historyLoadFailed = (still: boolean) => `${still ? "Still couldn't" : "Couldn't"} load this conversation's history. Switch to the terminal view to keep working.`;
 
 /** A conversation whose saved history has `fault`, in a launched app; `history` is the same file intact. */
 async function failedHistory(fault: (history: string) => string) {
@@ -833,8 +835,8 @@ for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.
     const alert = gui.getByRole('alert'), composer = gui.getByRole('textbox', { name: 'Message Codex' }), context = gui.getByRole('button', { name: '@ Context' });
     const reconnect = gui.getByRole('button', { name: 'Reconnect', exact: true });
     // Everything says the load failed and what to do, in plain words and readable contrast (WCAG 2.2 AA 1.4.3).
-    const failedState = async () => {
-      await expect(alert.locator('span')).toHaveText(HISTORY_LOAD_FAILED);
+    const failedState = async (still = false) => {
+      await expect(alert.locator('span')).toHaveText(historyLoadFailed(still));
       await expect(alert.getByRole('button', { name: 'Switch to terminal view' })).toBeVisible();
       expect((await look(alert.locator('span'))).contrast).toBeGreaterThanOrEqual(4.5);
       await expect(gui.locator('header').getByRole('status')).toHaveText("Couldn't load");
@@ -842,17 +844,22 @@ for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.
       await expect(gui.locator('.aya-composer-options-trigger')).toContainText("Couldn't load");
       await expect(gui.getByRole('heading', { name: "This conversation's history didn't load." })).toBeVisible();
       await expect(composer).toBeDisabled(); await expect(context).toBeDisabled();
-      await expect(composer).toHaveAccessibleDescription(/history couldn't be loaded\. Switch to the terminal view/);
-      await expect(composer).toHaveAttribute('placeholder', /history couldn't be loaded/);
+      await expect(composer).toHaveAccessibleDescription("You can't send messages here. Use the terminal view to keep working.");
+      await expect(composer).toHaveAttribute('placeholder', "You can't send messages here. Use the terminal view to keep working.");
+      await expect(composer).toHaveCSS('resize', 'none');
       const locked = await look(composer, '::placeholder');
       expect(locked.cursor).toBe('not-allowed'); expect(locked.contrast).toBeGreaterThanOrEqual(4.5);
       return locked;
     };
     const locked = await failedState();
-    // Reconnect reads the file again; while it is unchanged, the load fails the same way.
+    // A snippet sent from the drawer leaves the composer empty and the alert as it was.
+    await window.getByTestId('snippet-toggle').first().click();
+    await window.getByTestId('snippet-drawer').first().getByTestId('snippet-item').first().click();
+    await expect(composer).toHaveValue(''); await failedState();
+    // Reconnect reads the file again; while it is unchanged, the load fails the same way, and says so.
     await alert.getByRole('button', { name: 'Dismiss error' }).click(); await expect(alert).toHaveCount(0);
     await reconnect.click();
-    await failedState();
+    await failedState(true);
     // The same in the dark theme of Aya's own setting.
     await window.evaluate(key => localStorage.setItem(key, 'dark'), APP_THEME_STORAGE_KEY); await window.reload();
     await expect(window.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -861,7 +868,7 @@ for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.
     await reconnect.click();
     await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
     await expect(composer).toBeEnabled(); await expect(context).toBeEnabled();
-    await expect(composer).not.toHaveAccessibleDescription(/couldn't be loaded/);
+    await expect(composer).not.toHaveAccessibleDescription(/can't send messages/);
     const open = await look(composer);
     expect(open.cursor).toBe('text'); expect(open.background).not.toBe(locked.background);
     await expect(gui.locator('article.user')).toContainText('Previous task');
