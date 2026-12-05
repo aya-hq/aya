@@ -254,6 +254,30 @@ export function useProjectActions({
     releaseProject(slug, true);
   }, [projectsRef, releaseProject, setTerminals, terminalsRef]);
 
+  /** Move a project (its tab + running terminals) to another Aya window, or
+   *  tear it out into a new one. Local projects only for now - a remote
+   *  project's directory lives on the remote host, so the adopt-by-directory
+   *  flow can't resolve it there. The project stays here until the target
+   *  window has saved it, so a failed move loses nothing. */
+  const moveProjectToWindow = useCallback(
+    (slug: string, target: number | "new", at?: { x: number; y: number }) => {
+      const project = projectsRef.current.find((p) => p.slug === slug);
+      if (!project || project.remote) return;
+      void window.aya.adoptProjectInWindow(project.directory, target, at).then(
+        () => {
+          // Chrome semantics: a window that loses its last tab closes itself.
+          // Without this the emptied window lingers (often hidden behind another)
+          // and keeps showing up as a phantom "Move to window…" target.
+          const emptiesThisWindow = projectsRef.current.every((p) => p.slug === slug);
+          releaseProject(slug);
+          if (emptiesThisWindow) void window.aya.closeWindow();
+        },
+        (error) => window.alert(`Aya could not move ${project.name} to the other window, so it stays here.\n\n${errorDetails(error)}`),
+      );
+    },
+    [releaseProject, projectsRef],
+  );
+
   const openKnownProject = useCallback(
     async (project: ProjectConfig) => {
       const alreadyOpen = projectsRef.current.find(
@@ -316,32 +340,6 @@ export function useProjectActions({
       setProjects,
       setRemotePresetsByProject,
     ],
-  );
-
-  /** Move a project (its tab + running terminals) to another Aya window, or
-   *  tear it out into a new one. Local projects only for now - a remote
-   *  project's directory lives on the remote host, so the adopt-by-directory
-   *  flow can't resolve it there. */
-  const moveProjectToWindow = useCallback(
-    (slug: string, target: number | "new", at?: { x: number; y: number }) => {
-      const project = projectsRef.current.find((p) => p.slug === slug);
-      if (!project || project.remote) return;
-      // Chrome semantics: a window that loses its last tab closes itself.
-      // Without this the emptied window lingers (often hidden behind another)
-      // and keeps showing up as a phantom "Move to window…" target.
-      const emptiesThisWindow =
-        projectsRef.current.filter((p) => p.slug !== slug).length === 0;
-      // Its PTYs keep running: if the target never gets the project, it comes back here.
-      releaseProject(slug);
-      void window.aya.adoptProjectInWindow(project.directory, target, at).then(
-        () => { if (emptiesThisWindow) void window.aya.closeWindow(); },
-        (error) => {
-          void openKnownProject(project);
-          window.alert(`Aya could not move ${project.name} to the other window, so it stays here.\n\n${errorDetails(error)}`);
-        },
-      );
-    },
-    [openKnownProject, releaseProject, projectsRef],
   );
 
   const onCreateProject = useCallback(

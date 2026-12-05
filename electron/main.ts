@@ -92,7 +92,7 @@ import { launchBlockOf,launchHoldOf,launchNoteOf,launchUnsure } from "./launch-m
 import { quietWhenTesting,restartDialog } from "./native-ui-text";
 import { openExternalUrl } from "./navigation";
 import { watchOmarchyTheme } from "./omarchy";
-import { confirmOpen,dispatchOpenProject,findDirInArgv,logOpenFailure } from "./open-delivery";
+import { confirmOpen,deliverConfirmedOpen,dispatchOpenProject,findDirInArgv,logOpenFailure } from "./open-delivery";
 import {
 	createPaneBriefDeps,
 	loginShellEnv,
@@ -868,7 +868,7 @@ function registerIpc(): TeamRunner {
     windows: () => ayaWindows,
     activeProjectOf: (id) => windowSlices.activeProjectOf(id),
     openNewWindow,
-    openProjectIn: (win, dir) => dispatchOpenProject({ window: win }, dir),
+    openProjectIn: deliverConfirmedOpen,
     confirmOpen,
     isFullScreen: isAyaFullScreen,
     setFullScreen: setAyaFullScreen,

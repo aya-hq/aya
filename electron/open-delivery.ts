@@ -5,7 +5,7 @@ import * as path from "node:path";
 type OpenTarget = Pick<BrowserWindow, "isDestroyed" | "once" | "removeListener"> & {
   webContents: Pick<
     BrowserWindow["webContents"],
-    "isLoading" | "send" | "once" | "on" | "removeListener"
+    "isLoading" | "isCrashed" | "send" | "once" | "on" | "removeListener"
   >;
 };
 
@@ -24,11 +24,48 @@ function sendOpen(webContents: OpenTarget["webContents"], dir: string): void {
   webContents.send("open-project", dir);
 }
 
-/** The page finished creating (or refused) the project `dir`; it need not be sent again. */
-export function confirmOpen(webContents: object, dir: string): void {
+/** Moves waiting for their page to confirm a directory (deliverConfirmedOpen). */
+const confirmWaiters = new WeakMap<object, Map<string, () => void>>();
+
+function forgetOpen(webContents: object, dir: string): void {
   const list = unconfirmed.get(webContents) ?? [];
   const at = list.indexOf(dir);
   if (at !== -1) list.splice(at, 1);
+}
+
+/** The page finished creating (or refused) the project `dir`; it need not be sent again. */
+export function confirmOpen(webContents: object, dir: string): void {
+  forgetOpen(webContents, dir);
+  confirmWaiters.get(webContents)?.get(dir)?.();
+}
+
+/** Hands `dir` to a page and resolves only once the page confirms it saved the project (a project moving between
+ *  windows is released by its source then). A crashed page, a closed window or a page gone first rejects, and the
+ *  open is dropped from the replay list, so it cannot land there later while the source still shows it. */
+export async function deliverConfirmedOpen(win: OpenTarget, dir: string): Promise<void> {
+  const { webContents } = win;
+  const waiters = confirmWaiters.get(webContents) ?? new Map<string, () => void>();
+  confirmWaiters.set(webContents, waiters);
+  let onGone = () => {};
+  const confirmed = new Promise<void>((resolve, reject) => {
+    waiters.set(dir, resolve);
+    onGone = () => reject(new Error("the other window went away before it took the project"));
+  });
+  confirmed.catch(() => {});
+  win.once("closed", onGone);
+  webContents.on("render-process-gone", onGone);
+  try {
+    if (webContents.isCrashed()) throw new Error("the other window's page has crashed");
+    await deliverOpenProject(win, dir);
+    await confirmed;
+  } catch (err) {
+    forgetOpen(webContents, dir);
+    throw err;
+  } finally {
+    waiters.delete(dir);
+    win.removeListener("closed", onGone);
+    webContents.removeListener("render-process-gone", onGone);
+  }
 }
 
 export function replayOpensOnLoad(win: Pick<BrowserWindow, "webContents">): void {

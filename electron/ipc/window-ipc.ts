@@ -14,8 +14,8 @@ export interface WindowIpcDeps {
   /** The project a window last saved as active, for "Move to window…" labels. */
   activeProjectOf: (windowId: number) => string | null;
   openNewWindow: (at?: { x: number; y: number }) => Promise<BrowserWindow>;
-  /** Hands a directory to a window's open-project flow (switch to, create, or ignore); rejects when
-   *  the window's page cannot hear it. */
+  /** Hands a directory to a window's open-project flow and resolves once that page confirms it saved
+   *  the project; rejects when the page cannot take it. */
   openProjectIn: (win: BrowserWindow, directory: string) => Promise<void>;
   /** The renderer finished an open-project request. */
   confirmOpen: (sender: WebContents, directory: string) => void;
@@ -54,11 +54,10 @@ export function registerWindowIpc(deps: WindowIpcDeps): void {
       return resolveDropTarget(x, y, candidates);
     },
   );
-  // Adopt a (released) project into another window - the source renderer drops
-  // its local state first (WITHOUT killing PTYs), then calls this; the target
-  // window runs the ordinary switch-or-create open flow and re-attaches to the
-  // live PTYs exactly like after an app restart. A rejection sends the project
-  // back to the source.
+  // Adopt a project into another window: the target runs the ordinary
+  // switch-or-create open flow and re-attaches to the live PTYs exactly like
+  // after an app restart. The source keeps the project until this resolves,
+  // then drops its local state WITHOUT killing the PTYs; a rejection leaves it there.
   ipcMain.handle(
     "windows:adopt-project",
     async (_e, directory: unknown, target: unknown, at: unknown) => {

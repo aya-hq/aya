@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test, expect, expectHeadlessUiEvents, handleRendererDialogs } from "./fixtures";
 
 // Multi-window (P1+P2): tearing a project tab out into a new window via the
@@ -6,6 +8,11 @@ import { test, expect, expectHeadlessUiEvents, handleRendererDialogs } from "./f
 // host), and disappear from the first window without landing in "recent".
 
 test.use({ seedOptions: { split: false } });
+
+/** The pid of the seeded shell, from the PTY owner's record. */
+function shellPid(ayaHome: string): number {
+  try { return JSON.parse(readFileSync(join(ayaHome, "pty-owner/record.json"), "utf8")).panes.find((p: { id: string }) => p.id === "tab-left")?.pid ?? 0; } catch { return 0; }
+}
 
 test("Move to New Window tears the project out; terminals survive", async ({
   window,
@@ -18,6 +25,8 @@ test("Move to New Window tears the project out; terminals survive", async ({
   await expect(tab).toHaveCount(1);
   await expect(window.locator('[data-testid="terminal-pane"]:visible')).toHaveCount(1);
 
+  await expect.poll(() => shellPid(seeded.ayaHome)).toBeGreaterThan(0);
+  const pid = shellPid(seeded.ayaHome);
   // Right-click the tab -> Move to New Window.
   await tab.first().click({ button: "right" });
   const menuItem = window.locator(".aya-context-menu-item", {
@@ -32,10 +41,11 @@ test("Move to New Window tears the project out; terminals survive", async ({
   await win2.waitForLoadState("domcontentloaded");
   await expect(win2.locator(".aya-tab")).toHaveCount(1);
   await expect(win2.locator(".aya-tab").first()).toContainText("e2e");
-  // ...with the terminal re-attached (same tab name, no fresh spawn needed).
+  // ...with the terminal re-attached: the same shell process, not a fresh one.
   await expect(
     win2.locator('[data-testid="terminal-pane"][data-terminal-name="shell 1"]'),
   ).toBeVisible();
+  expect(shellPid(seeded.ayaHome)).toBe(pid);
 
   // Chrome semantics: the source window lost its last tab, so it closes
   // itself instead of lingering as a hidden empty window (which would show up
@@ -94,16 +104,29 @@ test("File menu New Window opens an empty second window", async ({
   await expect(window.locator(".aya-tab")).toHaveCount(1);
 });
 
-test("a move to a window that closed meanwhile keeps the project and its terminal here", async ({ window, app, seeded }) => {
-  const dialogs = await handleRendererDialogs(window, seeded, { "renderer.alert": { messagePrefix: "Aya could not move e2e ", response: undefined } });
-  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.find((i) => i.label === "File")?.submenu?.items.find((i) => i.label === "New Window")?.click());
-  await expect.poll(() => app.windows().length).toBe(2);
-  await window.locator(".aya-tab").first().click({ button: "right" });
-  const moveToOther = window.getByRole("menuitem", { name: "Move to Window: (empty)" });
-  await expect(moveToOther).toBeVisible();
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().reduce((a, b) => (a.id > b.id ? a : b)).destroy());
-  await moveToOther.click();
-  await expect.poll(async () => (await dialogs.read()).map((d) => d.message)).toEqual([expect.stringMatching(/target window not found/)]);
-  await expect(window.locator(".aya-tab")).toHaveCount(1);
-  await expect(window.locator('[data-testid="terminal-pane"][data-terminal-name="shell 1"]')).toBeVisible();
-});
+for (const gone of ["closed before the move", "crashed before confirming it"] as const) {
+  test(`a move to a window that ${gone} keeps the project and its terminal here`, async ({ window, app, seeded }) => {
+    const dialogs = await handleRendererDialogs(window, seeded, { "renderer.alert": { messagePrefix: "Aya could not move e2e ", response: undefined } });
+    // The target is focused when it takes the project; a crashed page gets Aya's "stopped responding" box.
+    if (gone !== "closed before the move") expectHeadlessUiEvents(seeded, [{ kind: "window.focus", allowAny: true }, { kind: "dialog.showMessageBox", allowAny: true }]);
+    const winPromise = app.waitForEvent("window");
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.find((i) => i.label === "File")?.submenu?.items.find((i) => i.label === "New Window")?.click());
+    const win2 = await winPromise;
+    await window.locator(".aya-tab").first().click({ button: "right" });
+    const moveToOther = window.getByRole("menuitem", { name: "Move to Window: (empty)" });
+    await expect(moveToOther).toBeVisible();
+    const target = () => app.evaluate(({ BrowserWindow, ipcMain }, gone) => {
+      const win = BrowserWindow.getAllWindows().reduce((a, b) => (a.id > b.id ? a : b));
+      if (gone === "closed before the move") win.destroy(); else ipcMain.removeAllListeners("open-project:done");
+    }, gone);
+    await target();
+    await moveToOther.click();
+    if (gone !== "closed before the move") {
+      await expect(win2.locator(".aya-tab")).toHaveCount(1);
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().reduce((a, b) => (a.id > b.id ? a : b)).webContents.forcefullyCrashRenderer());
+    }
+    await expect.poll(async () => (await dialogs.read()).length).toBe(1);
+    await expect(window.locator(".aya-tab")).toHaveCount(1);
+    await expect(window.locator('[data-testid="terminal-pane"][data-terminal-name="shell 1"]')).toBeVisible();
+  });
+}
