@@ -79,6 +79,8 @@ export function createWebAya(transport: WebTransport): AyaApi {
     (handler: (payload: T) => void) =>
       transport.onEvent(channel, handler as (payload: unknown) => void);
   const noopAsync = async () => undefined as never;
+  // The project state this client last read or saved: each save sends it, and the server merges only what changed.
+  let stateBase: unknown;
   const noopSubscription = () => () => {};
 
   const api: AyaApi = {
@@ -114,8 +116,8 @@ export function createWebAya(transport: WebTransport): AyaApi {
     onPtyEvent: on<PtyEvent>("pty:event"),
 
     listProjects: inv("projects:list"),
-    listProjectState: inv("projects:state"),
-    saveProjectState: inv("projects:save-state"),
+    listProjectState: () => inv("projects:state")().then((state) => (stateBase = state)),
+    saveProjectState: (state) => inv("projects:save-state")(state, stateBase).then(() => void (stateBase = state)),
     listDiffComments: inv("diff-comments:list"),
     addDiffComment: inv("diff-comments:add"),
     editDiffComment: inv("diff-comments:edit"),
