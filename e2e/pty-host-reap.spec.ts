@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanUpSeeded, hostPidsForHome, reapPtyHosts } from "./fixtures";
@@ -13,12 +13,10 @@ import { cleanUpSeeded, hostPidsForHome, reapPtyHosts } from "./fixtures";
 const root = mkdtempSync(join(tmpdir(), "aya-reap-"));
 const STAND_IN_SOURCE = `const [ms, under] = [Number(process.argv[2]), process.argv[3]];
   if (ms > 0) setTimeout(() => { process.title = "not-a-host"; }, ms);
-  for (let i = 0; under; i++) try { require("node:fs").mkdirSync(under + "/w/" + i, { recursive: true }); } catch {}
+  let i = 0; if (under) setInterval(() => { try { require("node:fs").mkdirSync(under + "/w/" + i++, { recursive: true }); } catch {} }, 1);
   setInterval(() => {}, 1000);`;
 const standInScript = join(root, "pty-host.js");
 const otherScript = join(root, "other-tool.js");
-writeFileSync(standInScript, STAND_IN_SOURCE);
-writeFileSync(otherScript, STAND_IN_SOURCE);
 const standIns: ChildProcess[] = [];
 
 function startStandIn(ayaHome: string, renameAfterMs = 0, script = standInScript, writeUnder = ""): ChildProcess {
@@ -48,6 +46,13 @@ const EXIT_GRACE_MS = 1_000;
 async function waitUntilFound(ayaHome: string, pid: number): Promise<void> {
   await expect.poll(() => hostPidsForHome(ayaHome)).toContain(pid);
 }
+
+// Per group of tests, not once per worker: a worker that ran afterAll may still run more of this file's tests.
+test.beforeAll(() => {
+  mkdirSync(root, { recursive: true });
+  writeFileSync(standInScript, STAND_IN_SOURCE);
+  writeFileSync(otherScript, STAND_IN_SOURCE);
+});
 
 test.afterAll(() => {
   for (const child of standIns) child.kill("SIGKILL");
@@ -105,7 +110,7 @@ test("a pid that stops being this home's host before the kill is spared", async 
 test("cleanUpSeeded reaps a host still writing under the seed, then removes the seed", async () => {
   const seed = { root: join(root, "seed"), ayaHome: join(root, "seed", "home") } as Parameters<typeof cleanUpSeeded>[0];
   const host = startStandIn(seed.ayaHome, 0, standInScript, seed.root);
-  await expect.poll(() => existsSync(join(seed.root, "w", "100"))).toBe(true);
+  await expect.poll(() => existsSync(join(seed.root, "w", "0"))).toBe(true);
   await cleanUpSeeded(seed);
   expect(await exitsWithin(host, EXIT_GRACE_MS)).toBe(true);
   expect(existsSync(seed.root)).toBe(false);

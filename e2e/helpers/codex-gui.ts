@@ -12,9 +12,9 @@ export function installFakeCodexGui(seed: SeededEnv, fake = 'fake-codex-gui.cjs'
   seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, 'codex') };
 }
 
-/** Create the standard single-tab Codex GUI environment. */
-export function seedCodexGui(): SeededEnv {
+/** Create the standard single-tab Codex GUI environment, with the fake `fake` (see installFakeCodexGui). */
+export function seedCodexGui(fake?: string): SeededEnv {
   const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Codex GUI' }, presetList: [{ id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui' }] });
-  installFakeCodexGui(seed);
+  installFakeCodexGui(seed, fake);
   return seed;
 }
