@@ -48,8 +48,9 @@ own row marked `(this pane)`.
 - Use `pane send` only for a pane the user has explicitly asked you to drive. It
   presses Enter, so the other agent acts at once; pass `--no-submit` for a
   prompt the user may want to review first. `--` ends the flags.
-- To wait for another pane, use `aya pane wait <pane>` or `aya pane send --wait`,
-  not a loop of `pane read`, which copies that pane's scrollback each time.
+- To wait for the answer to a prompt, send it with `aya pane send --wait`;
+  `aya pane wait <pane> --until idle|waiting|exited` waits for a state (an idle
+  pane matches at once). Do not loop on `pane read`: it copies the scrollback.
 
 ## Working In A Team
 
@@ -72,7 +73,7 @@ follow its responsibilities and never do what it says you must not do.
 
 - `aya board` shows the project's cards, `aya board columns` what each column means; `aya board claim <id>` takes a card.
 - Do everything under a card's Required; skip its Nice to have unless asked.
-- Move the card on only when its Acceptance criterion holds, and say on the card how it was shown.
+- Move a finished card to Review; to Done only when its Acceptance criterion, if it has one, holds, naming on the card the test, commit or PR that shows it.
 
 ## Define A Team From An Agent
 
