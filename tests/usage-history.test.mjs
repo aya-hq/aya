@@ -38,6 +38,7 @@ test('history deduplicates copied fork events and account aliases without return
     assert.equal(updated.rows.reduce((sum, r) => sum + r.input + r.cacheRead + r.output, 0), 180);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
 test('counter resets use the reported last turn, and reasoning is never added to output again', () => {
   const parser = new UsageLogParser('codex');
   parser.line(codex(100, 40, 20));
@@ -73,6 +74,7 @@ test('cached partial files keep their missing-accounting warning on subsequent s
     assert.deepEqual(cached.rows, first.rows);
   } finally { await rm(home, { recursive: true, force: true }); }
 });
+
 
 test('large individual usage logs retain recent events within a bound and report truncation', async () => {
   const parser = new UsageLogParser('claude', 3);
