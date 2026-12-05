@@ -127,6 +127,8 @@ for (const mainHasIt of [true, false]) {
     else await expect.poll(async () => (await dialogs.read()).map((d) => d.message).join()).toContain('Project "burst-0" already exists.');
     expect((await dialogs.read()).length, "alerts").toBe(mainHasIt ? 0 : 1);
     await expect(tabNames(window)).toHaveText(mainHasIt ? ["e2e", "burst-0"] : ["e2e"]);
+    // The old page never gave that project its first tab: the open adds the shell.
+    if (mainHasIt) await waitForShellReady(window);
   });
 }
 

@@ -2,7 +2,7 @@ import type { Dispatch,RefObject,SetStateAction } from "react";
 import { useCallback,useEffect,useRef,useState } from "react";
 import { PROJECT_STATE_VERSION } from "../main-mirrors";
 import type { MissingDirEntry } from "../project-helpers";
-import { compactRecord,dedupeSlugs,defaultTabName,mergeGitInfo } from "../project-helpers";
+import { compactRecord,dedupeSlugs,mergeGitInfo,withFirstTab } from "../project-helpers";
 import { hydrateProjectActiveTabs,hydrateProjectTerminalStates } from "../project-persistence";
 import { compactTree,normalizeTreeForTabs,projectSplitTree } from "../split-tree";
 import type {
@@ -189,21 +189,11 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
       const fallbackPreset = loadedPresets[0] ?? BUILTIN_SHELL;
 
       // Auto-add a shell tab to projects that have none (and persist).
-      const seededProjects: ProjectConfig[] = [];
-      for (const project of loadedProjects) {
-        if (project.tabs.length === 0) {
-          const shellTab: WorkingTab = {
-            id: uuid(),
-            presetId: fallbackPreset.id,
-            name: defaultTabName(fallbackPreset),
-          };
-          const updated = { ...project, tabs: [shellTab] };
-          seededProjects.push(updated);
-          void window.aya.updateProject(updated);
-        } else {
-          seededProjects.push(project);
-        }
-      }
+      const seededProjects = loadedProjects.map((project) => {
+        const seeded = withFirstTab(project, fallbackPreset);
+        if (seeded !== project) void window.aya.updateProject(seeded);
+        return seeded;
+      });
       setAllProjects(seededProjects);
       const seededSlugs = new Set(seededProjects.map((p) => p.slug));
       const order =

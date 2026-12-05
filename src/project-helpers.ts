@@ -2,6 +2,7 @@ import { resumeSpawn } from "./agentPreset";
 import type { ProjectBadgeLevel } from "./attention";
 import { PRESET_ID_SHELL } from "./preset-ids";
 import { sameArrayItems, sameRecordValues } from "./stable-identity";
+import { uuid } from "./uuid";
 import {
   getPreset,
   presetSlug,
@@ -247,6 +248,12 @@ export function uniquePresetId(existing: Preset[], project: ProjectConfig, prese
  *  so renaming a preset in Settings shows up on the next launch. */
 export function defaultTabName(preset: Preset): string {
   return preset.name.trim() || preset.id || "terminal";
+}
+
+/** `project` as a window opens it: main creates a project with no tabs, so one without any gets a first tab of `preset`. */
+export function withFirstTab(project: ProjectConfig, preset: Preset): ProjectConfig {
+  if (project.tabs.length > 0) return project;
+  return { ...project, tabs: [{ id: uuid(), presetId: preset.id, name: defaultTabName(preset) }] };
 }
 
 export function normalizeLocalPath(value: string): string {
