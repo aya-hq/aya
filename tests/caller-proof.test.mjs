@@ -112,7 +112,7 @@ const DAEMON_ADVICE = /Codex daemon|--no-daemon/;
 const REFUSAL_TEXTS = [
   ["an ancestor that is a Codex app-server", { terminalId: "pane-a", pid: 340 }, DAEMON_ADVICE, null],
   ["a plain shell of another pane", { terminalId: "pane-a", pid: 260 }, /did not run under this pane's process/, DAEMON_ADVICE],
-  ["a process outside every pane", { terminalId: "pane-a", pid: 910 }, /resume that session in this pane's terminal/, DAEMON_ADVICE],
+  ["a process outside every pane", { terminalId: "pane-a", pid: 910 }, /a job left running after its tool finished, or an agent session started outside the pane, .*resume that session in this pane's terminal, e\.g\. claude --resume <session id>/, DAEMON_ADVICE],
 ];
 for (const [name, caller, names, never] of REFUSAL_TEXTS) {
   test(`the refusal for ${name} names the pane and advice that fits`, async () => {
@@ -125,13 +125,6 @@ for (const [name, caller, names, never] of REFUSAL_TEXTS) {
     });
   });
 }
-
-test("a refusal for a job left running says so, whatever else it says", async () => {
-  await withServer(proof(), async (socket) => {
-    const reply = await rpc(socket, { type: "team-whoami", caller: { terminalId: "pane-a", pid: 910, cwd: DIR } });
-    assert.match(reply.error, /job left running after its tool finished/);
-  });
-});
 
 // The host answers null for a pane it has no process for; undefined when it cannot answer.
 const NOT_RUNNING = /pane-a is not running; the command comes from a leftover daemon or job/;
