@@ -100,13 +100,21 @@ test("an install that cannot write the script leaves the settings without it", a
   assert.deepEqual(read(), { hooks: { Stop: [other] } });
 });
 
-test("an uninstall that cannot write the settings keeps the script they point at", async () => {
-  writeFileSync(settingsPath, "{}");
-  await installStatusHook();
-  chmodSync(root, 0o500);
+test("an uninstall that cannot rewrite one of two config dirs fails and keeps the script that dir points at", async () => {
+  const [a, b] = [join(root, "claude-a"), join(root, "claude-b")];
+  const preset = (configDir) => ({ id: configDir, name: "c", icon: "", color: "", command: "claude", agent: "claude", configDir });
+  mkdirSync(process.env.AYA_HOME, { recursive: true });
+  writeFileSync(join(process.env.AYA_HOME, "presets.json"), JSON.stringify({ presets: [preset(a), preset(b)] }));
+  delete process.env.AYA_CLAUDE_SETTINGS;
   try {
-    assert.equal((await uninstallStatusHook()).installed, true);
+    await installStatusHook();
+    chmodSync(b, 0o500);
+    await assert.rejects(uninstallStatusHook());
+    assert.deepEqual(commands(JSON.parse(readFileSync(join(a, "settings.json"), "utf8")), "Stop"), []);
+    assert.deepEqual(commands(JSON.parse(readFileSync(join(b, "settings.json"), "utf8")), "Stop"), [STATUS_HOOK_SCRIPT_FILE]);
+    assert.match(readFileSync(STATUS_HOOK_SCRIPT_FILE, "utf8"), /aya status/);
   } finally {
-    chmodSync(root, 0o700);
+    chmodSync(b, 0o700);
+    process.env.AYA_CLAUDE_SETTINGS = settingsPath;
   }
 });

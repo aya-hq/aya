@@ -300,15 +300,18 @@ export async function installClaudeHook(script: string, source: string, change: 
   }
 }
 
-/** Each settings file through `change`; one malformed, unreadable or unwritable is left alone, and then so is
- *  `script`, which it may still point at. */
+/** Each settings file through `change`, then `script` goes. A malformed or unreadable file is left alone: Claude
+ *  runs no hook from it either. One that cannot be rewritten keeps pointing at `script`, so the script stays and
+ *  the call fails, and the toggle stays on for a retry instead of reading off while that hook still runs. */
 export async function uninstallClaudeHook(script: string, change: (s: Settings, dir: string) => Settings) {
-  let mayStillPoint = false;
+  let unchanged = false;
   for (const dir of await claudeConfigDirs()) {
     const file = settingsFileForConfigDir(dir);
-    await readSettingsFile(file).then(s => writeSettings(file, change(s, dir))).catch(() => { mayStillPoint = true; });
+    const settings = await readSettingsFile(file).catch(() => null);
+    if (settings) await writeSettings(file, change(settings, dir)).catch(() => { unchanged = true; });
   }
-  if (!mayStillPoint) await fs.rm(script, { force: true });
+  if (unchanged) throw new Error("A Claude settings file could not be changed.");
+  await fs.rm(script, { force: true });
 }
 
 export const usageHookStatus = (): Promise<UsageHookStatus> => claudeHookStatus(HOOK_SCRIPT_FILE, hasStatusLine);
