@@ -30,8 +30,6 @@ if (!includeDir) {
 }
 
 mkdirSync(outDir, { recursive: true });
-// A failed build must leave no helper from an earlier one to be packaged.
-for (const file of [out, summaryOut]) rmSync(file, { force: true });
 
 const args = ["-std=c++17", "-ObjC++", "-fobjc-arc", "-dynamiclib", "-undefined", "dynamic_lookup",
   "-framework", "Cocoa", "-I", includeDir, source, "-o", out];
@@ -46,3 +44,5 @@ if (swiftResult.error && swiftResult.error.code === "ENOENT") {
 } else if (swiftResult.status !== 0) {
   console.warn("Could not build optional Foundation Models helper; local summaries will be unavailable.");
 }
+// The build goes on without the helper, so one from an earlier build must not be packaged with it.
+if (swiftResult.status !== 0) rmSync(summaryOut, { force: true });
