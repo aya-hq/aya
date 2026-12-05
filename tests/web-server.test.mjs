@@ -168,24 +168,31 @@ const closed = (ws) => once(ws, "close", { signal: AbortSignal.timeout(CLOSE_TIM
 
 test("logout and expiry close a session's sockets: no more invokes or events; another session keeps its events", async () => {
   mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const ipcMain = { handle() {} };
+  captureIpcHandlers(ipcMain);
+  let handled = 0;
+  ipcMain.handle("snippets:list", () => ++handled);
   const { base, handle, cleanup } = await startTestServer();
   try {
-    const open = async () => {
-      const { cookie } = await login(base);
+    const open = async (cookie) => {
+      cookie ??= (await login(base)).cookie;
       const socket = await wsOpen(base.replace("http:", "ws:") + "/ws", cookie);
       await socket.next(); // hello
       return { cookie, ...socket };
     };
     handle.broadcast("pty:event", { toJSON: () => assert.fail("an event with no socket open was serialized") });
     const [loggedOut, idle, active] = [await open(), await open(), await open()];
-    const loggedOutClosed = closed(loggedOut.ws);
+    const twin = await open(loggedOut.cookie);
+    const loggedOutClosed = Promise.all([closed(loggedOut.ws), closed(twin.ws)]);
     await fetch(`${base}/api/logout`, { method: "POST", headers: { cookie: loggedOut.cookie } });
     await loggedOutClosed;
 
     mock.timers.tick(SESSION_TTL_MS - 1);
-    // A refused upgrade (foreign Origin) does not slide the session; a use does.
+    // A refused upgrade (foreign Origin) and a pushed event do not slide a session; an invoke does.
     await assert.rejects(wsOpen(base.replace("http:", "ws:") + "/ws", idle.cookie, { Origin: "http://evil.example" }));
-    assert.equal((await fetch(`${base}/api/me`, { headers: { cookie: active.cookie } })).status, 200);
+    handle.broadcast("pty:event", { ptyId: "p0" });
+    invoke(active.ws, 1, "snippets:list");
+    assert.deepEqual([(await active.next()).payload.ptyId, (await active.next()).value], ["p0", 1]);
     mock.timers.tick(2);
     const idleClosed = closed(idle.ws);
     handle.broadcast("pty:event", { ptyId: "p1" });
@@ -193,10 +200,10 @@ test("logout and expiry close a session's sockets: no more invokes or events; an
     assert.equal((await active.next()).payload.ptyId, "p1");
 
     mock.timers.tick(SESSION_TTL_MS + 1);
-    active.ws.once("message", () => assert.fail("an expired session got a result"));
     const activeClosed = closed(active.ws);
-    invoke(active.ws, 1, "windows:list-others");
+    invoke(active.ws, 2, "snippets:list");
     await activeClosed;
+    assert.equal(handled, 1, "an expired session's invoke reached its handler");
   } finally {
     mock.timers.reset();
     await cleanup();
