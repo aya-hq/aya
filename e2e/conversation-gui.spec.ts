@@ -881,7 +881,8 @@ for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.
     for (const name of ['dark', 'light']) {
       if (name === 'light') { await theme(name); await expect(gui.locator('header').getByRole('status')).toHaveText('Ready'); }
       await composer.fill(''); await expect(send).toBeDisabled(); expect((await look(send)).edge, `an empty composer's Send in ${name}`).toBeCloseTo(lightSend.edge, 1);
-      await composer.fill('Plan the release'); await expect(send).toBeEnabled(); expect((await look(send)).background, `an enabled Send in ${name}`).toBe(lightSend.background);
+      await composer.fill('Plan the release'); await expect(send).toBeEnabled(); const enabled = await look(send);
+      expect(enabled.background, `an enabled Send in ${name}`).toBe(lightSend.background); expect(enabled.contrast, `its label in ${name} (WCAG 1.4.3)`).toBeGreaterThanOrEqual(4.5);
     }
   } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
 });
