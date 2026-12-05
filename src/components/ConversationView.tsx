@@ -50,6 +50,7 @@ import { WorkspaceFileLinks } from './WorkspaceFileLinks';
 const obj = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {};
 const str = (value: unknown) => typeof value === 'string' ? value : '';
 const STEER_PENDING_ERROR = 'A steer is already being sent. Wait for it to finish before trying again.';
+const COMPOSER_LOCKED = 'You cannot write here: this conversation\'s history did not load. Press Reconnect above to try again.';
 const goalText = (value: unknown) => { const goal = obj(value); return [str(goal.objective), str(goal.status)].filter(Boolean).join(' · '); };
 /** An agent's request waiting for an answer: one with the id the answer goes back with. */
 type PendingRequest = GuiEvent & { id: string | number };
@@ -1088,7 +1089,9 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
         ref={composer} disabled={loadFailed}
         {...assist.inputProps}
         aria-label={`Message ${agentLabel}`}
-        placeholder={declinableApproval(requests, guiAgent) ? 'Type why to decline the request above, then press Enter…' : assist.placeholder(`Message ${agentLabel}… (/ for commands${assist.supported ? ', $ for skills' : ''})`)}
+        // Disabled, the box says why (title is also its description for screen readers).
+        title={loadFailed ? COMPOSER_LOCKED : undefined}
+        placeholder={loadFailed ? COMPOSER_LOCKED : declinableApproval(requests, guiAgent) ? 'Type why to decline the request above, then press Enter…' : assist.placeholder(`Message ${agentLabel}… (/ for commands${assist.supported ? ', $ for skills' : ''})`)}
         data-suggestion={assist.nextPrompt || undefined}
         value={prompt}
         onChange={e => setPrompt(e.target.value)}
