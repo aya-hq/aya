@@ -34,6 +34,7 @@
     "src/team-flow.ts",
     "src/team-view.ts",
     "src/units.ts",
+    "src/status-hook-text.ts",
     "src/error-details.ts",
     "src/diff-navigation.ts",
     "src/diff-review.ts",
