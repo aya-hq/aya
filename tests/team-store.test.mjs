@@ -323,6 +323,7 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
     writeLog(store, [logLine(1, {})]);
     chmodSync(join(store.dir, "log.jsonl"), 0o200);
     await assert.rejects(store.append({ from: "a", to: "b", commit: null, text: "new", delivered: false }), { code: "EACCES" });
+    assert.deepEqual(await store.log(), [], "reads still show it as empty");
   });
 
   // A quiet role's unread message is not cut by the trim, however much the others talk.
