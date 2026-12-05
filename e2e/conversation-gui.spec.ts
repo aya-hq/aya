@@ -820,11 +820,16 @@ const look = (el: Locator, pseudo?: '::placeholder') => el.evaluate(async (node,
   const fill = paint([page], [paint([page], [style.backgroundColor]), opacity]), shown = paint([page], [paint([page], [style.backgroundColor], [text.color, pseudo ? Number(text.opacity) : 1]), opacity]);
   return { cursor: style.cursor, background: style.backgroundColor, contrast: ratio(shown, fill), edge: ratio(fill, page) };
 }, pseudo);
+// Catppuccin Latte, a light Omarchy skin: its text colour on Aya's green would read 3.5:1.
+const LIGHT_SKIN = 'mode = "light"\naccent = "#1e66f5"\nbackground = "#eff1f5"\nforeground = "#4c4f69"\n';
+// The Send's fill: --accent of [data-accent="green"] (app.css), and of the Violet palette (useAppTheme.ts).
+const [GREEN, VIOLET] = ['rgb(64, 196, 99)', 'rgb(185, 166, 247)'];
 const historyLoadFailed = (still: boolean) => `${still ? "Still couldn't" : "Couldn't"} load this conversation's history. Switch to the terminal view to keep working.`;
 
 /** A conversation whose saved history has `fault`, in a launched app; `history` is the same file intact. */
 async function failedHistory(fault: (history: string) => string) {
-  const seed = seedCodexGui();
+  const seed = seedCodexGui(), skin = join(seed.root, 'home', '.local/state/omarchy/current/theme');
+  seed.launchEnv = { ...seed.launchEnv, HOME: join(seed.root, 'home') }; mkdirSync(skin, { recursive: true }); writeFileSync(join(skin, 'colors.toml'), LIGHT_SKIN);
   const snapshots = join(seed.ayaHome, 'conversations'), file = join(snapshots, createHash('sha256').update(seed.tabIds.left).digest('hex') + '.json');
   const history = JSON.stringify({ cwd: seed.projectDir, agent: 'codex', view: { messages: [{ id: 'old', type: 'user', text: 'Previous task' }] } }), broken = fault(history);
   mkdirSync(snapshots, { recursive: true }); writeFileSync(file, broken);
@@ -864,10 +869,11 @@ for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.
     await reconnect.click();
     await failedState(true);
     // The same in the light and the dark theme of Aya's own setting; a disabled Send stands off the page as little in dark.
-    const theme = async (name: string) => { await window.evaluate(([key, value]) => localStorage.setItem(key, value), [APP_THEME_STORAGE_KEY, name]); await window.reload(); await expect(window.locator('html')).toHaveAttribute('data-theme', name); };
+    const theme = async (name: string, mode = name) => { await window.evaluate(([key, value]) => localStorage.setItem(key, value), [APP_THEME_STORAGE_KEY, name]); await window.reload(); await expect(window.locator('html')).toHaveAttribute('data-theme', mode); };
     await theme('light'); await failedState(); await expect(send).toBeDisabled(); const lightSend = await look(send);
     await theme('dark'); await failedState();
-    expect((await look(send)).edge, 'a disabled Send stands off the page in dark as little as in light').toBeCloseTo(lightSend.edge, 1);
+    const darkSend = await look(send); expect(darkSend.edge, 'a disabled Send stands off the page in dark as little as in light').toBeCloseTo(lightSend.edge, 1);
+    expect(darkSend.contrast, 'and its label fades into its fill alike').toBeCloseTo(lightSend.contrast, 1);
     expect(readFileSync(file, 'utf8')).toBe(broken); writeFileSync(file, history);
     await reconnect.click();
     await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
@@ -876,11 +882,12 @@ for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.
     const open = await look(composer);
     expect(open.cursor).toBe('text'); expect(open.background).not.toBe(locked.background);
     await expect(gui.locator('article.user')).toContainText('Previous task');
-    // With the history loaded, an empty composer's Send looks as disabled and a filled one's keeps the full accent, in both themes.
-    for (const name of ['dark', 'light']) {
-      if (name === 'light') { await theme(name); await expect(gui.locator('header').getByRole('status')).toHaveText('Ready'); }
-      await composer.fill(''); await expect(send).toBeDisabled(); expect((await look(send)).edge, `an empty composer's Send in ${name}`).toBeCloseTo(lightSend.edge, 1);
-      await composer.fill('Plan the release'); await expect(send).toBeEnabled(); expect((await look(send)).background, `an enabled Send in ${name}`).toBe(lightSend.background);
+    // With the history loaded, in each theme: an empty composer's Send looks as disabled, a filled one's has the accent and a readable label.
+    for (const [name, mode, accent] of [['dark', 'dark', GREEN], ['light', 'light', GREEN], ['violet', 'dark', VIOLET], ['omarchy', 'light', GREEN]]) {
+      if (name !== 'dark') { await theme(name, mode); await expect(gui.locator('header').getByRole('status')).toHaveText('Ready'); }
+      await composer.fill(''); await expect(send).toBeDisabled(); expect((await look(send)).edge, `an empty composer's Send in ${name}, on that theme's page`).toBeCloseTo(lightSend.edge, 0);
+      await composer.fill('Plan the release'); await expect(send).toBeEnabled(); const enabled = await look(send);
+      expect(enabled.background, `an enabled Send in ${name}`).toBe(accent); expect(enabled.contrast, `its label in ${name} (WCAG 1.4.3)`).toBeGreaterThanOrEqual(4.5);
     }
   } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
 });
