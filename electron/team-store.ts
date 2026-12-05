@@ -602,7 +602,9 @@ export class TeamStore {
     return Math.min(Infinity, ...typing.map(([, mark]) => markId(mark)));
   }
 
-  endTyping(role: string): Promise<void> {
+  /** `kept`: this process lets go of the reservation, its mark left on disk for foldCrashedTyping. */
+  endTyping(role: string, kept = false): Promise<void> {
+    if (kept) return Promise.resolve(void typingNow.delete(this.typingKey(role)));
     return this.serial(() => this.dropTyping(role));
   }
 
