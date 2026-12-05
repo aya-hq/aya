@@ -129,7 +129,6 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       const params = value as { cwd: string; configDir?: string; agent?: GuiAgentKind };
       const saved = await loadConversation(id, { lazyArtifacts: true });
       if (!matchesGuiBinding(saved, params)) return null;
-      snapshots.set(key, saved);
       const view = saved.view || {};
       view.eventSequence = 0;
       if (Array.isArray(view.messages)) view.messages = view.messages.map((message: { progress?: { status: string }; delivery?: string }) => ({ ...message, ...(message.progress?.status === 'running' ? { progress: { ...message.progress, status: 'paused' } } : {}), ...(message.delivery === 'sending' ? { delivery: 'unconfirmed' } : {}) }));
@@ -145,6 +144,8 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
           let owned = artifactVersions.get(key); if (!owned) { owned = new Map(); artifactVersions.set(key, owned); } owned.set(artifactId, prepared);
         }
       }
+      // Cached only once prepared: a cached snapshot is what 'close' saves back over the file.
+      snapshots.set(key, saved);
       return view;
     }
     if (action === 'history') {
@@ -210,7 +211,8 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       panels.forget(key);
       const params = value as AdoptTerminalRequest;
       if (typeof params?.cwd !== 'string') throw Error('Invalid switch');
-      const saved = await loadConversation(id, { lazyArtifacts: true }).catch(() => null);
+      // Only a missing file is no history (null); one that fails to load throws here, so it is never saved over.
+      const saved = await loadConversation(id, { lazyArtifacts: true });
       // What the terminal presented with `aya present` shows in the Conversation's artifact drawer.
       const snapshot = withTerminalArtifacts(
         await adoptTerminalSession({ cwd: params.cwd, configDir: params.configDir, agent: normalizeGuiAgent(params.agent), sessionId: typeof params.sessionId === 'string' ? params.sessionId : undefined, command: typeof params.command === 'string' ? params.command : undefined }, saved),
