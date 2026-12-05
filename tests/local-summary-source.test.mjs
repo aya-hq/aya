@@ -3,7 +3,10 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createRequire } from "node:module";
 import { SUMMARY_TEXT_MAX_CHARS } from "../dist-electron/local-summary-errors.js";
 
@@ -37,4 +40,22 @@ test("the built helper source is the template rendered with SUMMARY_TEXT_MAX_CHA
     readFileSync(builtPath, "utf8"),
     renderLocalSummarySource(template, SUMMARY_TEXT_MAX_CHARS),
   );
+});
+
+// A failed Swift step lets the build go on, so the earlier summary helper must go; a failed clang++
+// stops the build, so nothing gets packaged and the earlier helpers stay for `npm run dev`.
+for (const [failing, kept] of [["swiftc", ["macos-window-hack.node"]], ["clang++", ["macos-window-hack.node", "aya-local-summary"]]]) test(`a ${failing} that fails keeps only ${kept.join(" and ")} from an earlier build`, { skip: process.platform !== "darwin" }, () => {
+  const root = mkdtempSync(join(tmpdir(), "aya-helper-build-"));
+  try {
+    for (const dir of ["scripts", "electron/native", "dist-electron", "bin"]) mkdirSync(join(root, dir), { recursive: true });
+    for (const file of ["scripts/build-macos-window-hack.cjs", "scripts/local-summary-source.cjs", "electron/native/aya-local-summary.swift.in", "dist-electron/local-summary-errors.js"]) {
+      cpSync(new URL(`../${file}`, import.meta.url), join(root, file));
+    }
+    for (const tool of ["clang++", "swiftc"]) writeFileSync(join(root, "bin", tool), `#!/bin/sh\nexit ${tool === failing ? 1 : 0}\n`, { mode: 0o755 });
+    for (const helper of ["macos-window-hack.node", "aya-local-summary"]) writeFileSync(join(root, "dist-electron", helper), "earlier build");
+    const run = spawnSync(process.execPath, [join(root, "scripts/build-macos-window-hack.cjs")],
+      { env: { ...process.env, PATH: `${join(root, "bin")}:${process.env.PATH}` }, encoding: "utf8" });
+    assert.equal(run.status === 0, failing === "swiftc", run.stderr);
+    assert.deepEqual(["macos-window-hack.node", "aya-local-summary"].filter(helper => existsSync(join(root, "dist-electron", helper))), kept);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
