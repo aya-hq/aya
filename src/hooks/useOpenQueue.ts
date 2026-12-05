@@ -1,23 +1,6 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type RefObject,
-  type SetStateAction,
-} from "react";
+import { useEffect, useRef, useState } from "react";
 
-interface OpenQueueDrainOptions {
-  didBootstrap: boolean;
-  openQueue: string[];
-  openProjectRef: RefObject<(dir: string) => Promise<void>>;
-  openRunningRef: RefObject<boolean>;
-  unsavedOpensRef: RefObject<string[]>;
-  setUnsavedOpensTick: Dispatch<SetStateAction<number>>;
-  setOpenQueue: Dispatch<SetStateAction<string[]>>;
-}
-
-export function useOpenQueue() {
+export function useOpenQueue(didBootstrap: boolean) {
   // Handle "open this directory" requests from main — fired by `aya <dir>`
   // CLI invocations and the initial argv. Subscribed once; uses a ref to
   // always see the latest projects + handlers without resubscribing. The
@@ -41,30 +24,6 @@ export function useOpenQueue() {
     });
   }, []);
 
-  return {
-    openProjectRef,
-    unsavedOpensRef,
-    unsavedOpensTick,
-    drain: {
-      openQueue,
-      openProjectRef,
-      openRunningRef,
-      unsavedOpensRef,
-      setUnsavedOpensTick,
-      setOpenQueue,
-    },
-  };
-}
-
-export function useOpenQueueDrain({
-  didBootstrap,
-  openQueue,
-  openProjectRef,
-  openRunningRef,
-  unsavedOpensRef,
-  setUnsavedOpensTick,
-  setOpenQueue,
-}: OpenQueueDrainOptions) {
   // Drain the open-project queue once bootstrap commits. Running this in a
   // useEffect (not inline after setDidBootstrap) guarantees React has flushed
   // setProjects → projectsRef.current before the handler tries to match by
@@ -76,21 +35,15 @@ export function useOpenQueueDrain({
     if (!didBootstrap || openRunningRef.current || openQueue.length === 0) return;
     openRunningRef.current = true;
     const dir = openQueue[0];
-    void openProjectRef.current(dir).catch((err) => {
-      console.warn(`[aya] could not open ${dir}:`, err);
-    }).finally(() => {
+    // Only a finished open is confirmed to main: a failed one is sent again after a reload.
+    void openProjectRef.current(dir).then(() => {
       unsavedOpensRef.current.push(dir);
       setUnsavedOpensTick((tick) => tick + 1);
+    }, (err) => console.warn(`[aya] could not open ${dir}:`, err)).finally(() => {
       openRunningRef.current = false;
       setOpenQueue((queue) => queue.slice(1));
     });
-  }, [
-    didBootstrap,
-    openQueue,
-    openProjectRef,
-    openRunningRef,
-    unsavedOpensRef,
-    setUnsavedOpensTick,
-    setOpenQueue,
-  ]);
+  }, [didBootstrap, openQueue]);
+
+  return { openProjectRef, unsavedOpensRef, unsavedOpensTick };
 }

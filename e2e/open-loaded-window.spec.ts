@@ -127,3 +127,24 @@ test("a project opened, then closed by the user, is not opened again by a reload
   await window.waitForTimeout(SAVE_SETTLE_MS);
   await expect(tabNames(window)).toHaveText(["e2e"]);
 });
+
+test("an open that fails is not confirmed, so a reload sends it again", async ({ window, app, seeded }) => {
+  const [dir] = makeDirs(seeded.root, 1);
+  await expect(tabNames(window)).toHaveText(["e2e"]);
+  await app.evaluate(({ ipcMain }, dir) => {
+    const handlers = ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> };
+    const expand = handlers._invokeHandlers.get("env:expand")!;
+    const state = globalThis as unknown as { openFailed: boolean };
+    ipcMain.removeHandler("env:expand");
+    ipcMain.handle("env:expand", (event, p) => {
+      if (p !== dir || state.openFailed) return expand(event, p);
+      state.openFailed = true;
+      throw new Error("planted open failure");
+    });
+  }, dir);
+  await sendControl(seeded.ayaHome, { type: "open", path: dir });
+  await expect.poll(() => app.evaluate(() => (globalThis as unknown as { openFailed?: boolean }).openFailed)).toBe(true);
+  await window.waitForTimeout(SAVE_SETTLE_MS);
+  await window.reload();
+  await expect(tabNames(window)).toHaveText(["e2e", "burst-0"]);
+});
