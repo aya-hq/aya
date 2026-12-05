@@ -936,10 +936,7 @@ test('sync and async harness questions support option selection, custom notes an
 });
 
 test('the composer recalls sent prompts, stashes drafts and quotes an assistant reply', async () => {
-  const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Codex GUI' }, presetList: [{ id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui' }] });
-  const bin = join(seed.root, 'gui-bin'); mkdirSync(bin);
-  copyFileSync(resolve('tests/helpers/fake-codex-gui.cjs'), join(bin, 'codex')); chmodSync(join(bin, 'codex'), 0o755);
-  seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, 'codex') };
+  const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
     const { window, gui, prompt } = await readyCodexGui(app);
@@ -1039,10 +1036,7 @@ test('the composer recalls sent prompts, stashes drafts and quotes an assistant 
 });
 
 test('plan mode proposes a plan card that can be carried out', async () => {
-  const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Codex GUI' }, presetList: [{ id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui' }] });
-  const bin = join(seed.root, 'gui-bin'); mkdirSync(bin);
-  copyFileSync(resolve('tests/helpers/fake-codex-gui.cjs'), join(bin, 'codex')); chmodSync(join(bin, 'codex'), 0o755);
-  seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, 'codex') };
+  const seed = seedCodexGui();
   const app = await launchApp(seed);
   try {
     const { gui, prompt } = await readyCodexGui(app);
@@ -1067,9 +1061,7 @@ test('plan mode proposes a plan card that can be carried out', async () => {
 
 test('Add context puts another terminal\'s output into the draft', async () => {
   const seed = seedEnv({ rightTab: { presetId: 'gui', name: 'Codex GUI' }, presetList: [{ id: 'shell', name: 'Shell', icon: '$', color: '', command: '$SHELL' }, { id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui' }] });
-  const bin = join(seed.root, 'gui-bin'); mkdirSync(bin);
-  copyFileSync(resolve('tests/helpers/fake-codex-gui.cjs'), join(bin, 'codex')); chmodSync(join(bin, 'codex'), 0o755);
-  seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, 'codex') };
+  installFakeCodexGui(seed);
   const app = await launchApp(seed);
   try {
     const { gui, prompt } = await readyCodexGui(app);

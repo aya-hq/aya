@@ -609,6 +609,8 @@ export function appEnv(
     if (typeof v === "string" && !DROPPED_FROM_APP_ENV.includes(k)) env[k] = v;
   }
   const home = join(seeded.root, "home");
+  // A seed whose launchEnv was replaced (a fake agent binary, say) still must not get the account's HOME.
+  env.HOME = home;
   env.AYA_HOME = seeded.ayaHome;
   env.CODEX_HOME = join(seeded.root, "codex-home");
   env.GROK_HOME = join(seeded.root, "grok-home");
