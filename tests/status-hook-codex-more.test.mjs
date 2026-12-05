@@ -6,7 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isolateHome } from "./helpers/isolate-home.mjs";
@@ -87,6 +87,23 @@ test("install leaves a config.toml it cannot read as it was and answers not conf
   chmodSync(CONFIG, 0o644);
   assert.equal(readConfig(), start);
   assert.equal(existsSync(SCRIPT), false);
+});
+
+test("install and uninstall write through a linked config.toml and leave a link to nothing as it was", async () => {
+  const target = join(root, "dotfiles", "config.toml");
+  const start = `model = "gpt-5"\n`;
+  reset();
+  mkdirSync(codexHome, { recursive: true });
+  symlinkSync(target, CONFIG);
+  assert.equal((await codex.installStatusCodexHook()).configured, false);
+  assert.equal(readlinkSync(CONFIG), target);
+  mkdirSync(join(root, "dotfiles"), { recursive: true });
+  writeFileSync(target, start);
+  assert.equal((await codex.installStatusCodexHook()).configured, true);
+  assert.equal(readFileSync(target, "utf8"), `${OURS}\n${start}`);
+  await codex.uninstallStatusCodexHook();
+  assert.equal(readlinkSync(CONFIG), target);
+  assert.equal(readFileSync(target, "utf8"), start);
 });
 
 test("our notify line without the script is not configured, and install writes the script back", async () => {
