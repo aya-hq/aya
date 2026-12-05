@@ -868,7 +868,8 @@ for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.
     const theme = async (name: string) => { await window.evaluate(([key, value]) => localStorage.setItem(key, value), [APP_THEME_STORAGE_KEY, name]); await window.reload(); await expect(window.locator('html')).toHaveAttribute('data-theme', name); };
     await theme('light'); await failedState(); await expect(send).toBeDisabled(); const lightSend = await look(send);
     await theme('dark'); await failedState();
-    expect((await look(send)).edge, 'a disabled Send stands off the page in dark as little as in light').toBeCloseTo(lightSend.edge, 1);
+    const darkSend = await look(send); expect(darkSend.edge, 'a disabled Send stands off the page in dark as little as in light').toBeCloseTo(lightSend.edge, 1);
+    expect(darkSend.contrast, 'and its label fades into its fill alike').toBeCloseTo(lightSend.contrast, 1);
     expect(readFileSync(file, 'utf8')).toBe(broken); writeFileSync(file, history);
     await reconnect.click();
     await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
