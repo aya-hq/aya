@@ -629,9 +629,9 @@ function registerIpc(): TeamRunner {
   // Multi-window: registered once for the whole app, so handlers that act on
   // "the window" resolve the calling renderer's BrowserWindow instead of a
   // captured reference.
-  const senderWindow = (
-    e: Electron.IpcMainInvokeEvent,
-  ): BrowserWindow | null => BrowserWindow.fromWebContents(e.sender);
+  // Aya Web's stub event has no sender: no window, so the handler takes its windowless path.
+  const senderWindow = (e: Electron.IpcMainInvokeEvent): BrowserWindow | null =>
+    e.sender ? BrowserWindow.fromWebContents(e.sender) : null;
   /** A chat with the configured Aya Intelligence; no config means Apple, the default. */
   const intelligenceChat = (config: unknown, opts: ChatOptions) => {
     const intelligence = normalizeAyaIntelligenceConfig(config) ?? normalizeAyaIntelligenceConfig({})!;
