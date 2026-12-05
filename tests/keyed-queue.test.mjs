@@ -86,8 +86,8 @@ for (const [name, content, ageMs] of [
   });
 }
 
-test("file lock | a lock is stale after 10 s; a held one is tried again every 5 to 25 ms", () => {
-  assert.deepEqual([STALE_LOCK_MS, LOCK_RETRY_MIN_MS, LOCK_RETRY_JITTER_MS], [10_000, 5, 20]);
+test("file lock | a lock is stale after 10 s and touched every 5 s; a held one is tried again every 5 to 25 ms", () => {
+  assert.deepEqual([STALE_LOCK_MS, LOCK_TOUCH_MS, LOCK_RETRY_MIN_MS, LOCK_RETRY_JITTER_MS], [10_000, 5_000, 5, 20]);
 });
 
 for (const [name, content, ageMs] of [
@@ -132,7 +132,9 @@ test("file lock | a lock in a dir not made yet is taken, not skipped", async (t)
 });
 
 
-test("file lock | a late holder whose stale lock another process took over leaves that process's lock in place", async (t) => {
+test("file lock | a late holder whose stale lock another process took over leaves that process's lock in place", { timeout: 15_000 }, async (t) => {
+  // The holder's own touch would make its lock fresh again before a slow child reads it.
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const lock = join(tempDir(t), "x.lock");
   const [inside, go] = [latch(), latch()];
   const late = withFileLock(lock, () => (inside.open(), go.opened));
@@ -140,7 +142,10 @@ test("file lock | a late holder whose stale lock another process took over leave
   aged(lock);
   const other = spawn(process.execPath, ["--input-type=module", "-e", `const { withFileLock } = await import(${JSON.stringify(new URL("../dist-electron/keyed-queue.js", import.meta.url).href)});
     await withFileLock(${JSON.stringify(lock)}, async () => { console.log("in"); await new Promise((r) => process.stdin.once("data", r)); });`]);
-  await new Promise((resolve) => other.stdout.once("data", resolve));
+  await new Promise((resolve, reject) => {
+    other.stdout.once("data", resolve);
+    other.once("exit", (code) => reject(new Error(`the other process ended (${code}) before it took the lock`)));
+  });
   go.open();
   await late;
   const kept = existsSync(lock);
@@ -155,9 +160,11 @@ test("file lock | a holder touches its lock while the work runs, so a long work 
   const [inside, go] = [latch(), latch()];
   const work = withFileLock(lock, () => (inside.open(), go.opened));
   await inside.opened;
-  const old = aged(lock);
-  t.mock.timers.tick(LOCK_TOUCH_MS);
-  await withinTwoSeconds((async () => { while (statSync(lock).mtimeMs <= old) await tick(LOCK_RETRY_MIN_MS); })());
+  for (let touches = 0; touches < 2; touches++) {
+    const old = aged(lock);
+    t.mock.timers.tick(LOCK_TOUCH_MS);
+    await withinTwoSeconds((async () => { while (statSync(lock).mtimeMs <= old) await tick(LOCK_RETRY_MIN_MS); })());
+  }
   go.open();
   await work;
 });
@@ -177,4 +184,33 @@ test("file lock | a waiter that saw a lock stale does not take the fresh lock an
   assert.deepEqual([ran, readFileSync(lock, "utf8")], [false, "a fresh lock"]);
   rmSync(lock);
   await withinTwoSeconds(work);
+});
+
+test("file lock | a waiter judges a lock by the file it opened, not by a fresh lock another waiter put at the path since", async (t) => {
+  const lock = join(tempDir(t), "x.lock");
+  const open = fsPromises.open;
+  writeFileSync(lock, String(spawnSync(process.execPath, ["-e", ""]).pid));
+  aged(lock);
+  t.mock.method(fsPromises, "open", async (...args) => {
+    const handle = await open(...args);
+    t.mock.restoreAll();
+    rmSync(lock);
+    writeFileSync(lock, `${process.pid} fresh`);
+    return handle;
+  });
+  let ran = false;
+  const work = withFileLock(lock, async () => (ran = true));
+  await tick(150);
+  assert.deepEqual([ran, readFileSync(lock, "utf8")], [false, `${process.pid} fresh`]);
+  rmSync(lock);
+  await withinTwoSeconds(work);
+});
+
+test("file lock | a stale lock that cannot be moved aside is an error, not a loop", async (t) => {
+  const lock = join(tempDir(t), "x.lock");
+  writeFileSync(lock, String(spawnSync(process.execPath, ["-e", ""]).pid));
+  t.mock.method(fsPromises, "rename", async () => {
+    throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+  });
+  await assert.rejects(withinTwoSeconds(withFileLock(lock, async () => "ran")), /EACCES/);
 });
