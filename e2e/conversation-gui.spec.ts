@@ -855,7 +855,6 @@ for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.
       return locked;
     };
     const locked = await failedState(), send = gui.locator('.aya-gui-compose-footer .aya-gui-send');
-    await expect(send).toBeDisabled(); const lightSend = await look(send);
     // A snippet sent from the drawer leaves the composer empty and the alert as it was.
     await window.getByTestId('snippet-toggle').first().click();
     await window.getByTestId('snippet-drawer').first().getByTestId('snippet-item').first().click();
@@ -864,10 +863,10 @@ for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.
     await alert.getByRole('button', { name: 'Dismiss error' }).click(); await expect(alert).toHaveCount(0);
     await reconnect.click();
     await failedState(true);
-    // The same in the dark theme of Aya's own setting.
-    await window.evaluate(key => localStorage.setItem(key, 'dark'), APP_THEME_STORAGE_KEY); await window.reload();
-    await expect(window.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await failedState();
+    // The same in the light and the dark theme of Aya's own setting; a disabled Send stands off the page as little in dark.
+    const theme = async (name: string) => { await window.evaluate(([key, value]) => localStorage.setItem(key, value), [APP_THEME_STORAGE_KEY, name]); await window.reload(); await expect(window.locator('html')).toHaveAttribute('data-theme', name); };
+    await theme('light'); await failedState(); await expect(send).toBeDisabled(); const lightSend = await look(send);
+    await theme('dark'); await failedState();
     expect((await look(send)).edge, 'a disabled Send stands off the page in dark as little as in light').toBeCloseTo(lightSend.edge, 1);
     expect(readFileSync(file, 'utf8')).toBe(broken); writeFileSync(file, history);
     await reconnect.click();
@@ -877,8 +876,12 @@ for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.
     const open = await look(composer);
     expect(open.cursor).toBe('text'); expect(open.background).not.toBe(locked.background);
     await expect(gui.locator('article.user')).toContainText('Previous task');
-    await composer.fill('Plan the release'); await expect(send).toBeEnabled();
-    expect((await look(send)).background, 'an enabled Send keeps the full accent').toBe(lightSend.background);
+    // With the history loaded, an empty composer's Send looks as disabled and a filled one's keeps the full accent, in both themes.
+    for (const name of ['dark', 'light']) {
+      if (name === 'light') { await theme(name); await expect(gui.locator('header').getByRole('status')).toHaveText('Ready'); }
+      await composer.fill(''); await expect(send).toBeDisabled(); expect((await look(send)).edge, `an empty composer's Send in ${name}`).toBeCloseTo(lightSend.edge, 1);
+      await composer.fill('Plan the release'); await expect(send).toBeEnabled(); expect((await look(send)).background, `an enabled Send in ${name}`).toBe(lightSend.background);
+    }
   } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
 });
 
@@ -1281,8 +1284,7 @@ test('GUI attachments route to Codex and retain the draft if they must be reatta
   writeFileSync(imageFile, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRc8AAAAASUVORK5CYII=', 'base64'));
   const app = await launchApp(seed);
   try {
-    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const { window: page, gui } = await readyCodexGui(app);
     await app.evaluate(({ dialog }, files) => {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: files })) as typeof dialog.showOpenDialog;
     }, [textFile, imageFile]);
@@ -1321,8 +1323,7 @@ test('restored queued attachments are marked for reattachment before resuming', 
   const file = join(seed.projectDir, 'notes.txt'); writeFileSync(file, 'Notes for the test');
   const app = await launchApp(seed);
   try {
-    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const { window: page, gui } = await readyCodexGui(app);
     await app.evaluate(({ dialog }, selected) => {
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [selected] })) as typeof dialog.showOpenDialog;
     }, file);
@@ -1349,8 +1350,7 @@ test('attachment limits explain rejected and partially added selections', async 
   for (const file of files) writeFileSync(file, 'test');
   const app = await launchApp(seed);
   try {
-    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
-    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const { window: page, gui } = await readyCodexGui(app);
     await app.evaluate(({ dialog }, paths) => {
       let calls = 0;
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [paths, paths.slice(0, 19), paths.slice(19)][calls++] })) as typeof dialog.showOpenDialog;
