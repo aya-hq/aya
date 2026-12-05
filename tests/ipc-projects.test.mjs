@@ -26,7 +26,7 @@ function setup() {
     stateForWindow: (state, windowId) => (seen.slices.push(windowId), { ...state, sliceOf: windowId }),
     mergeSave: (state, windowId, disk) => (seen.merges.push({ windowId, disk }), state),
   });
-  return { handlers, seen, call: (channel, e = {}, ...args) => handlers.get(channel)(e, ...args) };
+  return { handlers, seen, call: (channel, e = {}, ...args) => handlers.get(channel)({ sender: {}, ...e }, ...args) };
 }
 
 test("registers exactly the project channels", () => {
@@ -77,7 +77,8 @@ test("a repo without .aya/project.json has no repo config; bad arguments are ref
 test("Aya Web saves the project state through the window handler, inside its transaction", async () => {
   const ipcMain = { handle() {} }, config = createRequire(import.meta.url)("../dist-electron/config.js");
   captureIpcHandlers(ipcMain);
-  registerProjectsIpc({ ipcMain, senderWindow: () => null, stateForWindow: (s) => s, mergeSave: (s) => s });
+  // Like BrowserWindow.fromWebContents, which throws on the null sender of Aya Web's stub event.
+  registerProjectsIpc({ ipcMain, senderWindow: (e) => e.sender.getOwnerBrowserWindow(), stateForWindow: (s) => s, mergeSave: (s) => s });
   const { saveProjectState } = config, order = [];
   config.saveProjectState = async () => order.push("web save");
   let release;

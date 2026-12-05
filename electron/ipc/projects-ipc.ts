@@ -26,14 +26,15 @@ export interface ProjectsIpcDeps {
 }
 
 export function registerProjectsIpc(deps: ProjectsIpcDeps): void {
-  const { ipcMain, senderWindow } = deps;
+  const { ipcMain } = deps;
+  const senderWindow = (e: IpcMainInvokeEvent) => (e.sender ? deps.senderWindow(e) : null);
   ipcMain.handle("projects:list", async () => listProjects());
   ipcMain.handle("projects:state", async (e) => {
     if (PROJECTS_STATE_DELAY_MS) await new Promise((resolve) => setTimeout(resolve, PROJECTS_STATE_DELAY_MS));
     const state = await listProjectState();
     const win = senderWindow(e);
-    // Each window sees only its own open-project slice (multi-window). No
-    // window (e.g. remote server path) gets the full on-disk state.
+    // Each window sees only its own open-project slice (multi-window). No window (Aya Web's stub event has no
+    // sender, the remote server path) gets the full on-disk state, and saves it whole in the same transaction.
     return win ? deps.stateForWindow(state, win.id) : state;
   });
   ipcMain.handle("projects:save-state", async (e, state: unknown) => {
