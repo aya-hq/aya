@@ -6,6 +6,7 @@ import path from 'node:path';
 import {once} from 'node:events';
 import {spawn} from 'node:child_process';
 import {createRequire} from 'node:module';
+import { shortTmp } from './helpers/isolate-home.mjs';
 const require=createRequire(import.meta.url);
 const {HostSocketAuthenticator,HostAuthPrincipal,authenticateHostSocket,HOST_AUTH_PENDING_CONNECTIONS}=require('../dist-electron/pty-host-auth-transport.js');
 const {ownerProcessStartIdentity}=require('../dist-electron/pty-owner-client.js');
@@ -28,7 +29,7 @@ async function sendValidHelloWithoutProof(socket){
  await once(socket,'close');
 }
 async function fixture(fn,options={}){
- await fs.mkdir('test-results',{recursive:true});const dir=await fs.mkdtemp(path.resolve('test-results/auth-wire-'));
+ const dir=shortTmp('auth-wire-');
  const socketPath=path.join(dir,'sock'),sockets=new Set(),received=[],failures=[],accepted=[];
  const auth=new HostSocketAuthenticator(key,options.ownPeer??host,options.authorize??(()=>{}),options.realPeer?undefined:options.readPeer??(()=>client),options.transfer,options.diagnostics);
  const server=net.createServer(socket=>{

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
 import { once } from "node:events";
+import { shortTmp } from "./helpers/isolate-home.mjs";
 import { startOwner, shellSpec, readUntil, PtyOwnerClient, artifacts, require, sleep, frame } from "./helpers/pty-owner.mjs";
 import { MAX_PTY_PANES } from "../dist-electron/pty-pane-limits.js";
 
@@ -140,7 +141,7 @@ test("explicit owner shutdown completes even if a JS client retains an unread ma
 });
 
 test("lease identifies a process instance, releases a reused PID and fails closed on unreadable identity", () => {
-  const dir = fs.mkdtempSync(path.resolve("test-results/owner-identity-"));
+  const dir = shortTmp("owner-identity-");
   try {
     const executable = path.join(dir, "identity");
     execFileSync(process.env.CC || "cc", ["-std=c11", "-Wall", "-Wextra", "-Werror", `-DOWNER_MAX_PANES=${MAX_PTY_PANES}`, "tests/helpers/pty-owner-identity.c", "-o", executable, ...(process.platform === "linux" ? ["-lutil"] : [])]);
@@ -149,7 +150,7 @@ test("lease identifies a process instance, releases a reused PID and fails close
 });
 
 test("Linux received masters have CLOEXEC before the worker reaches its fcntl fault window", { skip: process.platform !== "linux" }, async (t) => {
-  const dir = fs.mkdtempSync(path.resolve("test-results/owner-atomic-"));
+  const dir = shortTmp("owner-atomic-");
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const headers = [process.env.AYA_NODE_HEADERS, path.resolve(path.dirname(process.execPath), "../include/node"), "/usr/include/node", "/usr/local/include/node"].find(p => p && fs.existsSync(path.join(p, "node_api.h")));
   assert.ok(headers, "Prepared local Node headers are required; no download");
@@ -164,7 +165,7 @@ test("Linux received masters have CLOEXEC before the worker reaches its fcntl fa
 });
 
 function compileOwnerFixture(name) {
-  const dir = fs.mkdtempSync(path.resolve("test-results/owner-native-")), executable = path.join(dir, name);
+  const dir = shortTmp("owner-native-"), executable = path.join(dir, name);
   execFileSync(process.env.CC || "cc", ["-std=c11", "-Wall", "-Wextra", "-Werror", `-DOWNER_MAX_PANES=${MAX_PTY_PANES}`, `tests/helpers/${name}.c`, "-o", executable, ...(process.platform === "linux" ? ["-lutil"] : [])]);
   return { dir, executable };
 }
@@ -223,11 +224,11 @@ test("owner startup accepts a private inherited token channel and leaves no toke
 });
 
 test("owner refuses a regular token file even when passed as an inherited descriptor", async () => {
-  const dir = fs.mkdtempSync(path.resolve("test-results/owner-secret-"));
+  const dir = shortTmp("owner-secret-");
   const file = path.join(dir, "negative-token"); fs.writeFileSync(file, Buffer.alloc(32), { mode: 0o600 });
   const fd = fs.openSync(file, "r");
   try {
-    const owner = spawn(artifacts.executable, ["--socket", path.relative(process.cwd(), path.join(dir, "o")), "--token-fd", "3"], { stdio: ["ignore", "ignore", "pipe", fd] });
+    const owner = spawn(artifacts.executable, ["--socket", path.join(dir, "o"), "--token-fd", "3"], { stdio: ["ignore", "ignore", "pipe", fd] });
     let stderr = ""; owner.stderr.on("data", b => { stderr += b; });
     assert.notEqual((await once(owner, "close"))[0], 0);
     assert.match(stderr, /token must arrive through an inherited pipe/);

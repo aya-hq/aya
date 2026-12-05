@@ -6,11 +6,11 @@ import { spawn,execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
 import { recoverOwnerProcessGroup, ownerRecoverySupported, ownerProcessStartIdentity } from '../dist-electron/pty-owner-client.js';
+import { shortTmp } from './helpers/isolate-home.mjs';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const alive=pid=>{try{process.kill(pid,0);return true;}catch{return false;}};
-fs.mkdirSync('test-results',{recursive:true});
 test('a durable spawn intent blocks replacement after JS dies after fork before reply and then the owner dies',{timeout:20000},async()=>{
- const home=fs.mkdtempSync(path.resolve('test-results/spawn-intent-')),file=path.join(home,'pty-owner/record.json');
+ const home=shortTmp('spawn-intent-'),file=path.join(home,'pty-owner/record.json');
  const env={...process.env,AYA_HOME:home,HOME:home};
  const host=spawn(process.execPath,['tests/helpers/pty-owner-lost-spawn-intent.cjs'],{env,stdio:['ignore','ignore','pipe']});
  const closed=once(host,'exit'); let forked;

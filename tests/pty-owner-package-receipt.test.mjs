@@ -4,10 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
+import { shortTmp } from "./helpers/isolate-home.mjs";
 const { verifyBuildReceipt } = createRequire(import.meta.url)("../scripts/package-owner-smoke.cjs");
 test("package smoke rejects a stale or tampered native artifact instead of blessing its newly recorded hash", () => {
-  fs.mkdirSync("test-results", { recursive: true });
-  const dir = fs.mkdtempSync(path.resolve("test-results/owner-receipt-"));
+  const dir = shortTmp("owner-receipt-");
   try {
     const owner = Buffer.from("owner"), bridge = Buffer.from("bridge");
     fs.writeFileSync(path.join(dir, "aya-pty-owner"), owner); fs.writeFileSync(path.join(dir, "pty-owner-bridge.node"), bridge);

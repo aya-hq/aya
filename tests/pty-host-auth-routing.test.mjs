@@ -8,10 +8,11 @@ import {HostSocketAuthenticator,HostAuthPrincipal,authenticateHostSocket} from '
 import {HostAuthTransfer} from '../dist-electron/pty-host-auth-transfer.js';
 import {redeemHostCapability} from '../dist-electron/pty-host-auth-redemption.js';
 import {HostAuthClient} from '../dist-electron/pty-host-auth.js';
+import { shortTmp } from './helpers/isolate-home.mjs';
 const key=Buffer.alloc(32,7),issuer={pid:101,startIdentity:'10:1'},host={pid:102,startIdentity:'10:2'},recipient={pid:103,startIdentity:'10:3'},nonce='a'.repeat(64);
 const wait=async check=>{const end=performance.now()+2000;while(!check()){assert.ok(performance.now()<end,'bounded routing condition');await new Promise(resolve=>setTimeout(resolve,2));}};
 async function fixture(run){
- await fs.mkdir('test-results',{recursive:true});const root=await fs.mkdtemp(path.resolve('test-results/auth-router-')),socketPath=path.join(root,'sock'),transfer=new HostAuthTransfer(key),sockets=new Set(),events=[],received=[],results=[];
+ const root=shortTmp('auth-router-'),socketPath=path.join(root,'sock'),transfer=new HostAuthTransfer(key),sockets=new Set(),events=[],received=[],results=[];
  let peer=recipient,observation='same',authorizations=0;const principal=new HostAuthPrincipal(()=>observation),auth=new HostSocketAuthenticator(key,host,p=>{authorizations++;principal.authorize(p);},()=>peer,transfer);
  const server=net.createServer(socket=>{
   sockets.add(socket);socket.on('error',()=>{});socket.once('close',()=>sockets.delete(socket));
