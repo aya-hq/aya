@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test as base, expect, launchApp, closeAndWait } from "./fixtures";
-import { installFakeGui } from "./helpers/codex-gui";
+import { installFakeCodexGui } from "./helpers/codex-gui";
 import type { Page, Locator } from "@playwright/test";
 import { fireShortcut } from "./helpers/shortcut";
 
@@ -10,7 +10,7 @@ const test = base.extend<{ planHistory: boolean; toolCount: number }>({
   planHistory: [false, { option: true }],
   toolCount: [40, { option: true }],
   app: async ({ seeded, planHistory, toolCount }, use) => {
-    installFakeGui(seeded);
+    installFakeCodexGui(seeded);
     const history = join(seeded.ayaHome, "conversations"); mkdirSync(history, { recursive: true });
     const name = createHash("sha256").update(seeded.tabIds.left).digest("hex") + ".json";
     writeFileSync(join(history, name), JSON.stringify({ cwd: seeded.projectDir, agent: "codex", view: {

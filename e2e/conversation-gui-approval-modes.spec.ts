@@ -1,5 +1,5 @@
 import { test, expect, launchApp, closeAndWait } from './fixtures';
-import { installFakeGui, seedCodexGui } from './helpers/codex-gui';
+import { seedCodexGui } from './helpers/codex-gui';
 import { seedEnv } from './helpers/seed';
 import { chmodSync, copyFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -10,7 +10,9 @@ function seedClaudeGui(unsafeMode = false) {
     singleTab: { presetId: 'gui', name: 'Claude GUI' },
     presetList: [{ id: 'gui', name: 'Claude GUI', icon: '✦', color: '', command: 'claude', agent: 'claude', interfaceMode: 'gui', unsafeMode }],
   });
-  installFakeGui(seed, 'claude');
+  const bin = join(seed.root, 'gui-bin'); mkdirSync(bin);
+  copyFileSync(resolve('tests/helpers/fake-claude-gui.cjs'), join(bin, 'claude')); chmodSync(join(bin, 'claude'), 0o755);
+  seed.launchEnv = { AYA_E2E_CLAUDE_BIN: join(bin, 'claude') };
   return seed;
 }
 

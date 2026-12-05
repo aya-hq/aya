@@ -2,12 +2,11 @@
 // The terminal is e2e/helpers/fake-claude.cjs (it logs each launch's arguments and saves a transcript like Claude),
 // the Conversation is tests/helpers/fake-claude-gui.cjs with its launch log on.
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { closeAndWait, expect, launchApp, test } from "./fixtures";
 import { agentBin } from "./helpers/agent-bin";
 import { seedEnv } from "./helpers/seed";
-import { installFakeGui } from "./helpers/codex-gui";
 import { fireShortcut } from "./helpers/shortcut";
 import { SLOW_EXPECT_TIMEOUT_MS } from "./timeouts";
 
@@ -23,9 +22,10 @@ function seedClaudePane() {
       command: `CLAUDE_CONFIG_DIR="$HOME/claude-config" ${FAKE_CLAUDE} "$AYA_PROJECT_DIR/claude-$AYA_TERMINAL_ID.jsonl"`,
     }],
   });
-  installFakeGui(seed, "claude");
+  const bin = join(seed.root, "gui-bin"); mkdirSync(bin);
+  copyFileSync(resolve("tests/helpers/fake-claude-gui.cjs"), join(bin, "claude")); chmodSync(join(bin, "claude"), 0o755);
   const guiLog = join(seed.root, "gui-launches.jsonl");
-  seed.launchEnv = { ...seed.launchEnv, AYA_FAKE_CLAUDE_LAUNCH_LOG: guiLog, AYA_FAKE_CLAUDE_FAIL_FILE: join(seed.root, "claude-gui-fails") };
+  seed.launchEnv = { ...seed.launchEnv, AYA_E2E_CLAUDE_BIN: join(bin, "claude"), AYA_FAKE_CLAUDE_LAUNCH_LOG: guiLog, AYA_FAKE_CLAUDE_FAIL_FILE: join(seed.root, "claude-gui-fails") };
   const lines = (file: string) => existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
   const terminalLaunches = () => lines(join(seed.projectDir, `claude-${seed.tabIds.left}.jsonl`)) as { args: string[]; sessionId: string | null }[];
   const guiLaunches = () => lines(guiLog) as { args: string[] }[];
@@ -113,7 +113,9 @@ test("a Codex pane carries its thread from the terminal to the conversation and 
       command: `FAKE_CODEX_STORE=on CODEX_HOME="$HOME/codex-home" ${FAKE_CODEX} "$AYA_PROJECT_DIR/codex-$AYA_TERMINAL_ID.jsonl"`,
     }],
   });
-  installFakeGui(seed);
+  const bin = join(seed.root, "gui-bin"); mkdirSync(bin);
+  copyFileSync(resolve("tests/helpers/fake-codex-gui.cjs"), join(bin, "codex")); chmodSync(join(bin, "codex"), 0o755);
+  seed.launchEnv = { ...seed.launchEnv, AYA_E2E_CODEX_BIN: join(bin, "codex") };
   const launchFile = join(seed.projectDir, `codex-${seed.tabIds.left}.jsonl`);
   const launches = () => existsSync(launchFile) ? readFileSync(launchFile, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { args: string[]; session: string | null }) : [];
   const savedTab = () => JSON.parse(readFileSync(join(seed.ayaHome, "projects", "e2e-proj.json"), "utf8")).tabs[0] as { sessionId?: string; interfaceMode?: string };
@@ -288,7 +290,9 @@ test("Claude and Claude GUI twin presets merge into one, and the GUI pane keeps 
       { id: "shell", name: "Shell", icon: "$", color: "", command: "$SHELL" },
     ],
   });
-  installFakeGui(seed, "claude");
+  const bin = join(seed.root, "gui-bin"); mkdirSync(bin);
+  copyFileSync(resolve("tests/helpers/fake-claude-gui.cjs"), join(bin, "claude")); chmodSync(join(bin, "claude"), 0o755);
+  seed.launchEnv = { ...seed.launchEnv, AYA_E2E_CLAUDE_BIN: join(bin, "claude") };
   const app = await launchApp(seed);
   try {
     const page = await app.firstWindow();

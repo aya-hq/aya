@@ -1,8 +1,8 @@
 import { test, expect, launchApp, closeAndWait } from './fixtures';
 import { seedEnv } from './helpers/seed';
-import { installFakeGui, seedCodexGui } from './helpers/codex-gui';
-import { rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { seedCodexGui } from './helpers/codex-gui';
+import { mkdirSync, copyFileSync, chmodSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 /** The fakes are CommonJS scripts without an extension: keep a stray package.json in /tmp from making them ESM. */
 function commonJs<T extends { root: string }>(seed: T): T { writeFileSync(join(seed.root, 'package.json'), '{"type":"commonjs"}'); return seed; }
@@ -12,9 +12,10 @@ function seedClaudeGui() {
     singleTab: { presetId: 'gui', name: 'Claude GUI' },
     presetList: [{ id: 'gui', name: 'Claude GUI', icon: '✦', color: '', command: 'claude', agent: 'claude', interfaceMode: 'gui' }],
   });
-  installFakeGui(seed, 'claude');
+  const bin = join(seed.root, 'gui-bin'); mkdirSync(bin);
+  copyFileSync(resolve('tests/helpers/fake-claude-gui.cjs'), join(bin, 'claude')); chmodSync(join(bin, 'claude'), 0o755);
   // The fake writes its subagent's command output where Claude Code does, under CLAUDE_CODE_TMPDIR.
-  seed.launchEnv = { ...seed.launchEnv, CLAUDE_CODE_TMPDIR: join(seed.root, 'claude-tmp') };
+  seed.launchEnv = { AYA_E2E_CLAUDE_BIN: join(bin, 'claude'), CLAUDE_CODE_TMPDIR: join(seed.root, 'claude-tmp') };
   return commonJs(seed);
 }
 

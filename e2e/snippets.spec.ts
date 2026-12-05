@@ -1,7 +1,7 @@
 import { test, expect, launchApp, closeAndWait } from "./fixtures";
 import { seedEnv } from "./helpers/seed";
-import { installFakeGui } from "./helpers/codex-gui";
-import { rmSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 // The snippet drawer end to end: it opens from the pane header, shows the
 // seeded default snippet with its full text, and collapses after a send so the
@@ -67,7 +67,9 @@ test("snippets work in a conversation GUI, including a running agent's queue", a
       { id: "run", name: "Send request", text: "widgets", autoRun: true },
     ],
   });
-  installFakeGui(seed);
+  const bin = join(seed.root, "gui-bin"); mkdirSync(bin);
+  copyFileSync(resolve("tests/helpers/fake-codex-gui.cjs"), join(bin, "codex")); chmodSync(join(bin, "codex"), 0o755);
+  seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, "codex") };
   const app = await launchApp(seed);
   try {
     const page = await app.firstWindow(), gui = page.locator(".aya-conversation");

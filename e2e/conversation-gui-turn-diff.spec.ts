@@ -1,5 +1,5 @@
 import { test, expect, launchApp, closeAndWait } from './fixtures';
-import { installFakeGui } from './helpers/codex-gui';
+import { installFakeCodexGui } from './helpers/codex-gui';
 import { seedEnv } from './helpers/seed';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -8,7 +8,7 @@ import { join } from 'node:path';
 test('a turn\'s changes, a file edit and a commit open in the diff viewer, without edits made before the turn', async () => {
   // A git project that is already dirty before the first turn (committed.txt edited, added.txt new).
   const seed = seedEnv({ gitRepo: true, singleTab: { presetId: 'gui', name: 'Codex GUI' }, presetList: [{ id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui' }] });
-  installFakeGui(seed);
+  installFakeCodexGui(seed);
   // The fake has no extension; newer Node versions would otherwise load it as an ES module.
   writeFileSync(join(seed.root, 'gui-bin', 'package.json'), '{"type":"commonjs"}');
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=t@e', '-c', 'user.name=t', ...args], { cwd: seed.projectDir }).toString().trim();

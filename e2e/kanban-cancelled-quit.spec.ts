@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test, expect, launchApp, closeAndWait } from "./fixtures";
-import { installFakeGui } from "./helpers/codex-gui";
+import { installFakeCodexGui } from "./helpers/codex-gui";
 import { BOARD_TAB, boardFiles, populatedBoard } from "./helpers/board";
 
 test.use({ seedOptions: {
@@ -11,7 +11,7 @@ test.use({ seedOptions: {
 } });
 
 test("a full board keeps receiving live updates after cancelling Quit during a GUI turn", async ({ seeded }) => {
-  installFakeGui(seeded);
+  installFakeCodexGui(seeded);
   seeded.launchEnv = { ...seeded.launchEnv, AYA_E2E_PTY_SHUTDOWN: "0" };
   const file = join(seeded.ayaHome, "projects/e2e-proj.json");
   const project = JSON.parse(readFileSync(file, "utf8"));

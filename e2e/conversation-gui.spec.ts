@@ -3,7 +3,7 @@ import type { Locator } from '@playwright/test';
 import { APP_THEME_STORAGE_KEY } from '../src/storage-keys';
 import { fireShortcut } from './helpers/shortcut';
 import { seedEnv } from './helpers/seed';
-import { installFakeGui, readyCodexGui, seedCodexGui } from './helpers/codex-gui';
+import { installFakeCodexGui, readyCodexGui, seedCodexGui } from './helpers/codex-gui';
 import { mkdirSync, copyFileSync, chmodSync, rmSync, writeFileSync, readFileSync, readdirSync, renameSync, existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -700,7 +700,9 @@ test('a Claude background subagent stays visible past its turn, asks for approva
     singleTab: { presetId: 'gui', name: 'Claude GUI' },
     presetList: [{ id: 'gui', name: 'Claude GUI', icon: '✦', color: '', command: 'claude', agent: 'claude', interfaceMode: 'gui' }],
   });
-  installFakeGui(seed, 'claude');
+  const bin = join(seed.root, 'gui-bin'); mkdirSync(bin);
+  copyFileSync(resolve('tests/helpers/fake-claude-gui.cjs'), join(bin, 'claude')); chmodSync(join(bin, 'claude'), 0o755);
+  seed.launchEnv = { AYA_E2E_CLAUDE_BIN: join(bin, 'claude') };
   const app = await launchApp(seed);
   try {
     const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
@@ -1059,7 +1061,7 @@ test('plan mode proposes a plan card that can be carried out', async () => {
 
 test('Add context puts another terminal\'s output into the draft', async () => {
   const seed = seedEnv({ rightTab: { presetId: 'gui', name: 'Codex GUI' }, presetList: [{ id: 'shell', name: 'Shell', icon: '$', color: '', command: '$SHELL' }, { id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui' }] });
-  installFakeGui(seed);
+  installFakeCodexGui(seed);
   const app = await launchApp(seed);
   try {
     const { gui, prompt } = await readyCodexGui(app);
@@ -1200,7 +1202,7 @@ test('artifacts do not squeeze a narrow conversation in a desktop split', async 
     { id: 'shell', name: 'Shell', icon: '$', color: '', command: 'cat' },
     { id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui' },
   ] });
-  installFakeGui(seed);
+  installFakeCodexGui(seed);
   const app = await launchApp(seed);
   try {
     const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
@@ -1246,7 +1248,7 @@ test('artifact save errors stay visible until the user retries', async () => {
 for (const unsafeMode of [false, true]) {
   test(`conversation shows its unsafe approval mode: ${unsafeMode}`, async () => {
     const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Codex GUI' }, presetList: [{ id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui', unsafeMode }] });
-    installFakeGui(seed);
+    installFakeCodexGui(seed);
     const app = await launchApp(seed);
     try {
       const page = await app.firstWindow(), gui = page.locator('.aya-conversation');

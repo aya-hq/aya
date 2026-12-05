@@ -1,14 +1,16 @@
 import { test, expect, launchApp, closeAndWait } from './fixtures';
 import { seedEnv } from './helpers/seed';
-import { installFakeGui } from './helpers/codex-gui';
-import { rmSync } from 'node:fs';
+import { copyFileSync, chmodSync, mkdirSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 test('Claude /usage shows native limits and session totals while idle or working, and respects dismissal', async () => {
   const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Claude GUI' }, presetList: [
     { id: 'gui', name: 'Claude GUI', icon: '✦', color: '', command: 'claude', agent: 'claude', interfaceMode: 'gui' },
   ] });
-  installFakeGui(seed, 'claude');
-  seed.launchEnv = { ...seed.launchEnv, AYA_FAKE_USAGE_DELAY_MS: '1000' };
+  const bin = join(seed.root, 'usage-test-bin'); mkdirSync(bin);
+  copyFileSync(resolve('tests/helpers/fake-claude-gui.cjs'), join(bin, 'claude'));
+  chmodSync(join(bin, 'claude'), 0o755);
+  seed.launchEnv = { AYA_E2E_CLAUDE_BIN: join(bin, 'claude'), AYA_FAKE_USAGE_DELAY_MS: '1000' };
   const app = await launchApp(seed);
   try {
     const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
