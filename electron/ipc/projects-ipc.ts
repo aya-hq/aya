@@ -56,7 +56,11 @@ export function registerProjectsIpc(deps: ProjectsIpcDeps): void {
     const r = requireRecord(req, "projects:create-remote.req");
     const field = (key: string) => requireString(r[key], `projects:create-remote.${key}`);
     return createRemoteProject({
-      name: field("name"), directory: field("directory"), hostId: field("hostId"), label: field("label"), sshTarget: field("sshTarget"),
+      name: field("name"),
+      directory: field("directory"),
+      hostId: field("hostId"),
+      label: field("label"),
+      sshTarget: field("sshTarget"),
     });
   });
   ipcMain.handle("projects:update", async (_e, project: unknown) =>

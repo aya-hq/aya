@@ -150,7 +150,9 @@ function normalizeRemoteProject(raw: unknown): ProjectConfig["remote"] | undefin
 
 async function loadStringArrayFile(filePath: string): Promise<string[] | null> {
   try {
-    return stringArray(JSON.parse(await fs.readFile(filePath, "utf-8")));
+    const raw = await fs.readFile(filePath, "utf-8");
+    const data = JSON.parse(raw);
+    return stringArray(data);
   } catch {
     // ENOENT or malformed — caller decides the fallback.
     return null;
@@ -200,7 +202,9 @@ export async function listProjectState(): Promise<ProjectCollectionState> {
     open,
     recent,
   };
-  if (order.length > 0 || open.length > 0) await saveProjectState(migrated);
+  if (order.length > 0 || open.length > 0) {
+    await saveProjectState(migrated);
+  }
   return migrated;
 }
 
