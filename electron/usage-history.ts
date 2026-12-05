@@ -49,7 +49,7 @@ export class UsageLogParser {
       if (!Object.keys(total).length) return;
       const keys = ['input_tokens', 'output_tokens', 'cached_input_tokens', 'reasoning_output_tokens'];
       const prior = this.previous;
-      this.previous = total;
+      this.previous = Object.fromEntries(keys.map(key => [key, num(total[key])])); // only the counters stay with a cached parser
       const reset = prior && (num(total.input_tokens) < num(prior.input_tokens) || num(total.output_tokens) < num(prior.output_tokens));
       const last = obj(info.last_token_usage);
       const delta = Object.fromEntries(keys.map(key => [key, reset ? num((Object.keys(last).length ? last : total)[key]) : Math.max(0, num(total[key]) - num(prior?.[key]))]));
