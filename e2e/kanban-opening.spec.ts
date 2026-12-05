@@ -1,6 +1,6 @@
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { test, expect, launchApp, closeAndWait } from "./fixtures";
+import { test, expect, launchApp, cleanUpSeeded } from "./fixtures";
 import { reloadWithKanban } from "./helpers/board";
 import { seedCodexGui } from "./helpers/codex-gui";
 
@@ -35,8 +35,7 @@ for (const layout of ["classic", "projects-left", "stacked"]) {
       await expect(board).toBeVisible();
       await expect(toggle).toHaveAttribute("aria-current", "true");
     } finally {
-      await closeAndWait(app);
-      rmSync(seed.root, { recursive: true, force: true });
+      await cleanUpSeeded(seed, app);
     }
   });
 }

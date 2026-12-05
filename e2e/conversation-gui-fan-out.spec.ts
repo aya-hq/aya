@@ -1,6 +1,6 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedEnv } from './helpers/seed';
-import { chmodSync, copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
@@ -122,7 +122,7 @@ test('one prompt with an image goes to several agents, each in its own worktree,
     await visibleClaude.getByRole('button', { name: /^Conversation settings:/ }).click();
     await visibleClaude.getByRole('button', { name: 'Compare agents…' }).click();
     await expect(page.getByRole('dialog', { name: 'Compare agents' })).toBeVisible();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a worktree that cannot be created does not stop the other agents', async () => {
@@ -149,5 +149,5 @@ test('a worktree that cannot be created does not stop the other agents', async (
     const codex = page.locator('.aya-conversation:has(textarea[aria-label="Message Codex"])').filter({ hasText: 'Answered: Readable C please' });
     await expect(codex).toHaveCount(1, { timeout: 15_000 });
     await expect(page.locator('.aya-conversation:has(textarea[aria-label="Message Claude"])')).toHaveCount(0);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

@@ -1,6 +1,6 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedCodexGui } from './helpers/codex-gui';
-import { rmSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 test('a rejected send preserves attachments in the queue when the composer has changed', async () => {
@@ -24,7 +24,7 @@ test('a rejected send preserves attachments in the queue when the composer has c
     await expect(gui.getByRole('textbox', { name: 'Queued message 1' })).toHaveValue('delayed-reject');
     await expect(gui.locator('.aya-gui-queued')).toContainText('notes.txt');
     await expect(gui.getByText('Queue paused')).toBeVisible();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a queued message cannot be edited or removed while its send awaits acknowledgement', async () => {
@@ -41,5 +41,5 @@ test('a queued message cannot be edited or removed while its send awaits acknowl
     await expect(queued).toBeDisabled();
     await expect(gui.getByRole('button', { name: 'Remove queued message 1' })).toBeDisabled();
     await expect(queued).toHaveCount(0, { timeout: 10000 });
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

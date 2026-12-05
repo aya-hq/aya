@@ -1,7 +1,6 @@
-import { test, expect, launchApp, closeAndWait } from "./fixtures";
+import { test, expect, launchApp, cleanUpSeeded } from "./fixtures";
 import { seedEnv } from "./helpers/seed";
-import { chmodSync, copyFileSync, mkdirSync, rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { installFakeCodexGui } from "./helpers/codex-gui";
 
 // The snippet drawer end to end: it opens from the pane header, shows the
 // seeded default snippet with its full text, and collapses after a send so the
@@ -67,9 +66,7 @@ test("snippets work in a conversation GUI, including a running agent's queue", a
       { id: "run", name: "Send request", text: "widgets", autoRun: true },
     ],
   });
-  const bin = join(seed.root, "gui-bin"); mkdirSync(bin);
-  copyFileSync(resolve("tests/helpers/fake-codex-gui.cjs"), join(bin, "codex")); chmodSync(join(bin, "codex"), 0o755);
-  seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, "codex") };
+  installFakeCodexGui(seed);
   const app = await launchApp(seed);
   try {
     const page = await app.firstWindow(), gui = page.locator(".aya-conversation");
@@ -129,5 +126,5 @@ test("snippets work in a conversation GUI, including a running agent's queue", a
     await drawer.getByTestId("snippet-item").filter({ hasText: "Send request" }).click();
     await expect(prompt).toHaveValue("widgets");
     await expect(gui.getByRole("alert")).toContainText("The snippet was added to your message");
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

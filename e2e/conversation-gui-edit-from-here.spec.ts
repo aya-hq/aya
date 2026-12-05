@@ -1,4 +1,4 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, closeAndWait, cleanUpSeeded } from './fixtures';
 import { seedEnv } from './helpers/seed';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -59,7 +59,7 @@ test('Claude: Edit from here rewinds the session, reverts checkpointed files and
     await expect(gui.locator('article.user')).toHaveCount(2);
     await expect(gui.locator('.aya-gui-messages')).not.toContainText('gamma');
     await sendAndWait(gui, 'Claude', 'note zeta', 'I remember: alpha, delta, zeta');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('Claude: Enter while editing sends the edit, never a decline note for a pending subagent approval', async () => {
@@ -84,7 +84,7 @@ test('Claude: Enter while editing sends the edit, never a decline note for a pen
     await expect(approval).toBeVisible();
     await expect(bar).toBeVisible();
     await expect(gui.locator('.aya-gui-messages')).not.toContainText('↳ note delta');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('Codex: Edit from here reverts the thread and restores the worktree from its snapshot', async () => {
@@ -120,7 +120,7 @@ test('Codex: Edit from here reverts the thread and restores the worktree from it
     expect(readFileSync(join(wt, 'one.txt'), 'utf8')).toBe('1');
     expect(readFileSync(join(wt, 'README.md'), 'utf8')).toBe('readme\n');
     expect(existsSync(join(main, 'one.txt'))).toBe(false);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); rmSync(repo, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); rmSync(repo, { recursive: true, force: true }); }
 });
 
 test('Edit from here offers no file revert outside a worktree, and Cancel keeps the conversation', async () => {
@@ -140,5 +140,5 @@ test('Edit from here offers no file revert outside a worktree, and Cancel keeps 
     await expect(bar).toHaveCount(0);
     await expect(gui.locator('article.user')).toHaveCount(2);
     await sendAndWait(gui, 'Codex', 'note gamma', 'I remember: alpha, beta, gamma');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

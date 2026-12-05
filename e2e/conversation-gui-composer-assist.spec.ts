@@ -1,7 +1,7 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedEnv } from './helpers/seed';
 import { seedCodexGui } from './helpers/codex-gui';
-import { copyFileSync, chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 
 // The fakes are copied without an extension; newer Node versions would load them as ES modules.
 const commonJs = (dir: string) => writeFileSync(join(dir, 'package.json'), '{"type":"commonjs"}');
@@ -111,7 +111,7 @@ test('Claude: suggested next prompt, context meter, skills picker and restart', 
     await expect(prompt).toHaveAttribute('placeholder', 'Message Claude… (/ for commands, $ for skills)');
     await prompt.focus(); await prompt.press('Tab');
     await expect(prompt).toHaveValue('');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('Codex: sampled next prompt, token-usage meter, $skills and /restart', async () => {
@@ -152,5 +152,5 @@ test('Codex: sampled next prompt, token-usage meter, $skills and /restart', asyn
     await expect(meter).toHaveText('25%');
     await prompt.fill('$fake-deploy now'); await prompt.press('Enter');
     await expect(gui.locator('article').filter({ hasText: 'Skill ran: $fake-deploy now' })).toBeVisible();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
