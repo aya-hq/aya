@@ -1169,6 +1169,8 @@ export interface AyaApi {
   onShortcut(handler: (action: string) => void): () => void;
   onOpenProject(handler: (directory: string) => void): () => void;
   openProjectDone(directory: string): void;
+  /** The page could not open `directory`; a window move waiting on it gives up. */
+  openProjectFailed(directory: string): void;
 
   /** Fired when something outside the app edits one of the watched config files
    *  under ~/.aya/, so the renderer can reload that slice instead of

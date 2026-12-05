@@ -92,7 +92,7 @@ import { launchBlockOf,launchHoldOf,launchNoteOf,launchUnsure } from "./launch-m
 import { quietWhenTesting,restartDialog } from "./native-ui-text";
 import { openExternalUrl } from "./navigation";
 import { watchOmarchyTheme } from "./omarchy";
-import { confirmOpen,dispatchOpenProject,findDirInArgv,logOpenFailure } from "./open-delivery";
+import { confirmOpen,deliverConfirmedOpen,dispatchOpenProject,failOpen,findDirInArgv,logOpenFailure } from "./open-delivery";
 import {
 	createPaneBriefDeps,
 	loginShellEnv,
@@ -340,8 +340,7 @@ const teamPaneHost: PaneHost = {
   paneAlive: paneAliveOf((terminalId) => ptyHost.getSize(terminalId), startingHold),
   // The window that shows the project adds the tabs; main picked their ids.
   openPanes: (projectSlug, panes) => {
-    const windowId = windowSlices.windowOf(projectSlug);
-    return askWindowToOpenPanes(windowId === null ? null : BrowserWindow.fromId(windowId), paneOpens, projectSlug, panes, !windowProjects.bootProjectsLoaded);
+    return askWindowToOpenPanes(projectWindow(projectSlug), paneOpens, projectSlug, panes, !windowProjects.bootProjectsLoaded);
   },
   newPaneId,
   expectRoles: (roles) => expectPaneRoles(roles),
@@ -404,10 +403,11 @@ const windows = createAyaWindows({
 });
 const { ayaWindows, focusedAyaWindow, eachAyaWindow, createWindow, openNewWindow, createWindowOnce, windowForOpen, isAyaFullScreen, setAyaFullScreen, toggleAyaFullScreen } = windows;
 const { windowSlices, projectStateForWindow } = windowProjects;
+/** The window that shows a project, if any. */
+const projectWindow = (slug: string) => { const id = windowSlices.windowOf(slug); return id === null ? null : BrowserWindow.fromId(id); };
 const handoverDisplays=new HandoverDisplays(async id=>{
   const project=(await listProjects()).find(p=>p.tabs.some(tab=>tab.id===id));
-  const windowId=project?windowSlices.windowOf(project.slug):null;
-  return windowId===null?null:BrowserWindow.fromId(windowId)?.webContents??null;
+  return project?projectWindow(project.slug)?.webContents??null:null;
 },(event,fields)=>diagnosticsLog.append(event,fields),(id,generation,token)=>ptyHost.acknowledgeHandoverDisplay(id,generation,token));
 ptyHost.enableCrashRecovery({
   restored:panes=>handoverDisplays.installRecovery(panes),
@@ -868,8 +868,9 @@ function registerIpc(): TeamRunner {
     windows: () => ayaWindows,
     activeProjectOf: (id) => windowSlices.activeProjectOf(id),
     openNewWindow,
-    openProjectIn: (win, dir) => void dispatchOpenProject({ window: win }, dir).catch(logOpenFailure(dir)),
+    openProjectIn: deliverConfirmedOpen,
     confirmOpen,
+    failOpen,
     isFullScreen: isAyaFullScreen,
     setFullScreen: setAyaFullScreen,
   });
@@ -1232,9 +1233,7 @@ app.whenReady().then(async () => {
     teamPanes: teamPaneDeps(teamDeps, teamPaneHost, teamRunner),
     // The window that shows the project owns its tabs, as for an open.
     changePane: (projectSlug, paneId, change) => {
-      const windowId = windowSlices.windowOf(projectSlug);
-      const win = windowId === null ? null : BrowserWindow.fromId(windowId);
-      return askProjectWindow(win, paneOpens, projectSlug, (w, requestId) => w.webContents.send("panes:change", { requestId, projectSlug, paneId, change }), !windowProjects.bootProjectsLoaded);
+      return askProjectWindow(projectWindow(projectSlug), paneOpens, projectSlug, (w, requestId) => w.webContents.send("panes:change", { requestId, projectSlug, paneId, change }), !windowProjects.bootProjectsLoaded);
     },
     onRequest: (request, caller) => {
       // Aya's own automatic-status hooks call `aya status` from inside every
