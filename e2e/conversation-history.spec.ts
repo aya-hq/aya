@@ -1,6 +1,6 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedEnv } from './helpers/seed';
-import { mkdirSync, copyFileSync, chmodSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, copyFileSync, chmodSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 test('long tool activity scrolls internally while its collapse heading stays reachable', async () => {
@@ -35,7 +35,7 @@ test('long tool activity scrolls internally while its collapse heading stays rea
     await expect(gui.getByText('Saved locally', { exact: true })).toBeVisible();
     await window.reload();
     await expect(gui.locator('article.assistant')).toContainText('x'.repeat(999) + 'last chunk');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('conversation history pages and searches older entries beyond the first hundred', async () => {
@@ -65,5 +65,5 @@ test('conversation history pages and searches older entries beyond the first hun
     await expect(picker.getByRole('button', { name: /Oldest hidden needle/ })).toBeVisible();
     await picker.getByRole('textbox', { name: 'Search conversations' }).fill('no matching conversation');
     await expect(picker.getByText('No saved conversations match.')).toBeVisible();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

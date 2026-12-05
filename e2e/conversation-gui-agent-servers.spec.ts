@@ -1,7 +1,7 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedCodexGui } from './helpers/codex-gui';
 import { seedEnv } from './helpers/seed';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 
@@ -45,7 +45,7 @@ test('a conversation agent\'s local server is listed with its port, opens throug
     await openAndStop(window, seed.root, Number(port), pid);
   } finally {
     if (pid && alive(pid)) process.kill(pid, 'SIGKILL');
-    await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true });
+    await cleanUpSeeded(seed, app);
   }
 });
 
@@ -68,6 +68,6 @@ setInterval(() => {}, 1000);
     await openAndStop(window, seed.root, started.port, pid);
   } finally {
     if (pid && alive(pid)) process.kill(pid, 'SIGKILL');
-    await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true });
+    await cleanUpSeeded(seed, app);
   }
 });

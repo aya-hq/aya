@@ -1,4 +1,4 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedCodexGui } from './helpers/codex-gui';
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
@@ -77,7 +77,7 @@ test('GUI video plays MP4/WebM, seeks, exports and survives reload without its o
     const reloaded = gui.frameLocator('iframe[title="Local video"]');
     await reloaded.locator('#mp4').evaluate((v: HTMLVideoElement) => { v.src = 'https://blocked.invalid/clip.mp4'; v.load(); });
     await expect(reloaded.getByRole('alert').filter({ hasText: 'media URL is blocked' })).toBeVisible();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('TUI HTML resolves video beside its input file and plays in the isolated preview', async ({ app, seeded }) => {

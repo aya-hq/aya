@@ -1,7 +1,7 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedEnv } from './helpers/seed';
 import { seedCodexGui } from './helpers/codex-gui';
-import { mkdirSync, copyFileSync, chmodSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, copyFileSync, chmodSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /** The fakes are CommonJS scripts without an extension: keep a stray package.json in /tmp from making them ESM. */
@@ -46,7 +46,7 @@ test('a Claude subagent shows what its command prints and stops from its own row
     const printed = await activity.locator('pre').textContent();
     await page.waitForTimeout(500);
     await expect(activity.locator('pre')).toHaveText(printed ?? '');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('Stop also stops a Claude background subagent after its turn ended', async () => {
@@ -67,7 +67,7 @@ test('Stop also stops a Claude background subagent after its turn ended', async 
     await expect(gui.getByRole('region', { name: 'Tool activity details' })).toContainText('■ Subagent (general-purpose): Print ticks');
     await expect(gui.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
     await expect(gui.locator('article.assistant')).toHaveCount(1);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a new turn keeps a running background subagent: its row, its Stop and the status count', async () => {
@@ -89,7 +89,7 @@ test('a new turn keeps a running background subagent: its row, its Stop and the 
     await expect(activity).toContainText('■ Subagent (general-purpose): Print ticks');
     await expect(activity.getByText(/Subagent \(general-purpose\): Print ticks/)).toHaveCount(1);
     await expect(turnStatus).not.toHaveText(/working in the background/);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('restarting the agent session drops its pending approvals and interrupts its background subagents', async () => {
@@ -114,7 +114,7 @@ test('restarting the agent session drops its pending approvals and interrupts it
     // Nothing from the old session holds the queue: a new message starts a turn.
     await prompt.fill('continue'); await prompt.press('Enter');
     await expect(gui.locator('article.assistant').last()).toContainText('Continuing where I left off.');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a Codex subagent runs while its thread works and stops from its own row', async () => {
@@ -133,5 +133,5 @@ test('a Codex subagent runs while its thread works and stops from its own row', 
     await activity.getByRole('button', { name: 'Stop Subagent: Watch the build' }).click();
     await expect(activity).toContainText('■ Subagent: Watch the build');
     await expect(turnStatus).toHaveText('Turn complete');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

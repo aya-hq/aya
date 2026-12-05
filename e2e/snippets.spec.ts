@@ -1,6 +1,6 @@
-import { test, expect, launchApp, closeAndWait } from "./fixtures";
+import { test, expect, launchApp, cleanUpSeeded } from "./fixtures";
 import { seedEnv } from "./helpers/seed";
-import { chmodSync, copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 // The snippet drawer end to end: it opens from the pane header, shows the
@@ -129,5 +129,5 @@ test("snippets work in a conversation GUI, including a running agent's queue", a
     await drawer.getByTestId("snippet-item").filter({ hasText: "Send request" }).click();
     await expect(prompt).toHaveValue("widgets");
     await expect(gui.getByRole("alert")).toContainText("The snippet was added to your message");
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

@@ -1,7 +1,7 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { fireShortcut } from './helpers/shortcut';
 import { seedEnv } from './helpers/seed';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
@@ -80,7 +80,7 @@ test('image source changes show errors and retry; repaired artifact revisions re
     await expect(gui.getByRole('status', { name: 'Turn status' })).toContainText('is working');
     await gui.getByRole('button', { name: 'Stop', exact: true }).click();
     await expect(gui.getByRole('status', { name: 'Turn status' })).toHaveText('Interrupted');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('split separator supports keyboard resizing and limits', async ({ window }) => {

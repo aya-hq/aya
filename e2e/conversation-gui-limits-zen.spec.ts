@@ -1,7 +1,7 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedEnv } from './helpers/seed';
 import { seedCodexGui } from './helpers/codex-gui';
-import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 function seedClaudeGui(resetSeconds: number) {
@@ -54,7 +54,7 @@ test('a Claude usage limit shows Limited; Snooze keeps it quiet until the reset 
     await limited.getByRole('button', { name: 'Continue now' }).click();
     await expect(gui.locator('article.assistant').last()).toContainText('Continuing where I left off.');
     await expect(limited).toHaveCount(0);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a Codex usage limit: Resume at reset survives a reload and sends "continue" at the reset', async () => {
@@ -85,7 +85,7 @@ test('a Codex usage limit: Resume at reset survives a reload and sends "continue
     await expect(gui.locator('article.assistant').last()).toContainText('Continuing where I left off.');
     await expect(limited).toHaveCount(0);
     await expect(turnStatus).toHaveText('Turn complete');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('tool calls can be hidden, Zen shows only your messages and final replies, and screen readers hear the turn', async () => {
@@ -164,5 +164,5 @@ test('tool calls can be hidden, Zen shows only your messages and final replies, 
     await gui.getByRole('button', { name: 'Conversation view' }).click();
     await gui.getByRole('menuitemcheckbox', { name: /Zen mode/ }).click();
     await expect(gui.getByText('Let me look at the project first.')).toBeVisible();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
