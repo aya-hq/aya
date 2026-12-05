@@ -24,11 +24,9 @@ function sendOpen(webContents: OpenTarget["webContents"], dir: string): void {
   webContents.send("open-project", dir);
 }
 
-/** The page finished creating (or refused) the project `dir`; it need not be sent again. */
+/** The page opened the project `dir`; no open of it, an earlier one that failed included, need be sent again. */
 export function confirmOpen(webContents: object, dir: string): void {
-  const list = unconfirmed.get(webContents) ?? [];
-  const at = list.indexOf(dir);
-  if (at !== -1) list.splice(at, 1);
+  unconfirmed.set(webContents, (unconfirmed.get(webContents) ?? []).filter((pending) => pending !== dir));
 }
 
 export function replayOpensOnLoad(win: Pick<BrowserWindow, "webContents">): void {
