@@ -12,13 +12,18 @@ import { recordConfigWrite } from "./config-echo";
 import { atomicTempPath } from "./atomic-temp";
 export { atomicTempPath, TMP_SUFFIX } from "./atomic-temp";
 
+/** Permission bits of st_mode (rwx for owner, group, others plus setuid, setgid, sticky). */
+const PERMISSION_BITS = 0o7777;
+
+/** `mode`, else the mode of the file being replaced, is set exactly (umask aside) before the rename: a new inode
+ *  must not widen a 0600 file to the umask default. A file that did not exist gets the umask default. */
 export async function writeFileAtomic(
   filePath: string,
   data: string,
   mode?: number,
 ): Promise<void> {
-  const dir = path.dirname(filePath);
-  await fs.mkdir(dir, { recursive: true });
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  mode ??= await fs.stat(filePath).then(s => s.mode & PERMISSION_BITS, () => undefined);
   // Embed PID + a random suffix in case two callers race on the same path
   // (shouldn't happen given the single-instance lock, but defensive). Use a
   // secure RNG so the temp path isn't predictable (symlink-attack hygiene).
@@ -27,17 +32,14 @@ export async function writeFileAtomic(
     // "wx": the temp file is created here or not at all. A file or symlink planted at the (random) temp path is an
     // error, never followed, so a save cannot write through it to somewhere else.
     await fs.writeFile(tmpPath, data, { mode, flag: "wx" });
+    if (mode !== undefined) await fs.chmod(tmpPath, mode);
     await fs.rename(tmpPath, filePath);
     // Remember what we just wrote so the config watcher can tell our own
     // saves apart from edits made outside the app (see config-echo.ts).
     recordConfigWrite(filePath, data);
   } catch (err) {
     // Best effort: clean up the tmp file if the rename never happened.
-    try {
-      await fs.unlink(tmpPath);
-    } catch {
-      // ignore
-    }
+    await fs.unlink(tmpPath).catch(() => {});
     throw err;
   }
 }

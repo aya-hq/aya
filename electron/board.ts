@@ -492,7 +492,8 @@ async function saveBoardUnlocked(
   if (Buffer.byteLength(text, "utf8") > MAX_BOARD_FILE_BYTES) {
     throw new Error("The Kanban board is too large to save.");
   }
-  await writeFileAtomic(filePath, text, useRepo ? 0o644 : 0o600);
+  // A repo board keeps the mode it has, a new one the umask default; a user board is owner-only.
+  await writeFileAtomic(filePath, text, useRepo ? undefined : 0o600);
   const notices = await displayBoardNotices(ayaHome, project.slug);
   return {
     version: BOARD_FORMAT_VERSION,

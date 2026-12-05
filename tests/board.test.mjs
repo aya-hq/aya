@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { envWithoutAya } from "./helpers/env.mjs";
@@ -159,6 +159,7 @@ test("board defaults to user config and prioritizes .aya/board.json when present
 
 test("exportBoardToRepo promotes user board into .aya/board.json", async () => {
   const fx = makeFixture();
+  const umask = process.umask(0o077);
   try {
     await addBoardCard(fx.home, fx.project, { title: "Promote me" });
     const exported = await exportBoardToRepo(fx.home, fx.project);
@@ -168,7 +169,12 @@ test("exportBoardToRepo promotes user board into .aya/board.json", async () => {
     assert.equal(exported.cards[0].title, "Promote me");
     const disk = JSON.parse(readFileSync(join(fx.repoDir, ".aya", "board.json"), "utf8"));
     assert.equal(disk.cards[0].title, "Promote me");
+    assert.equal(statSync(exported.filePath).mode & 0o777, 0o600, "a private umask stays private");
+    chmodSync(exported.filePath, 0o644);
+    await addBoardCard(fx.home, fx.project, { title: "Edit a shared board" });
+    assert.equal(statSync(exported.filePath).mode & 0o777, 0o644, "a repo board keeps the mode it has");
   } finally {
+    process.umask(umask);
     fx.cleanup();
   }
 });

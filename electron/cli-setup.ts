@@ -5,7 +5,7 @@ import type { App } from "electron";
 import { accessSync, constants as fsConstants, promises as fs, statSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { TMP_SUFFIX } from "./atomic-write";
+import { writeFileAtomic } from "./atomic-write";
 import {
   type AyaCopy,
   ayaShimTargets,
@@ -132,19 +132,10 @@ export async function ayaCopiesOnPath(): Promise<AyaCopy[]> {
   return copies;
 }
 
-export async function writeCliShim(target: string, script: string): Promise<void> {
-  // Temp file + rename: a failed write can't leave a truncated, dead shim, and
-  // rename replaces the entry itself instead of writing through a link.
-  const tmp = `${target}.aya-${process.pid}${TMP_SUFFIX}`;
-  try {
-    await fs.writeFile(tmp, script, { mode: EXECUTABLE_FILE_MODE });
-    await fs.chmod(tmp, EXECUTABLE_FILE_MODE);
-    await fs.rename(tmp, target);
-  } catch (err) {
-    await fs.rm(tmp, { force: true }).catch(() => {});
-    throw err;
-  }
-}
+// Temp file + rename: a failed write can't leave a truncated, dead shim, and
+// rename replaces the entry itself instead of writing through a link.
+export const writeCliShim = (target: string, script: string): Promise<void> =>
+  writeFileAtomic(target, script, EXECUTABLE_FILE_MODE);
 
 export function createCliSetup(deps: CliSetupDeps) {
   function cliInstallDir() {
@@ -199,7 +190,6 @@ export function createCliSetup(deps: CliSetupDeps) {
         message: `${target} exists and was not installed by Aya - move it away, then click Reinstall.`,
       };
     }
-    await fs.mkdir(installDir, { recursive: true });
     const script = freshCliShim();
     await writeCliShim(target, script);
     // Aya Dev writes a shim aimed at this checkout; spreading it to the user's

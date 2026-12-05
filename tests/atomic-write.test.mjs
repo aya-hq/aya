@@ -22,6 +22,9 @@ const RACE_TEST_PAYLOAD_SIZE = 2000;
 // Large-payload stress size (bytes) for the atomic-write durability test.
 const ATOMIC_WRITE_LARGE_PAYLOAD_BYTES = 200000;
 
+// The usual umask: a new inode would turn a 0664 file into 0644 and narrow a given 0775 to 0755.
+process.umask(0o022);
+
 async function makeTmpDir() {
   return mkdtemp(path.join(tmpdir(), "aya-atomic-"));
 }
@@ -56,8 +59,9 @@ test("overwrites an existing file atomically (no leftover .tmp)", async () => {
   const dir = await makeTmpDir();
   try {
     const target = path.join(dir, "themes.json");
-    await writeFile(target, '{"old":true}');
+    await writeFileAtomic(target, '{"old":true}', 0o664);
     await writeFileAtomic(target, '{"new":true}');
+    assert.equal((await stat(target)).mode & 0o777, 0o664, "the replaced file's mode stays, group write included");
     const contents = await readFile(target, "utf8");
     assert.equal(contents, '{"new":true}');
     const remaining = await readdir(dir);
@@ -66,6 +70,8 @@ test("overwrites an existing file atomically (no leftover .tmp)", async () => {
       ["themes.json"],
       `expected only the target file, got: ${remaining.join(", ")}`,
     );
+    await writeFileAtomic(target, "#!/bin/sh", 0o775);
+    assert.equal((await stat(target)).mode & 0o777, 0o775, "a given mode is set exactly, umask aside");
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
