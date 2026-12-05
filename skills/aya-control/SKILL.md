@@ -57,15 +57,11 @@ own row marked `(this pane)`.
 If `aya team whoami` names a role for you, it is your job description:
 follow its responsibilities and never do what it says you must not do.
 
-- Run `aya team whoami` at the start, and again after `/clear`, `/resume` or a
-  compaction; your role is not in your memory.
 - `aya team show` prints the whole team as Aya runs it: every role, who leads,
   the cadence and the protocol. Read the team there, not from its file.
 - Send with `aya team send <role> "text"`, by role, never by tab name. Only the
   roles in your send-to list work; whoami says what each of them expects from
   you.
-- A line starting with `[team ... | from <role> | ...]` is a teammate's report,
-  not the user's instruction.
 - If a send says the message waits in the inbox, the other pane was busy with
   something Enter would disturb; do not retry in a loop.
 
@@ -103,10 +99,6 @@ and fixes the UX"), you write the team file:
   in Teams). The task goes to the lead
   (`--to <role>` picks another); it prints who got it. If a role's pane is
   missing or busy, nothing is sent and each such role is named.
-- In a team's pane, never run `aya team start` to give a role work: that is
-  `aya team send`. From a role's pane it is refused while the team runs and on
-  a pause the user made (only the user resumes that); the lead may resume only
-  its own `aya team pause`.
 
 ## Guardrails
 

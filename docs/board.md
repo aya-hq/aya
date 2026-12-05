@@ -19,8 +19,7 @@ Use a column ID or its quoted title. Specify exactly one of `--before` or
 
 The order is saved in the existing board file: `.aya/board.json` when present in
 the project, otherwise `~/.aya/boards/<project-slug>.json`. Reordering keeps cards
-in their columns and preserves their content, timestamps and claims. New cards
-without an explicit column go into the current first column.
+in their columns and preserves their content, timestamps and claims.
 
 ## Withdrawing an agent's task
 
@@ -90,7 +89,11 @@ What each column means and the rules Aya enforces: `aya board columns`. A claim 
 
 Decided 2026-12-05, for people and agents writing cards; Aya does not check them, and no default changes.
 
-Verdicts, given after checking the problem a card describes on origin/main: confirmed (the problem exists there), partly (it exists, but not as described: narrow the description to what still exists), stale (it no longer exists: remove the card, or move it to Done with a note), rejected (it does not reproduce).
+Verdicts, given after checking the problem a card describes on origin/main:
+- confirmed: the problem exists there.
+- partly: it exists, but not as described; narrow the description to what still exists.
+- stale: it no longer exists; remove the card, or move it to Done with a note.
+- rejected: it does not reproduce.
 
 Done: a card goes to Done when its work is accepted; one with an Acceptance criterion only when it holds and the card names the test, commit or PR that shows it; a stale card with the note that says why. A card can split its work into Required, Nice to have and an Acceptance criterion; the aya-control skill tells agents how to read them.
 
