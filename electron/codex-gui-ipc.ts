@@ -438,7 +438,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       editingPanels.add(key);
       try { return await editFromHere(entry, value, snapshots.get(key)); } finally { editingPanels.delete(key); }
     }
-    // A Stop pressed while a send is still taking its snapshots waits for the agent to be called, so it stops that turn.
+    // A Stop waits for every send of the pane still taking its snapshots, one sent while a turn runs too, so it stops the turn they start.
     if (action === 'interrupt') { await Promise.all(startingSends.get(key) ?? []); return entry.session.interrupt(); }
     if (action === 'stop-subagent') { if (!entry.session.stopSubagent) throw Error('This agent cannot stop a single subagent'); return entry.session.stopSubagent(value); }
     if (action === 'read-linked-file') return readWorkspaceFile(entry.cwd, value);
