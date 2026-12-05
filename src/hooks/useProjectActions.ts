@@ -10,9 +10,9 @@ import { cancelPendingTerminalAttach } from "../pending-terminal-attach";
 import {
   activeProjectAfterClose,
   dedupeSlugs,
-  defaultTabName,
   mergeGitInfo,
   uniqueProjectName,
+  withFirstTab,
   type MissingDirEntry,
   type NewProjectModalState,
 } from "../project-helpers";
@@ -24,9 +24,7 @@ import {
   type ProjectGitInfo,
   type RemoteProjectCreateResult,
   type TerminalState,
-  type WorkingTab,
 } from "../types";
-import { uuid } from "../uuid";
 import { terminalKillRefusal } from "../terminal-kill-refusal";
 
 interface ProjectActionsOptions {
@@ -356,13 +354,8 @@ export function useProjectActions({
     async (name: string, directory: string) => {
       try {
         const project = await window.aya.createProject(name, directory);
-        const fallbackPreset = presetsRef.current[0] ?? BUILTIN_SHELL;
-        const shellTab: WorkingTab = {
-          id: uuid(),
-          presetId: fallbackPreset.id,
-          name: defaultTabName(fallbackPreset),
-        };
-        const withTabs: ProjectConfig = { ...project, tabs: [shellTab] };
+        const withTabs = withFirstTab(project, presetsRef.current[0] ?? BUILTIN_SHELL);
+        const [shellTab] = withTabs.tabs;
         void window.aya.updateProject(withTabs);
         setAllProjects((prev) => [...prev, withTabs]);
         setTerminals((prev) => ({
@@ -391,9 +384,13 @@ export function useProjectActions({
       } catch (err) {
         // A replayed aya open after a reload: the old page's create of this directory can reach main after this page
         // read the project list, so the name is taken by the very project to open.
-        const existing = (await window.aya.listProjects()).find((p) => !p.remote && p.directory === directory);
-        if (existing) {
-          setAllProjects((prev) => (prev.some((p) => p.slug === existing.slug) ? prev : [...prev, existing]));
+        // A failed lookup falls through to the create's own error. The old page may be gone before it gave the project
+        // its first tab, so that is added here.
+        const found = (await window.aya.listProjects().catch(() => [])).find((p) => !p.remote && p.directory === directory);
+        if (found) {
+          const existing = withFirstTab(found, presetsRef.current[0] ?? BUILTIN_SHELL);
+          if (existing !== found) void window.aya.updateProject(existing);
+          setAllProjects((prev) => [...prev.filter((p) => p.slug !== existing.slug), existing]);
           await openKnownProject(existing);
           setNewProjectModal(null);
           return true;
