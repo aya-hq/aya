@@ -93,15 +93,35 @@ test("Aya Web saves the project state through the window handler, inside its tra
 test("an Aya Web save goes over the disk with only what the client changed since the state it sent as its base", async () => {
   const { call } = setup(), { saveProjectState } = await import("../dist-electron/config.js");
   const base = { version: 1, order: ["a", "b", "c"], open: ["a", "b"], recent: ["a"], activeProject: "a", activeTab: { a: "1", b: "2" }, singleView: {} };
-  // Since the client read it, a window closed b and opened d, chose another pane in b, and made d active.
-  await saveProjectState({ ...base, order: ["a", "b", "c", "d"], open: ["a", "d"], activeProject: "d", activeTab: { a: "1", b: "3" } });
+  // Since the client read it, a window closed b and opened d, chose another pane in b, made d active and showed one
+  // pane of d.
+  await saveProjectState({ ...base, order: ["a", "b", "c", "d"], open: ["a", "d"], activeProject: "d", activeTab: { a: "1", b: "3" }, singleView: { d: "6" } });
   // The client meanwhile reordered, closed a, chose another pane in a and dropped b's, and showed one pane of c.
   const mine = { ...base, order: ["c", "b", "a"], open: ["b"], activeTab: { a: "4" }, singleView: { c: "5" } };
   await call("projects:save-state", { sender: null }, mine, base);
   assert.deepEqual(await call("projects:state", { sender: null }), {
-    ...base, order: ["c", "b", "a", "d"], open: ["d"], activeProject: "d", activeTab: { a: "4" }, singleView: { c: "5" },
+    ...base, order: ["c", "b", "a", "d"], open: ["d"], activeProject: "d", activeTab: { a: "4" }, singleView: { d: "6", c: "5" },
   });
   // Without a base (a raw WebSocket client, the remote server path) the whole state is written, as before.
   await call("projects:save-state", { sender: null }, mine);
   assert.deepEqual(await call("projects:state", { sender: null }), { ...mine, activeProject: "a" });
+});
+
+test("Aya Web keeps the base it sends until a save of the project state succeeds", async () => {
+  const { createWebAya } = createRequire(import.meta.url)("../dist-test/web/bridge.js");
+  const bases = [];
+  const aya = createWebAya({
+    hello: {},
+    invoke: async (channel, args) => {
+      if (channel === "projects:state") return "read";
+      bases.push(args[1]);
+      if (bases.length === 1) throw new Error("disk full");
+    },
+    onEvent: () => () => {},
+  });
+  await aya.listProjectState();
+  await assert.rejects(aya.saveProjectState("closed x"), /disk full/);
+  await aya.saveProjectState("closed x");
+  await aya.saveProjectState("closed y");
+  assert.deepEqual(bases, ["read", "read", "closed x"]);
 });

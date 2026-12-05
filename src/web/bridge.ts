@@ -117,11 +117,7 @@ export function createWebAya(transport: WebTransport): AyaApi {
 
     listProjects: inv("projects:list"),
     listProjectState: () => inv("projects:state")().then((state) => (stateBase = state)),
-    saveProjectState: (state) => {
-      const base = stateBase;
-      stateBase = state;
-      return inv("projects:save-state")(state, base);
-    },
+    saveProjectState: (state) => inv("projects:save-state")(state, stateBase).then(() => void (stateBase = state)),
     listDiffComments: inv("diff-comments:list"),
     addDiffComment: inv("diff-comments:add"),
     editDiffComment: inv("diff-comments:edit"),
