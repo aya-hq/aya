@@ -146,8 +146,40 @@ export const PaneGrid = memo(function PaneGrid({
       .map((t) => ({ id: t.id, name: t.name })), []);
   // Per-preset theme override (set in Settings) wins over the global active
   // theme. Missing override → fall back to the default the user picked.
+  // Missing theme entirely → fallback.
   const themeColorsFor = (preset: Preset): ThemeColors =>
     (preset.themeId ? themes.find((th) => th.id === preset.themeId)?.colors : undefined) ?? skinThemeColors ?? activeThemeColors;
+  // What every view of a terminal gets: a terminal or a conversation, shown or hidden.
+  const paneProps = (t: TerminalState, preset: Preset) => ({
+    terminal: t,
+    preset,
+    snippets,
+    onOpenSettings: openSettings,
+    onCloseFind: closeFindPane,
+  });
+  // What a view shown in a pane gets on top.
+  const shownPaneProps = (t: TerminalState) => ({
+    snippetsOpen: snippetDrawerTerminalId === t.id,
+    onSnippetsOpenChange: (open: boolean) => setSnippetDrawerTerminalId(open ? t.id : null),
+    findOpen: findInPaneFor === t.id,
+    headerSlot,
+  });
+  // What a TerminalView gets whether it is shown in a pane or kept running hidden.
+  const sharedTerminalProps = (t: TerminalState, project: ProjectConfig | null, preset: Preset) => ({
+    ...paneProps(t, preset),
+    ...terminalSpawn(project, preset, t, resumePanes, homeDir),
+    cwd: project?.remote ? homeDir : t.cwd,
+    lastActivity: lastActivityRef.current[t.id],
+    fontFamily: effectiveTerminalFontFamily,
+    fontSize,
+    themeColors: themeColorsFor(preset),
+    onCloseProject: closeProject,
+    onRequestRestart: () => restartTerminal(t.id),
+    onSpawnFailure,
+    restartTrigger: restartTriggers[t.id] ?? 0,
+    macOptionKeyMode,
+    onSwitchMode: onSwitchToConversation && paneCanSwitchMode(preset, !!project?.remote) ? (force?: boolean) => onSwitchToConversation(t.id, force) : undefined,
+  });
   return (
     <div className={`aya-panes ${isSplit ? "aya-panes--split" : ""}`}>
       {paneRects.map(({ leafId, terminalId, rect }) => {
@@ -164,7 +196,9 @@ export const PaneGrid = memo(function PaneGrid({
             <div
               key={`empty-${leafId}`}
               style={paneStyle}
-              className={`aya-pane aya-pane-empty ${activeLeafId === leafId ? "aya-pane-empty--active" : ""}`}
+              className={`aya-pane aya-pane-empty ${
+                activeLeafId === leafId ? "aya-pane-empty--active" : ""
+              }`}
               onClick={activatePane}
             >
               <div className="aya-pane-header">
@@ -176,6 +210,15 @@ export const PaneGrid = memo(function PaneGrid({
                       className="aya-pane-close"
                       aria-label="Close pane"
                       title="Close pane"
+                      style={{
+                        background: "transparent",
+                        border: 0,
+                        color: "var(--aya-pane-subtle)",
+                        cursor: "pointer",
+                        fontSize: 15,
+                        lineHeight: 1,
+                        padding: "0 2px",
+                      }}
                       onClick={(event) => {
                         event.stopPropagation();
                         unsplitLeaf(activeProjectId, leafId);
@@ -252,37 +295,20 @@ export const PaneGrid = memo(function PaneGrid({
         }
         return paneMode(preset, terminal, !!activeProject?.remote) === "gui" ? null : (
           <LocalErrorBoundary key={terminal.id} label="Terminal" className={errorPaneClass} onActivate={activatePane} style={paneStyle}><TerminalView
+            {...sharedTerminalProps(terminal, activeProject, preset)}
+            {...shownPaneProps(terminal)}
             paneStyle={paneStyle}
-            terminal={terminal}
-            preset={preset}
-            {...terminalSpawn(activeProject, preset, terminal, resumePanes, homeDir)}
-            snippets={snippets}
-            snippetsOpen={snippetDrawerTerminalId === terminal.id}
-            onSnippetsOpenChange={(open) =>
-              setSnippetDrawerTerminalId(open ? terminal.id : null)
-            }
             isVisible
-            headerSlot={headerSlot}
-            cwd={activeProject?.remote ? homeDir : terminal.cwd}
-            lastActivity={lastActivityRef.current[terminal.id]}
-            fontFamily={effectiveTerminalFontFamily}
-            fontSize={fontSize}
-            themeColors={themeColorsFor(preset)}
-            findOpen={findInPaneFor === terminal.id}
-            onCloseFind={closeFindPane}
             historySearchEnabled={
               harnessSearchEnabled && !activeProject?.remote
             }
-            onOpenSettings={openSettings}
-            onCloseProject={closeProject}
-            onRequestRestart={() => restartTerminal(terminal.id)}
-            onSpawnFailure={onSpawnFailure}
-            restartTrigger={restartTriggers[terminal.id] ?? 0}
-            macOptionKeyMode={macOptionKeyMode}
             isActivePane={activeSplit}
-            isActive={(!isSplit || activeSplit) && !anyOverlayOpen && closeFocusHold?.terminalId !== terminal.id}
+            isActive={
+              (!isSplit || activeSplit) &&
+              !anyOverlayOpen &&
+              closeFocusHold?.terminalId !== terminal.id
+            }
             onActivatePane={activatePane}
-            onSwitchMode={onSwitchToConversation && paneCanSwitchMode(preset, !!activeProject?.remote) ? (force) => onSwitchToConversation(terminal.id, force) : undefined}
             enableWebgl={!isSplit}
           /></LocalErrorBoundary>
         );
@@ -297,27 +323,11 @@ export const PaneGrid = memo(function PaneGrid({
         if (t.presetId === PRESET_ID_BOARD) return null;
         return paneMode(preset, t, !!project?.remote) === "gui" ? null : (
           <LocalErrorBoundary key={t.id} label="Terminal" className="aya-pane" style={{ display: "none" }}><TerminalView
-            terminal={t}
-            preset={preset}
-            {...terminalSpawn(project, preset, t, resumePanes, homeDir)}
-            snippets={snippets}
+            {...sharedTerminalProps(t, project, preset)}
             snippetsOpen={false}
             onSnippetsOpenChange={ignoreSnippetsOpenChange}
             isVisible={false}
-            cwd={project?.remote ? homeDir : t.cwd}
-            lastActivity={lastActivityRef.current[t.id]}
-            fontFamily={effectiveTerminalFontFamily}
-            fontSize={fontSize}
-            themeColors={themeColorsFor(preset)}
             findOpen={false}
-            onCloseFind={closeFindPane}
-            onOpenSettings={openSettings}
-            onCloseProject={closeProject}
-            onRequestRestart={() => restartTerminal(t.id)}
-            onSpawnFailure={onSpawnFailure}
-            restartTrigger={restartTriggers[t.id] ?? 0}
-            macOptionKeyMode={macOptionKeyMode}
-            onSwitchMode={onSwitchToConversation && paneCanSwitchMode(preset, !!project?.remote) ? (force) => onSwitchToConversation(t.id, force) : undefined}
             enableWebgl={false}
           /></LocalErrorBoundary>
         );
@@ -337,12 +347,8 @@ export const PaneGrid = memo(function PaneGrid({
               if (!guiRendererRecoveryInProgress()) void window.ayaGui?.invoke(terminal.id, 'dispose-pane').catch(error => console.error('Could not close failed conversation', error));
             }}
             style={pane ? paneStyleFromRect(isSplit, pane.rect) : { display: "none" }} onError={() => beginGuiPaneRecovery(terminal.id)}><ConversationView
-            terminal={terminal}
-            preset={preset}
-            snippets={snippets}
-            snippetsOpen={snippetDrawerTerminalId === terminal.id}
-            onSnippetsOpenChange={(open) => setSnippetDrawerTerminalId(open ? terminal.id : null)}
-            onOpenSettings={openSettings}
+            {...paneProps(terminal, preset)}
+            {...shownPaneProps(terminal)}
             hidden={!pane}
             paneStyle={pane ? paneStyleFromRect(isSplit, pane.rect) : undefined}
             isActivePane={activeSplit}
@@ -350,10 +356,7 @@ export const PaneGrid = memo(function PaneGrid({
             onActivatePane={activatePane}
             onReportStatus={onReportPaneStatus}
             listSiblingTerminals={listSiblingTerminals}
-            findOpen={findInPaneFor === terminal.id}
             onSwitchToTerminal={onSwitchToTerminal ? (sessionId) => onSwitchToTerminal(terminal.id, sessionId) : undefined}
-            onCloseFind={closeFindPane}
-            headerSlot={headerSlot}
           /></LocalErrorBoundary>
         );
       })}
