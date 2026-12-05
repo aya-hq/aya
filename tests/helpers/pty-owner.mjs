@@ -11,8 +11,7 @@ export const artifacts = ownerArtifactPaths(process.env.AYA_OWNER_ARTIFACT_DIR |
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function startOwner(executable = artifacts.executable) {
   const home = shortTmp("owner-"); fs.chmodSync(home, 0o700);
-  // Relative socket paths keep deep review worktrees below sockaddr_un's limit.
-  const socket = path.relative(process.cwd(), path.join(home, "o")), token = randomBytes(32);
+  const socket = path.join(home, "o"), token = randomBytes(32);
   const env = { PATH: "/usr/bin:/bin", HOME: home, AYA_HOME: home, LANG: "C", TERM: "xterm-256color" };
   const args = ["--socket", socket, "--token-fd", "3"];
   const owner = spawn(executable, args, { env, cwd: process.cwd(), stdio: ["ignore", "pipe", "pipe", "pipe"] });
