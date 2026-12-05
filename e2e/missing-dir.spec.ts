@@ -49,7 +49,7 @@ test("'Use home for now' dismisses the modal WITHOUT creating the directory", as
   expect(existsSync(seeded.missingDirPath!)).toBe(false);
 });
 
-const AGAIN = ". Choose Use home for now, or create the folder in Finder and choose Create folder again.";
+const AGAIN = ". Choose Use home for now, or create the folder and choose Create folder again.";
 
 test("a folder Aya may not create: a plain sentence, announced on every failure, focus back on the button", async ({ window, seeded }) => {
   const parent = dirname(seeded.missingDirPath!);

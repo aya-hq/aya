@@ -37,7 +37,7 @@ export function MissingDirModal({
       // The raw IPC error goes to the console; the dialog says only whether permission was the cause.
       console.error("Aya could not create the project folder:", err);
       const denied = /\b(EACCES|EPERM):/.test(String(err));
-      setError(`${denied ? "Aya doesn't have permission to create this folder" : "Aya could not create this folder"}. Choose Use home for now, or create the folder in Finder and choose Create folder again.`);
+      setError(`${denied ? "Aya doesn't have permission to create this folder" : "Aya could not create this folder"}. Choose Use home for now, or create the folder and choose Create folder again.`);
       setCreating(false);
     }
   };
