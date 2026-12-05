@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rename, rm, symlink } from 'node:fs/promises';
+import { appendFile, mkdtemp, mkdir, writeFile, rename, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { UsageLogParser, readUsageHistory, scanUsageHistory } from '../dist-electron/usage-history.js';
@@ -32,10 +32,6 @@ test('history deduplicates copied fork events and account aliases without return
     const result = await scanUsageHistory([{ provider: 'codex', home: root, label: 'Personal' }, { provider: 'codex', home: alias, label: 'Alias' }], 7);
     assert.equal(result.rows.length, 1); assert.equal(result.rows[0].input, 60); assert.equal(result.rows[0].cacheRead, 40); assert.equal(result.rows[0].output, 20);
     assert.equal(result.partial, false); assert.doesNotMatch(JSON.stringify(result), /PRIVATE_/);
-    // An unchanged file uses its parsed cache; modifying it invalidates that cache.
-    await writeFile(path.join(root, 'sessions', 'one.jsonl'), lines + '\n' + codex(150, 50, 30, new Date(Date.now() - 1).toISOString()));
-    const updated = await scanUsageHistory([{ provider: 'codex', home: root, label: 'Personal' }], 7);
-    assert.equal(updated.rows.reduce((sum, r) => sum + r.input + r.cacheRead + r.output, 0), 180);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -61,6 +57,7 @@ test('archived Codex sessions count without a sessions directory; a grown log is
     // The read line rewritten in place (same inode and length) is not read again, only the appended one; a new inode is.
     await writeFile(file, codex(900, 40, 20) + '\n' + codex(150, 50, 30) + '\n'); assert.equal(await total(), 180);
     await writeFile(file + '.new', codex(900, 40, 20) + '\n' + codex(150, 50, 30) + '\n\n'); await rename(file + '.new', file); assert.equal(await total(), 1100);
+    const half = codex(200, 60, 40); await appendFile(file, half.slice(0, half.length / 2)); assert.equal(await total(), 1100); await appendFile(file, half.slice(half.length / 2) + '\n'); assert.equal(await total(), 1160);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 test('cached partial files keep their missing-accounting warning on subsequent scans', async () => {
