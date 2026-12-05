@@ -12,6 +12,15 @@ const fresh = () => new TeamStore(mkdtempSync(join(tmpdir(), "aya-team-")));
 const done = (store) => rmSync(store.dir, { recursive: true, force: true });
 const logLine = (id, m) => `${JSON.stringify({ id, time: new Date(0).toISOString(), from: "a", to: "b", commit: null, text: "x", ...m })}\n`;
 const writeLog = (store, lines) => writeFileSync(join(store.dir, "log.jsonl"), lines.join(""));
+const storeTest = (name, fn) =>
+  test(name, async () => {
+    const store = fresh();
+    try {
+      await fn(store);
+    } finally {
+      done(store);
+    }
+  });
 
 // Every filesystem case creates its own directory. Keep per-store races and
 // their ordering inside each case; overlap work across independent stores.
@@ -100,18 +109,13 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
     }
   });
 
-  test("messages get increasing ids and the log is private", async () => {
-    const store = fresh();
-    try {
-      const a = await store.append({ from: "tester", to: "implementer", commit: "a1b2c3d", text: "one", delivered: false });
-      const b = await store.append({ from: "implementer", to: "tester", commit: null, text: "two", delivered: false });
-      assert.equal(a.id, 1);
-      assert.equal(b.id, 2);
-      assert.match(a.time, /^\d{4}-\d\d-\d\dT/);
-      assert.equal(statSync(join(store.dir, "log.jsonl")).mode & 0o777, 0o600);
-    } finally {
-      done(store);
-    }
+  storeTest("messages get increasing ids and the log is private", async (store) => {
+    const a = await store.append({ from: "tester", to: "implementer", commit: "a1b2c3d", text: "one", delivered: false });
+    const b = await store.append({ from: "implementer", to: "tester", commit: null, text: "two", delivered: false });
+    assert.equal(a.id, 1);
+    assert.equal(b.id, 2);
+    assert.match(a.time, /^\d{4}-\d\d-\d\dT/);
+    assert.equal(statSync(join(store.dir, "log.jsonl")).mode & 0o777, 0o600);
   });
 
   test("inbox shows a role's unread messages until it marks them read", async () => {
@@ -141,46 +145,31 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
     }
   });
 
-  test("concurrent appends never share an id", async () => {
-    const store = fresh();
-    try {
-      const sent = await Promise.all(
-        Array.from({ length: 20 }, (_, i) =>
-          store.append({ from: "tester", to: "implementer", commit: null, text: `m${i}`, delivered: false }),
-        ),
-      );
-      assert.equal(new Set(sent.map((m) => m.id)).size, 20);
-    } finally {
-      done(store);
-    }
+  storeTest("concurrent appends never share an id", async (store) => {
+    const sent = await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        store.append({ from: "tester", to: "implementer", commit: null, text: `m${i}`, delivered: false }),
+      ),
+    );
+    assert.equal(new Set(sent.map((m) => m.id)).size, 20);
   });
 
-  test("a team runs only after Start and until Pause", async () => {
-    const store = fresh();
-    try {
-      assert.equal((await store.state()).running, false);
-      await store.setPaused(false);
-      assert.equal((await store.state()).running, true);
-      await store.setPaused(true);
-      assert.deepEqual(await store.state(), { paused: true, running: false });
-    } finally {
-      done(store);
-    }
+  storeTest("a team runs only after Start and until Pause", async (store) => {
+    assert.equal((await store.state()).running, false);
+    await store.setPaused(false);
+    assert.equal((await store.state()).running, true);
+    await store.setPaused(true);
+    assert.deepEqual(await store.state(), { paused: true, running: false });
   });
 
-  test("the last round survives a new store and a pause; a hand-edited one that is not a count reads as none", async () => {
-    const store = fresh();
-    try {
-      assert.equal(await store.lastRound(), 0);
-      await store.recordRound(3);
-      await store.setPaused(true);
-      assert.equal(await new TeamStore(store.dir).lastRound(), 3);
-      for (const bad of ["4", 2.5, -1, 0, null, 1e300]) {
-        writeFileSync(join(store.dir, "state.json"), JSON.stringify({ paused: false, started: true, lastRound: bad }));
-        assert.equal(await store.lastRound(), 0, `lastRound ${JSON.stringify(bad)}`);
-      }
-    } finally {
-      done(store);
+  storeTest("the last round survives a new store and a pause; a hand-edited one that is not a count reads as none", async (store) => {
+    assert.equal(await store.lastRound(), 0);
+    await store.recordRound(3);
+    await store.setPaused(true);
+    assert.equal(await new TeamStore(store.dir).lastRound(), 3);
+    for (const bad of ["4", 2.5, -1, 0, null, 1e300]) {
+      writeFileSync(join(store.dir, "state.json"), JSON.stringify({ paused: false, started: true, lastRound: bad }));
+      assert.equal(await store.lastRound(), 0, `lastRound ${JSON.stringify(bad)}`);
     }
   });
 
