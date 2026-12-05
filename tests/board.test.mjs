@@ -40,6 +40,8 @@ const {
   MAX_BOARD_COLUMNS,
   MAX_PROJECT_RULES_BYTES,
   PROJECT_RULES_FILE_NAME,
+  dispatchBoardCard,
+  onBoardChanged,
 } = await import("../dist-electron/board.js");
 
 const cli = resolve("bin/aya");
@@ -172,6 +174,32 @@ test("exportBoardToRepo promotes user board into .aya/board.json", async () => {
     fx.cleanup();
   }
 });
+
+for (const [name, startInRepo] of [["appears", false], ["goes away", true]]) {
+  test(`a change whose read was before .aya/board.json ${name} saves to neither board file`, async () => {
+    const fx = makeDispatchFixture();
+    const repoFile = join(fx.repoDir, ".aya", "board.json");
+    const userFile = join(fx.home, "boards", "demo.json");
+    try {
+      await addBoardCard(fx.home, fx.project, { title: "Task" });
+      if (startInRepo) await exportBoardToRepo(fx.home, fx.project);
+      const { board } = await fx.call("board:reserve-start", { cardId: "t-1", paneId: "pane-1", paneName: "Claude 1" });
+      const other = startInRepo ? userFile : repoFile;
+      mkdirSync(join(fx.repoDir, ".aya"), { recursive: true });
+      const before = readFileSync(userFile, "utf8");
+      const readFrom = () => existsSync(startInRepo ? repoFile : userFile) ? readFileSync(startInRepo ? repoFile : userFile, "utf8") : null;
+      let afterFlip, changed = 0;
+      const stop = onBoardChanged(() => { changed++; });
+      const flip = () => { startInRepo ? rmSync(repoFile) : writeFileSync(repoFile, before); afterFlip = readFrom(); changed = 0; };
+      await assert.rejects(dispatchBoardCard(fx.home, fx.project, "t-1", "pane-1", board.cards[0].claim.since, flip),
+        /confirmation could not be saved/);
+      stop();
+      assert.equal(readFileSync(other, "utf8"), before, "the other board file is untouched");
+      assert.equal(readFrom(), afterFlip, "the file it was read from is untouched too");
+      assert.equal(changed, 1, "an open board is told to reload");
+    } finally { fx.cleanup(); }
+  });
+}
 
 test("card and column CRUD plus terminal claim and release rules", async () => {
   const fx = makeFixture();
