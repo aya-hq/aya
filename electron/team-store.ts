@@ -183,7 +183,8 @@ export class TeamStore {
   }
 
   async roleOf(paneId: string): Promise<string | null> {
-    return Object.entries(await this.assignments()).find(([, p]) => p === paneId)?.[0] ?? null;
+    const entry = Object.entries(await this.assignments()).find(([, p]) => p === paneId);
+    return entry ? entry[0] : null;
   }
 
   private readState(): Promise<StateFile> {
@@ -191,7 +192,9 @@ export class TeamStore {
   }
 
   private updateState(change: (state: StateFile) => StateFile): Promise<void> {
-    return this.serial(async () => writeFileAtomic(this.file(TEAM_FILES.state), JSON.stringify(change(await this.readState()))));
+    return this.serial(async () => {
+      await writeFileAtomic(this.file(TEAM_FILES.state), JSON.stringify(change(await this.readState())));
+    });
   }
 
   /** A paused team takes no sends and no rounds. Unpausing marks it started. `by` (the user, or the lead's

@@ -12,6 +12,15 @@ const fresh = () => new TeamStore(mkdtempSync(join(tmpdir(), "aya-team-")));
 const done = (store) => rmSync(store.dir, { recursive: true, force: true });
 const logLine = (id, m) => `${JSON.stringify({ id, time: new Date(0).toISOString(), from: "a", to: "b", commit: null, text: "x", ...m })}\n`;
 const writeLog = (store, lines) => writeFileSync(join(store.dir, "log.jsonl"), lines.join(""));
+const storeTest = (name, fn) =>
+  test(name, async () => {
+    const store = fresh();
+    try {
+      await fn(store);
+    } finally {
+      done(store);
+    }
+  });
 
 // Every filesystem case creates its own directory. Keep per-store races and
 // their ordering inside each case; overlap work across independent stores.
@@ -41,52 +50,32 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
     }
   });
 
-  test("one pane per role; assigning a held role moves it", async () => {
-    const store = fresh();
-    try {
-      await store.assign("tester", "pane-a");
-      await store.assign("implementer", "pane-b");
-      assert.equal(await store.paneOf("tester"), "pane-a");
-      assert.equal(await store.roleOf("pane-b"), "implementer");
-      await store.assign("tester", "pane-c");
-      assert.equal(await store.paneOf("tester"), "pane-c");
-      assert.equal(await store.roleOf("pane-a"), null);
-    } finally {
-      done(store);
-    }
+  storeTest("one pane per role; assigning a held role moves it", async (store) => {
+    await store.assign("tester", "pane-a");
+    await store.assign("implementer", "pane-b");
+    assert.equal(await store.paneOf("tester"), "pane-a");
+    assert.equal(await store.roleOf("pane-b"), "implementer");
+    await store.assign("tester", "pane-c");
+    assert.equal(await store.paneOf("tester"), "pane-c");
+    assert.equal(await store.roleOf("pane-a"), null);
   });
 
-  test("a pane holds one role: taking a second one gives up the first", async () => {
-    const store = fresh();
-    try {
-      await store.assign("tester", "pane-a");
-      await store.assign("implementer", "pane-a");
-      assert.equal(await store.paneOf("tester"), null);
-      assert.equal(await store.roleOf("pane-a"), "implementer");
-    } finally {
-      done(store);
-    }
+  storeTest("a pane holds one role: taking a second one gives up the first", async (store) => {
+    await store.assign("tester", "pane-a");
+    await store.assign("implementer", "pane-a");
+    assert.equal(await store.paneOf("tester"), null);
+    assert.equal(await store.roleOf("pane-a"), "implementer");
   });
 
-  test("closing a pane frees its role", async () => {
-    const store = fresh();
-    try {
-      await store.assign("tester", "pane-a");
-      await store.releasePane("pane-a");
-      assert.equal(await store.paneOf("tester"), null);
-    } finally {
-      done(store);
-    }
+  storeTest("closing a pane frees its role", async (store) => {
+    await store.assign("tester", "pane-a");
+    await store.releasePane("pane-a");
+    assert.equal(await store.paneOf("tester"), null);
   });
 
-  test("assignments survive a new store on the same dir", async () => {
-    const store = fresh();
-    try {
-      await store.assign("tester", "pane-a");
-      assert.equal(await new TeamStore(store.dir).paneOf("tester"), "pane-a");
-    } finally {
-      done(store);
-    }
+  storeTest("assignments survive a new store on the same dir", async (store) => {
+    await store.assign("tester", "pane-a");
+    assert.equal(await new TeamStore(store.dir).paneOf("tester"), "pane-a");
   });
 
   test("the saved definition is kept verbatim", async () => {
@@ -221,18 +210,13 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
     assert.throws(() => openTeamStore("/home/aya", "game", "../x"), /bad team name "\.\.\/x"/);
   });
 
-  test("a torn or hand-edited log line is skipped, not fatal", async () => {
-    const store = fresh();
-    try {
-      await store.append({ from: "tester", to: "implementer", commit: null, text: "one", delivered: false });
-      const { appendFileSync } = await import("node:fs");
-      appendFileSync(join(store.dir, "log.jsonl"), '{"id": 2, "from": "tes\nnot json\n');
-      const next = await store.append({ from: "tester", to: "implementer", commit: null, text: "two", delivered: false });
-      assert.equal(next.id, 2);
-      assert.deepEqual((await store.unread("implementer")).map((m) => m.text), ["one", "two"]);
-    } finally {
-      done(store);
-    }
+  storeTest("a torn or hand-edited log line is skipped, not fatal", async (store) => {
+    await store.append({ from: "tester", to: "implementer", commit: null, text: "one", delivered: false });
+    const { appendFileSync } = await import("node:fs");
+    appendFileSync(join(store.dir, "log.jsonl"), '{"id": 2, "from": "tes\nnot json\n');
+    const next = await store.append({ from: "tester", to: "implementer", commit: null, text: "two", delivered: false });
+    assert.equal(next.id, 2);
+    assert.deepEqual((await store.unread("implementer")).map((m) => m.text), ["one", "two"]);
   });
 
   test("the log keeps its newest messages once it grows past the cap; ids go on", async () => {
@@ -252,16 +236,11 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
     }
   });
 
-  test("the round clock is a finite number; anything else in state.json counts as no clock", async () => {
-    const store = fresh();
-    try {
-      // 1e999 parses to Infinity: a hand-edited clock that would make every wait zero.
-      for (const [raw, expected] of [["1234", 1234], ["1e999", null], ['"12"', null], ["null", null], ["true", null]]) {
-        writeFileSync(join(store.dir, "state.json"), `{"roundClockAt":${raw}}`);
-        assert.equal(await store.roundClockAt(), expected, raw);
-      }
-    } finally {
-      done(store);
+  storeTest("the round clock is a finite number; anything else in state.json counts as no clock", async (store) => {
+    // 1e999 parses to Infinity: a hand-edited clock that would make every wait zero.
+    for (const [raw, expected] of [["1234", 1234], ["1e999", null], ['"12"', null], ["null", null], ["true", null]]) {
+      writeFileSync(join(store.dir, "state.json"), `{"roundClockAt":${raw}}`);
+      assert.equal(await store.roundClockAt(), expected, raw);
     }
   });
 
@@ -294,20 +273,15 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
     });
   }
 
-  test("recordRound sets the round and its clocks together and keeps the rest of the state", async () => {
-    const store = fresh();
-    try {
-      await store.setPaused(false);
-      await store.recordRound(4, { roundClockAt: 1234, silenceRoundAt: 1200 });
-      assert.equal(await store.lastRound(), 4);
-      assert.equal(await store.roundClockAt(), 1234);
-      assert.equal(await store.silenceRoundAt(), 1200);
-      await store.recordRound(5);
-      assert.deepEqual([await store.lastRound(), await store.roundClockAt(), await store.silenceRoundAt()], [5, 1234, 1200], "a round that answers no clock leaves both");
-      assert.equal((await store.state()).running, true);
-    } finally {
-      done(store);
-    }
+  storeTest("recordRound sets the round and its clocks together and keeps the rest of the state", async (store) => {
+    await store.setPaused(false);
+    await store.recordRound(4, { roundClockAt: 1234, silenceRoundAt: 1200 });
+    assert.equal(await store.lastRound(), 4);
+    assert.equal(await store.roundClockAt(), 1234);
+    assert.equal(await store.silenceRoundAt(), 1200);
+    await store.recordRound(5);
+    assert.deepEqual([await store.lastRound(), await store.roundClockAt(), await store.silenceRoundAt()], [5, 1234, 1200], "a round that answers no clock leaves both");
+    assert.equal((await store.state()).running, true);
   });
 
   test("delivery notes keep the newest 500 per role; the oldest is dropped", async () => {
@@ -345,15 +319,10 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
     }
   });
 
-  test("a log that exists but cannot be read is no empty history: the append fails, its id does not restart at 1", async () => {
-    const store = fresh();
-    try {
-      writeLog(store, [logLine(1, {})]);
-      chmodSync(join(store.dir, "log.jsonl"), 0o200);
-      await assert.rejects(store.append({ from: "a", to: "b", commit: null, text: "new", delivered: false }), { code: "EACCES" });
-    } finally {
-      done(store);
-    }
+  storeTest("a log that exists but cannot be read is no empty history: the append fails, its id does not restart at 1", async (store) => {
+    writeLog(store, [logLine(1, {})]);
+    chmodSync(join(store.dir, "log.jsonl"), 0o200);
+    await assert.rejects(store.append({ from: "a", to: "b", commit: null, text: "new", delivered: false }), { code: "EACCES" });
   });
 
   // A quiet role's unread message is not cut by the trim, however much the others talk.
