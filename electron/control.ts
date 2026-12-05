@@ -406,7 +406,7 @@ export async function typeInitialPrompt(options: Parameters<typeof sendPaneTextT
   const userOnly = options.paneInputProtection, held = (hold: string | null, pasted?: string) => hold && hold !== HOLD_SHELL && !(pasted !== undefined && hold === HOLD_DRAFT) ? hold : null;
   // A hold read with `pasted` is the one before Enter: the task is typed by then, only not sent.
   const refused = (hold: string | null, pasted?: string) => {
-    if (hold) notTyped = pasted === undefined ? NOT_TYPED_BY_HOLD.get(hold) ?? "other" : hold === HOLD_CHOICE ? "choice" : "not-sent";
+    if (hold) notTyped = pasted === undefined ? NOT_TYPED_BY_HOLD.get(hold) ?? "other" : hold === HOLD_CHOICE ? "choice" : isDialogHold(hold) ? "dialog" : "not-sent";
     return hold;
   };
   return sendPaneTextThroughControl({ ...options, paneInputProtection: async (id, pasted, cancelled) => refused((await userOnly?.(id, pasted, cancelled)) ?? held(await options.holdReason(id, pasted), pasted), pasted) },

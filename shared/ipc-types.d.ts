@@ -173,8 +173,8 @@ export interface OmarchyStatus {
 }
 
 
-/** Why a worktree task was not typed and sent into its new pane; "choice" and "not-sent": typed, Enter held back. */
-export type TaskNotTyped = "starting" | "draft" | "busy" | "choice" | "not-sent" | "not-running" | "other";
+/** Why a worktree task was not typed and sent into its new pane; "choice", "dialog" and "not-sent": typed, Enter held back. */
+export type TaskNotTyped = "starting" | "draft" | "busy" | "choice" | "dialog" | "not-sent" | "not-running" | "other";
 
 export interface ThemeColors {
   background: string;

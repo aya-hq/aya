@@ -45,6 +45,7 @@ export function taskNotTypedNotice(why: TaskNotTyped, pane: string): string {
     case "draft": return `${notTyped} because something was already typed there. Clear it, then send the task again.`;
     case "busy": return `${notTyped} because it was busy. Send the task again when it is free.`;
     case "choice": return `Your task was typed into "${pane}" but not sent, because it is waiting for a choice. Answer it, then press Enter.`;
+    case "dialog": return `Your task was typed into "${pane}" but not sent, because it is asking you something. Answer that first, then check the text and press Enter.`;
     case "not-sent": return `Your task was typed into "${pane}" but not sent. When "${pane}" is ready, check the text and press Enter.`;
     default: return `${notTyped}. Send the task again.`;
   }

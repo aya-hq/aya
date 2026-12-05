@@ -19,7 +19,7 @@ const {
   deliverTeamMessage,
   typeInitialPrompt,
 } = await import("../dist-electron/control.js");
-const { HOLD_BUSY, HOLD_CHOICE, HOLD_DRAFT, HOLD_NOT_RUNNING, HOLD_SHELL, HOLD_STARTING } = await import("../dist-electron/pane-holds.js");
+const { HOLD_APPROVAL, HOLD_BUSY, HOLD_CHOICE, HOLD_DRAFT, HOLD_NOT_RUNNING, HOLD_SHELL, HOLD_STARTING } = await import("../dist-electron/pane-holds.js");
 const { TextPastedError } = await import("../dist-electron/team-control.js");
 
 function mkSocketPath() {
@@ -816,6 +816,7 @@ test("typeInitialPrompt waits for the agent, types into a ready one or a shell o
     [[HOLD_CHOICE], {}, "other", []],
     [[null], { enter: HOLD_CHOICE }, "choice", ["task"]],
     [[null], { enter: HOLD_BUSY }, "not-sent", ["task"]],
+    [[null], { enter: HOLD_APPROVAL }, "dialog", ["task"]],
     [[null], { userOnly: "a user-only dialog" }, "not-sent", ["task"]],
     [[null], { delivered: false }, "other", ["task"]],
     [[HOLD_SHELL], { enter: HOLD_SHELL }, null, ["task", "\r"]],
@@ -824,6 +825,7 @@ test("typeInitialPrompt waits for the agent, types into a ready one or a shell o
     assert.deepEqual(result, { why, writes }, `${holds} ${JSON.stringify(over)}`);
   }
   const { taskNotTypedNotice } = await import("../dist-test/components/TerminalPresentation.js");
+  assert.equal(taskNotTypedNotice("dialog", "Agent"), 'Your task was typed into "Agent" but not sent, because it is asking you something. Answer that first, then check the text and press Enter.');
   assert.equal(taskNotTypedNotice("not-sent", "Agent"), 'Your task was typed into "Agent" but not sent. When "Agent" is ready, check the text and press Enter.');
 });
 
