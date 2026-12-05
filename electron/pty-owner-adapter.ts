@@ -148,6 +148,7 @@ export class OwnerPty implements IPty {
       // A queued or backpressured operation may become stale before its first
       // byte: not written. After any byte succeeds, a failure is uncertain.
       const fail = (error: unknown): never => { throw offset ? Object.assign(new Error("Terminal input could not finish. Check the pane before retrying; some bytes may have reached it."), { code: PTY_HOST_INPUT_UNCERTAIN }) : error; };
+      const writeReady = () => { try { return ownerMasterWriteReady(this.pane.fd); } catch (error) { return fail(error); } };
       while (offset < bytes.length) {
         if (offset === 0) beforeFirstByte?.();
         if (this.exited || this.readEnded || !this.owner.client?.isConnected()) fail(new Error("The terminal closed. This input was not sent."));
@@ -159,7 +160,7 @@ export class OwnerPty implements IPty {
           do {
             await new Promise(resolve => setTimeout(resolve, 5));
             if (this.exited || this.readEnded || !this.owner.client?.isConnected()) break;
-          } while (!ownerMasterWriteReady(this.pane.fd));
+          } while (!writeReady());
         }
       }
     });
