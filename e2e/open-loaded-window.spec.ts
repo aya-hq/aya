@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { test, expect, expectHeadlessUiEvents } from "./fixtures";
+import { test, expect, expectHeadlessUiEvents, handleRendererDialogs } from "./fixtures";
 import { sendControl } from "./helpers/control";
 import { waitForShellReady } from "./helpers/terminal";
 
@@ -129,22 +129,26 @@ test("a project opened, then closed by the user, is not opened again by a reload
 });
 
 test("an open that fails is not confirmed, so a reload sends it again", async ({ window, app, seeded }) => {
-  const [dir] = makeDirs(seeded.root, 1);
+  await handleRendererDialogs(window, seeded, { "renderer.alert": { messagePrefix: "Error invoking remote method 'projects:create'", response: undefined } });
+  const [dir, next] = makeDirs(seeded.root, 2);
   await expect(tabNames(window)).toHaveText(["e2e"]);
   await app.evaluate(({ ipcMain }, dir) => {
     const handlers = ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> };
-    const expand = handlers._invokeHandlers.get("env:expand")!;
+    const create = handlers._invokeHandlers.get("projects:create")!;
     const state = globalThis as unknown as { openFailed: boolean };
-    ipcMain.removeHandler("env:expand");
-    ipcMain.handle("env:expand", (event, p) => {
-      if (p !== dir || state.openFailed) return expand(event, p);
+    ipcMain.removeHandler("projects:create");
+    ipcMain.handle("projects:create", (event, name, directory) => {
+      if (directory !== dir || state.openFailed) return create(event, name, directory);
       state.openFailed = true;
-      throw new Error("planted open failure");
+      throw new Error("planted create failure");
     });
   }, dir);
   await sendControl(seeded.ayaHome, { type: "open", path: dir });
   await expect.poll(() => app.evaluate(() => (globalThis as unknown as { openFailed?: boolean }).openFailed)).toBe(true);
+  // The queue goes on past the failed open.
+  await sendControl(seeded.ayaHome, { type: "open", path: next });
+  await expect(tabNames(window)).toHaveText(["e2e", "burst-1"]);
   await window.waitForTimeout(SAVE_SETTLE_MS);
   await window.reload();
-  await expect(tabNames(window)).toHaveText(["e2e", "burst-0"]);
+  await expect(tabNames(window)).toHaveText(["e2e", "burst-1", "burst-0"]);
 });
