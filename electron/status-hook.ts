@@ -247,7 +247,11 @@ async function install(): Promise<StatusHookStatus> {
     const next = withStatusHooks(withoutStatusHooks(settings, legacyStatusHookCommand()), command);
     await writeFileAtomic(settingsPath, JSON.stringify(next, null, 2) + "\n");
   }
-  await writeFileAtomic(STATUS_HOOK_SCRIPT_FILE, statusHookScriptSource(bundledAyaCliPath(__dirname)), EXECUTABLE_FILE_MODE);
+  await writeFileAtomic(
+    STATUS_HOOK_SCRIPT_FILE,
+    statusHookScriptSource(bundledAyaCliPath(__dirname)),
+    EXECUTABLE_FILE_MODE,
+  );
   return statusHookStatus();
 }
 
