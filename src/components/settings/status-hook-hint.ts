@@ -9,7 +9,7 @@ export const statusHookOnFor = (status: StatusHookStatus | null): string[] =>
 /** The Automatic status row's sentence. */
 export function statusHookHint(status: StatusHookStatus | null): string {
   const onFor = statusHookOnFor(status);
-  if (onFor.length === 0) return "Off. Claude Code + Codex report each pane's status automatically.";
+  if (onFor.length === 0) return "Off. Claude Code and Codex do not report their status into panes.";
   if (onFor.length === STATUS_HOOK_TOOLS.length) return "On. Claude Code and Codex report their turn state into each pane.";
   if (status?.codex?.conflict) return "On for Claude Code (waiting / active / done). Codex has its own notify, left untouched.";
   return `Partly on. ${onFor[0]} reports its status into each pane; ${STATUS_HOOK_TOOLS.find((tool) => !onFor.includes(tool))} does not.`;

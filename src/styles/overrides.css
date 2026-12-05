@@ -2736,8 +2736,8 @@ select.aya-modal-input {
   border: 1px solid rgba(248, 81, 73, 0.4);
   border-radius: 4px;
   padding: 8px 12px;
-  /* The signal red alone is 2.7:1 on this light fill; mixed toward the text colour it reads in every theme. */
-  color: color-mix(in oklab, var(--status-error) 60%, var(--fg-primary));
+  /* The signal red alone is 2.7:1 on this light fill; mixed toward the text colour it reads above 5:1 in every theme. */
+  color: color-mix(in oklab, var(--status-error) 45%, var(--fg-primary));
   font-size: 12px;
   margin: 8px 0;
 }

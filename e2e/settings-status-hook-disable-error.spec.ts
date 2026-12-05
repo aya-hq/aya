@@ -103,13 +103,16 @@ const textContrast = (el: Locator) =>
     return (hi + 0.05) / (lo + 0.05);
   });
 
-test("the alert at the toggle reads at WCAG AA contrast in each theme", async ({ window, app, seeded }) => {
+// WCAG AA asks 4.5:1 for this text size; the floor keeps a margin above it, as a computed colour can land on the line.
+const CONTRAST_FLOOR = 5;
+
+test("the alert at the toggle reads above WCAG AA contrast in each theme", async ({ window, app, seeded }) => {
   try {
     const { row } = await failDisable(window, app, seeded.root, [CODEX]);
     const appearance = window.locator(".aya-modal--settings").getByTestId("appearance-segment");
     for (const theme of ["Light", "Dark", "Violet"]) {
       await appearance.filter({ hasText: theme }).click();
-      await expect.poll(() => textContrast(row.getByRole("alert")), { message: theme }).toBeGreaterThanOrEqual(4.5);
+      await expect.poll(() => textContrast(row.getByRole("alert")), { message: theme }).toBeGreaterThanOrEqual(CONTRAST_FLOOR);
     }
   } finally {
     unlock(seeded.root);

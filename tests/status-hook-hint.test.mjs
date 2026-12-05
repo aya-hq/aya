@@ -13,7 +13,7 @@ const ROWS = {
   "Claude Code on, Codex has its own notify": [status(true, { conflict: true }), "On for Claude Code (waiting / active / done). Codex has its own notify, left untouched.", "still on for Claude Code: Aya could not change the Claude Code settings"],
   "only Claude Code on": [status(true), "Partly on. Claude Code reports its status into each pane; Codex does not.", "still on for Claude Code: Aya could not change the Claude Code settings"],
   "only Codex on": [status(false, { configured: true }), "Partly on. Codex reports its status into each pane; Claude Code does not.", "still on for Codex: Aya could not change the Codex settings"],
-  "both off": [status(false), "Off. Claude Code + Codex report each pane's status automatically.", "Automatic status is off, but Aya could not remove all of its status hooks."],
+  "both off": [status(false), "Off. Claude Code and Codex do not report their status into panes.", "Automatic status is off, but Aya could not remove all of its status hooks."],
 };
 
 for (const [name, [state, hint, failed]] of Object.entries(ROWS)) {
