@@ -448,9 +448,11 @@ export function useProjectActions({
           setGit((g) => mergeGitInfo(g, withTabs.directory, info)),
         );
         setNewProjectModal(null);
+        return true;
       } catch (err) {
         console.error(err);
         alert(err instanceof Error ? err.message : String(err));
+        return false;
       }
     },
     [
@@ -605,8 +607,8 @@ export function useProjectActions({
     // 2. Auto-create silently from basename. If the slug would collide with
     //    another project, append a numeric suffix. The top tab can be renamed
     //    later, so no modal is needed for the common path.
-    const name = uniqueProjectName(allProjectsRef.current, absDir);
-    await onCreateProject(name, absDir);
+    // Its failure was shown already; it still has to fail the open, so the open stays unconfirmed.
+    if (!(await onCreateProject(uniqueProjectName(allProjectsRef.current, absDir), absDir))) throw new Error(`no project for ${absDir}`);
   };
 
   return {
