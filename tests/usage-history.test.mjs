@@ -80,7 +80,7 @@ test('large individual usage logs retain recent events within a bound and report
   assert.deepEqual([...parser.events.keys()], ['event-2', 'event-3', 'event-4']);
   assert.equal(parser.truncated, true);
 });
-test('history reads that overlap share one scan instead of each starting its own', async () => {
+test('overlapping reads of one range share its running scan; another range and a later read scan again', async () => {
   const presets = ['codex', 'claude', 'grok'].map(agent => ({ id: agent, name: agent, agent, configDir: path.join(tmpdir(), 'aya-missing-usage-home'), command: agent }));
-  const [first, ...rest] = await Promise.all([1, 2, 3].map(() => readUsageHistory(presets, 7, true))); assert.ok(rest.every(value => value === first));
+  const [first, second, month] = await Promise.all([7, 7, 30].map(days => readUsageHistory(presets, days, true))); assert.equal(second, first); assert.notEqual(month, first); assert.notEqual(await readUsageHistory(presets, 7, true), first, 'a settled scan leaves the map');
 });
