@@ -1681,7 +1681,7 @@ function TerminalViewComponent({
             </button>
           </div>
         ) : (historyNotice || terminal.recoveryNotice || terminal.recoveryScreenUnknown || terminal.remoteReplayTruncated) ? (
-          <div data-testid="terminal-history-notice" role="status" style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 3, padding: "2px 8px", fontSize: 11, background: "var(--aya-term-bg)", pointerEvents: "none" }}>
+          <div data-testid="terminal-history-notice" role="status" style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 3, padding: "2px 8px", fontSize: 11, background: "var(--aya-term-bg)", color: themeColors.foreground, pointerEvents: "none" }}>
             {historyNotice ?? terminal.recoveryNotice ?? (terminal.remoteReplayTruncated ? "Earlier terminal output is no longer available; showing the most recent output." : "")}
             {terminal.recoveryScreenUnknown ? " Screen unknown after the terminal host restarted; team messages remain held until a full redraw." : ""}
             {terminal.recoveryRetryable && <button type="button" data-testid="terminal-recovery-retry" style={{ pointerEvents: "auto", marginLeft: 8 }} onClick={() => { void window.aya.retryPtyHostRecovery().catch(error => setHistoryNotice(`Could not try terminal host recovery: ${String(error)}`)); }}>Try again</button>}

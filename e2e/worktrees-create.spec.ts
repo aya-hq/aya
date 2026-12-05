@@ -179,9 +179,24 @@ test.describe("project switching during worktree creation", () => {
 test.describe("a task the new pane cannot take", () => {
   test.use({ seedOptions: { gitRepo: true, split: false, singleTab: true, presetList: [{ id: "shell", name: "Shell", icon: "$", color: "", command: "true" }] } });
 
-  test("is reported in the pane instead of being lost", async ({ window }) => {
+  const WCAG_AA_TEXT_CONTRAST = 4.5;
+  const luminance = (css: string) => {
+    const [r, g, b] = css.match(/\d+/g)!.slice(0, 3).map((v) => { const c = Number(v) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+
+  test("is reported in the pane instead of being lost, readable in either appearance", async ({ window, app }) => {
     test.setTimeout(AGENT_TEST_TIMEOUT_MS);
     await fill(await worktreeDialog(window), "exited", "1", "say hello from the shared task");
-    await expect(window.getByTestId("terminal-history-notice")).toContainText(/Task prompt: .*is not running/, { timeout: SLOW_EXPECT_TIMEOUT_MS });
+    const notice = window.getByTestId("terminal-history-notice");
+    await expect(notice).toContainText(/Task prompt: .*is not running/, { timeout: SLOW_EXPECT_TIMEOUT_MS });
+    for (const mode of ["Light", "Dark"]) {
+      await fireShortcut(app, "open-settings");
+      await window.locator(".aya-modal--settings").getByTestId("appearance-segment").filter({ hasText: mode }).click();
+      await expect.poll(() => window.evaluate(() => document.documentElement.dataset.theme)).toBe(mode.toLowerCase());
+      await window.keyboard.press("Escape");
+      const [fg, bg] = (await notice.evaluate((el) => { const s = getComputedStyle(el); return [s.color, s.backgroundColor]; })).map(luminance).sort((a, b) => b - a);
+      expect((fg + 0.05) / (bg + 0.05), `${mode} contrast`).toBeGreaterThanOrEqual(WCAG_AA_TEXT_CONTRAST);
+    }
   });
 });
