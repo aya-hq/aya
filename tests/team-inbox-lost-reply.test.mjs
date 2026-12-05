@@ -133,11 +133,14 @@ inboxTest("inbox | the reply is lost after the role read on (a later inbox or ty
   assert.deepEqual(await w.store.unread("worker"), [], "a mark that moved on stays");
 });
 
-inboxTest("inbox | writing its delivery notes fails -> the read fails and the message stays unread", async (w) => {
+inboxTest("inbox | writing its delivery notes fails -> the read fails, that message stays unread and one read before stays read", async (w) => {
   await w.send("report A");
+  await w.store.takeUnread("worker");
+  await w.send("report B");
   const notes = join(w.store.dir, "delivery-notes.json");
   rmSync(notes);
   mkdirSync(notes);
   await assert.rejects(w.store.takeUnread("worker"));
-  assert.deepEqual((await w.store.unread("worker")).map((m) => m.text), ["report A"], "not marked read");
+  rmSync(notes, { recursive: true });
+  assert.deepEqual((await w.store.takeUnread("worker")).taken.map((m) => m.text), ["report B"]);
 });
