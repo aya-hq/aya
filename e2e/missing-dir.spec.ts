@@ -1,5 +1,5 @@
 import { test, expect } from "./fixtures";
-import { chmodSync, existsSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Page } from "@playwright/test";
 
@@ -49,21 +49,39 @@ test("'Use home for now' dismisses the modal WITHOUT creating the directory", as
   expect(existsSync(seeded.missingDirPath!)).toBe(false);
 });
 
-test("a folder Aya may not create gets a plain reason; the raw IPC error goes to the console", async ({ window, seeded }) => {
+const AGAIN = ". Choose Use home for now, or create the folder in Finder and choose Create folder again.";
+
+test("a folder Aya may not create: a plain sentence, announced on every failure, focus back on the button", async ({ window, seeded }) => {
   const parent = dirname(seeded.missingDirPath!);
   const mode = statSync(parent).mode;
   const consoleErrors: string[] = [];
   window.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
+  const create = modal(window).locator(".aya-modal-btn--primary", { hasText: "Create folder" });
   chmodSync(parent, 0o555);
   try {
-    await modal(window).locator(".aya-modal-btn--primary", { hasText: "Create folder" }).click();
-    await expect(modal(window).getByRole("alert")).toHaveText(
-      "Aya could not create this folder: permission denied. Use home for now, or create it yourself and try again.",
-    );
+    await create.click();
+    await expect(modal(window).getByRole("alert")).toHaveText(`Aya doesn't have permission to create this folder${AGAIN}`);
+    await expect(create).toBeFocused();
+    // A second failure replaces the alert, so a screen reader announces it again.
+    const first = await modal(window).getByRole("alert").elementHandle();
+    await create.click();
+    await expect.poll(() => first!.evaluate((el) => el.isConnected)).toBe(false);
+    await expect(modal(window).getByRole("alert")).toHaveText(`Aya doesn't have permission to create this folder${AGAIN}`);
+    await expect(create).toBeFocused();
   } finally {
     chmodSync(parent, mode);
   }
   expect(consoleErrors.join("\n")).toContain("EACCES: permission denied, mkdir");
+  // What the sentence tells the user to do works: the folder made outside Aya, then Create folder again.
+  mkdirSync(seeded.missingDirPath!);
+  await create.click();
+  await expect(modal(window)).toBeHidden();
+});
+
+test("any other failure: the general sentence, without the raw error", async ({ window, seeded }) => {
+  writeFileSync(seeded.missingDirPath!, "");
+  await modal(window).locator(".aya-modal-btn--primary", { hasText: "Create folder" }).click();
+  await expect(modal(window).getByRole("alert")).toHaveText(`Aya could not create this folder${AGAIN}`);
 });
 
 // NOTE: MissingDirModal is an App-root overlay, rendered identically regardless

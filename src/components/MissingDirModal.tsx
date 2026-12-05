@@ -1,5 +1,5 @@
 import { useModalFocus } from './useModalFocus';
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { closeFromBackdropClick, markBackdropMouseDown } from "./modal-backdrop";
 
 interface Props {
@@ -23,7 +23,10 @@ export function MissingDirModal({
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const createRef = useRef<HTMLButtonElement>(null);
   useModalFocus(dialogRef, onClose, { blocked: creating });
+  // The button was disabled while it ran, so focus fell out of the dialog: a failure puts it back.
+  useEffect(() => { if (error) createRef.current?.focus(); }, [error]);
 
   const handleCreate = async () => {
     setCreating(true);
@@ -31,10 +34,10 @@ export function MissingDirModal({
     try {
       await onCreate();
     } catch (err) {
-      // The raw IPC error goes to the console; the dialog names only the reason (the path is shown above it).
+      // The raw IPC error goes to the console; the dialog says only whether permission was the cause.
       console.error("Aya could not create the project folder:", err);
-      const reason = /\bE[A-Z]+: ([^,]+)/.exec(String(err))?.[1];
-      setError(`Aya could not create this folder${reason ? `: ${reason}` : ""}. Use home for now, or create it yourself and try again.`);
+      const denied = /\b(EACCES|EPERM):/.test(String(err));
+      setError(`${denied ? "Aya doesn't have permission to create this folder" : "Aya could not create this folder"}. Choose Use home for now, or create the folder in Finder and choose Create folder again.`);
       setCreating(false);
     }
   };
@@ -74,6 +77,7 @@ export function MissingDirModal({
             Use home for now
           </button>
           <button
+            ref={createRef}
             className="aya-modal-btn aya-modal-btn--primary"
             onClick={handleCreate}
             disabled={creating}
