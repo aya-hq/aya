@@ -147,6 +147,8 @@ test('experimental GUI lives inside Aya with closed artifacts, approvals and exp
     const turnStatus = gui.getByRole('status', { name: 'Turn status' });
     await expect(turnStatus).toHaveText('Codex is working…');
     await expect(turnStatus).toHaveAttribute('data-working', 'true');
+    // Stop once the message is sent: a Stop while it is still being sent is lost (card t-69).
+    await expect(gui.locator('article.user small')).toHaveText('YOU');
     await gui.getByRole('button', { name: 'Stop', exact: true }).click();
     await expect(turnStatus).toHaveText('Interrupted');
     await expect(turnStatus).toHaveAttribute('data-working', 'false');
