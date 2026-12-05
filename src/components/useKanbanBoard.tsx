@@ -24,7 +24,8 @@ import type {
 } from "../types";
 import "./kanban.css";
 import { matchesSearchQuery } from "./kanban-search";
-import { cleanIpcError, parseLabelsInput, readFileAsDataUrl, toggleLabelInDraft, toggleMarkdownTaskItem } from './KanbanCardContent';
+import { parseLabelsInput, readFileAsDataUrl, toggleLabelInDraft, toggleMarkdownTaskItem } from './KanbanCardContent';
+import { ipcMessage } from './use-async-action';
 
 export { extractChecklistProgress, toggleMarkdownTaskItem } from './KanbanCardContent';
 
@@ -267,7 +268,7 @@ export function useKanbanBoard({
       const next = await window.aya.getBoard(terminal.projectSlug);
       setBoard(next);
     } catch (err) {
-      setError(cleanIpcError(err));
+      setError(ipcMessage(err));
     }
   }, [terminal.projectSlug]);
 
@@ -331,7 +332,7 @@ export function useKanbanBoard({
           await loadBoard();
         }
       } catch (err) {
-        setError(cleanIpcError(err));
+        setError(ipcMessage(err));
       }
     },
     [loadBoard],
@@ -558,7 +559,7 @@ export function useKanbanBoard({
         );
       }
     } catch (err) {
-      setError(cleanIpcError(err));
+      setError(ipcMessage(err));
     }
   };
 
@@ -942,7 +943,7 @@ export function useKanbanBoard({
         }
       }
     } catch (err) {
-      setError(cleanIpcError(err));
+      setError(ipcMessage(err));
     }
   };
 
