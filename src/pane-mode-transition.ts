@@ -4,7 +4,6 @@
 // target mode pressed with a spinner while this runs, and any refusal or failure next to the toggle.
 // PaneGrid draws the veil (PaneModeVeil), PaneHeader the toggle; usePaneModeSwitch and ConversationView drive it.
 
-import { useSyncExternalStore } from "react";
 import type { PaneMode } from "./pane-mode";
 import { ptyEventBus } from "./ptyEventBus";
 
@@ -58,22 +57,15 @@ function set(id: string, next: PaneModeState) {
   for (const listener of listeners) listener();
 }
 const get = (id: string) => states.get(id) ?? EMPTY;
-function subscribe(listener: () => void) {
+/** For useSyncExternalStore (src/hooks/usePaneModeTransition.ts). */
+export function subscribePaneModes(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
-
-export function usePaneModeTransition(id: string): PaneModeState {
-  return useSyncExternalStore(subscribe, () => get(id));
-}
-
-/** Every pane with a switch running, for the veils. */
-export function usePaneModeTransitions(): ReadonlyMap<string, PaneModeState> {
-  return useSyncExternalStore(subscribe, () => snapshot());
-}
 let lastSnapshot: Map<string, PaneModeState> = new Map();
 let lastVersion = "";
-function snapshot() {
+/** Every pane with a switch running, for the veils: the same Map while nothing changed. */
+export function paneModeSnapshot(): ReadonlyMap<string, PaneModeState> {
   const version = [...states].map(([id, s]) => `${id}:${s.transition?.phase ?? "-"}:${s.transition?.to ?? ""}:${s.transition?.detail ?? ""}`).join("|");
   if (version !== lastVersion) { lastVersion = version; lastSnapshot = new Map(states); }
   return lastSnapshot;

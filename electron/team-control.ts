@@ -8,7 +8,7 @@ import { HOLD_DRAFT, HOLD_NOT_RUNNING, HOLD_STARTING, NO_PANE_HOLD } from "./pan
 import { loadTeam, paneTeamRole } from "./team-files";
 import { debugLog } from "./team-debug";
 import { noteTyped } from "./team-progress";
-import { goesStale, type TeamStore, type TeamMessage } from "./team-store";
+import { goesStale, SendLimitError, type TeamStore, type TeamMessage } from "./team-store";
 import { TEAM_SYSTEM_SENDER } from "./team-definition";
 import type { ProjectConfig, TeamDefinition, TeamRole } from "./types";
 import { clock, WALL_MINUTE_MS } from "./team-times";
@@ -251,9 +251,10 @@ export async function deliverAndLog(
   message: { team: string; from: string; to: string; text: string },
   logged?: () => Promise<void>,
   cancelled?: () => boolean,
+  limit?: Parameters<TeamStore["append"]>[1],
 ): Promise<{ entry: TeamMessage; failure: string | null; typed: boolean; unseen: string | null }> {
   const commit = await deps.headCommit(project.directory);
-  const entry = await store.append({ from: message.from, to: message.to, commit, text: oneLine(message.text), delivered: false });
+  const entry = await store.append({ from: message.from, to: message.to, commit, text: oneLine(message.text), delivered: false }, limit);
   debugLog(store, "owed", { role: entry.to, id: entry.id, from: entry.from, change: "added", text: entry.text });
   await logged?.();
   const typed = await typeLogged(deps, project, store, message.team, entry, { cancelled });
@@ -316,12 +317,11 @@ export const TEAM_SENDS_PER_MINUTE = 10;
 /** A line from Aya in the team log, addressed to `to` and never typed. */
 export const systemLine = (store: TeamStore, to: string, text: string) => store.append({ from: TEAM_SYSTEM_SENDER, to, commit: null, text, delivered: true });
 
-/** One line in the team log per minute of refusals, so the window shows what the tool output alone said. */
+/** One line in the team log per minute of refusals, counted in its write: a burst of refused sends logs one. */
 async function logRefusedSend({ role, store }: Membership, to: string): Promise<void> {
   const text = `${role.id}'s message to ${to} was refused: ${TEAM_SENDS_PER_MINUTE} messages in the last minute`;
-  const since = Date.now() - WALL_MINUTE_MS;
-  const told = (await store.log()).some((l) => l.from === TEAM_SYSTEM_SENDER && l.text === text && Date.parse(l.time) >= since);
-  if (!told) await systemLine(store, role.id, text);
+  const once = { count: 1, sinceMs: Date.now() - WALL_MINUTE_MS, sameText: true };
+  await store.append({ from: TEAM_SYSTEM_SENDER, to: role.id, commit: null, text, delivered: true }, once).catch((err: unknown) => { if (!(err instanceof SendLimitError)) throw err; });
 }
 
 /** Records a refused send for the lead's round (refused.jsonl) and returns the error to throw; a failed record must
@@ -334,22 +334,19 @@ async function refused(m: Membership, to: string, text: string, reason: string, 
 async function send(m: Membership, to: string, text: string, deps: TeamControlDeps): Promise<string> {
   const paused = m.store.pausedSince();
   if ((await m.store.state()).paused) throw await refused(m, to, text, "team paused", `team ${m.team.name} is paused; nothing was sent`);
-  if ((await m.store.sentSince(m.role.id, Date.now() - WALL_MINUTE_MS)) >= TEAM_SENDS_PER_MINUTE) {
-    await logRefusedSend(m, to);
-    throw await refused(
-      m,
-      to,
-      text,
-      `${TEAM_SENDS_PER_MINUTE} sends in a minute`,
-      `${m.role.id} sent ${TEAM_SENDS_PER_MINUTE} messages in the last minute; nothing was sent. If two roles keep answering each other, stop and report to the user`,
-    );
-  }
   if (!m.role.sendsTo.some((r) => r.to === to)) {
     const reason = m.team.roles.some((r) => r.id === to) ? "not in its sends-to" : "no such role";
     throw await refused(m, to, text, reason, `${m.role.id} does not send to ${to}; sends to: ${m.role.sendsTo.map((r) => r.to).join(", ") || "nobody"}`);
   }
+  // The limit is counted in the log's write with the entry: sends that arrive at once cannot all pass it.
+  const limit = { count: TEAM_SENDS_PER_MINUTE, sinceMs: Date.now() - WALL_MINUTE_MS };
   // A Pause while this waits for the receiver's pane (another message is being typed there) stops it there too.
-  const { entry, failure, typed, unseen } = await deliverAndLog(deps, m.project, m.store, { team: m.team.name, from: m.role.id, to, text }, undefined, paused);
+  const { entry, failure, typed, unseen } = await deliverAndLog(deps, m.project, m.store, { team: m.team.name, from: m.role.id, to, text }, undefined, paused, limit).catch(async (err: unknown) => {
+    if (!(err instanceof SendLimitError)) throw err;
+    await logRefusedSend(m, to);
+    const why = `${m.role.id} sent ${TEAM_SENDS_PER_MINUTE} messages in the last minute; nothing was sent. If two roles keep answering each other, stop and report to the user`;
+    throw await refused(m, to, text, `${TEAM_SENDS_PER_MINUTE} sends in a minute`, why);
+  });
   // Its Enter went: the sender must not send it again, only learn that nothing showed it was taken.
   if (unseen) return `written to ${to}'s pane (message ${entry.id}), but ${unseen.replace(/^typed, /, "")}; it is not resent\n`;
   if (failure && typed) throw new Error(`${to}: ${failure}; message ${entry.id} is not resent`);

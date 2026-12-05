@@ -16,6 +16,7 @@ import { parseRefused, type RefusedSend } from "./team-digest";
 
 export type { TeamMessage, DeliveryNote };
 export { goesStale };
+export class SendLimitError extends Error {}
 
 const PROJECT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -414,9 +415,13 @@ export class TeamStore {
     return (await this.logTail()).entries;
   }
 
-  append(message: Omit<TeamMessage, "id" | "time">): Promise<TeamMessage> {
+  /** `limit`: refused with SendLimitError when the sender has `count` entries (`sameText`: with this text) since
+   *  `sinceMs`, counted in this write. */
+  append(message: Omit<TeamMessage, "id" | "time">, limit?: { count: number; sinceMs: number; sameText?: boolean }): Promise<TeamMessage> {
     return this.serial(async () => {
       const { entries: log, size } = await this.logTail();
+      const counted = (m: TeamMessage) => m.from === message.from && (!limit?.sameText || m.text === message.text) && Date.parse(m.time) >= limit!.sinceMs;
+      if (limit && log.filter(counted).length >= limit.count) throw new SendLimitError();
       const entry: TeamMessage = { id: (log.at(-1)?.id ?? 0) + 1, time: new Date().toISOString(), ...message };
       if (message.from !== TEAM_SYSTEM_SENDER) bump(talk, this.dir);
       await fs.mkdir(this.dir, { recursive: true });
@@ -456,10 +461,6 @@ export class TeamStore {
 
   async refusals(): Promise<RefusedSend[]> {
     return parseRefused(await readText(this.file(TEAM_FILES.refused)));
-  }
-
-  async sentSince(from: string, sinceMs: number): Promise<number> {
-    return (await this.log()).filter((m) => m.from === from && Date.parse(m.time) >= sinceMs).length;
   }
 
   async unread(role: string): Promise<TeamMessage[]> {
