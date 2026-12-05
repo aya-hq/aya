@@ -5,13 +5,13 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
 import {createHash} from 'node:crypto';
+import { shortTmp } from './helpers/isolate-home.mjs';
 const require=createRequire(import.meta.url);
 const codec=require('../dist-test/terminal-vt-checkpoint.js');
 
 test('Vite client resolves the reviewed artifact and hashes exactly those bytes',async()=>{
  const {createServer}=await import('vite');
- fs.mkdirSync('test-results',{recursive:true});
- const cache=fs.mkdtempSync(path.resolve('test-results/browser-engine-'));
+ const cache=shortTmp('browser-engine-');
  const server=await createServer({configFile:path.resolve('vite.config.ts'),cacheDir:cache,server:{middlewareMode:true,hmr:false,watch:null},optimizeDeps:{noDiscovery:true,include:[]}});
  try {
   const resolved=await server.environments.client.pluginContainer.resolveId('@xterm/xterm',path.resolve('src/terminal-vt-checkpoint.ts'));

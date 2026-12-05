@@ -1,12 +1,11 @@
 import test,{after} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdirSync,mkdtempSync,readFileSync,rmSync} from 'node:fs';
+import {mkdirSync,readFileSync,rmSync} from 'node:fs';
 import path from 'node:path';
 import {readdir} from 'node:fs/promises';
 import {createHash,randomBytes} from 'node:crypto';
-import {isolateHome} from './helpers/isolate-home.mjs';
-mkdirSync('test-results',{recursive:true});
-const root=mkdtempSync(path.resolve('test-results/host-handover-'));isolateHome(root);
+import {isolateHome,shortTmp} from './helpers/isolate-home.mjs';
+const root=shortTmp('host-handover-');isolateHome(root);
 mkdirSync(process.env.HOME,{recursive:true});mkdirSync(process.env.AYA_HOME,{recursive:true});
 const {PtyHostClient}=await import('../dist-electron/pty-host-client.js');
 const {cleanupNativeOwner}=await import('./helpers/pty-host.mjs');

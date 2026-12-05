@@ -1,4 +1,5 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installGuard, protectedFiles, protectedRoots } from "./real-config-guard.mjs";
 
@@ -26,3 +27,7 @@ export function isolateHome(root, { files, roots = protectedRoots() } = {}) {
   delete process.env.CLAUDE_CONFIG_DIR;
   delete process.env.CODEX_HOME;
 }
+
+/** A new temp dir `aya-<prefix>XXXXXX` for a test's homes, short enough for the unix sockets made in it (macOS caps a
+ *  socket path at 104 bytes): under /tmp on macOS, whose tmpdir is long, never under the checkout's test-results. */
+export const shortTmp = (prefix) => mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), `aya-${prefix}`));

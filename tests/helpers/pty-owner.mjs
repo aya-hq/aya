@@ -4,13 +4,13 @@ import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { once } from "node:events";
+import { shortTmp } from "./isolate-home.mjs";
 export const require = createRequire(import.meta.url);
 export const { PtyOwnerClient, ownerArtifactPaths } = require("../../dist-electron/pty-owner-client.js");
 export const artifacts = ownerArtifactPaths(process.env.AYA_OWNER_ARTIFACT_DIR || path.resolve("dist-electron"));
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function startOwner(executable = artifacts.executable) {
-  fs.mkdirSync("test-results", { recursive: true });
-  const home = fs.mkdtempSync(path.resolve("test-results/owner-")); fs.chmodSync(home, 0o700);
+  const home = shortTmp("owner-"); fs.chmodSync(home, 0o700);
   // Relative socket paths keep deep review worktrees below sockaddr_un's limit.
   const socket = path.relative(process.cwd(), path.join(home, "o")), token = randomBytes(32);
   const env = { PATH: "/usr/bin:/bin", HOME: home, AYA_HOME: home, LANG: "C", TERM: "xterm-256color" };
