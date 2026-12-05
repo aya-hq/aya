@@ -401,6 +401,9 @@
 .aya-gui-skills-empty { padding: 6px 8px; color: var(--fg-tertiary); }
 .aya-gui-skill-command small { color: var(--fg-tertiary); }
 .aya-gui-suggest-toggle[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in oklab, var(--accent) 40%, var(--border)); }
-/* A disabled composer must not pass for an empty one: no fill, a dashed outline, a not-allowed cursor and a readable reason. */
-.aya-gui-body form > textarea:disabled { background: var(--bg); border-style: dashed; border-color: var(--fg-tertiary); cursor: not-allowed; resize: none; }
+/* A disabled composer must not pass for an empty one: no fill, a not-allowed cursor and a readable reason. */
+.aya-gui-body form > textarea:disabled { background: var(--bg); cursor: not-allowed; resize: none; }
 .aya-gui-body form > textarea:disabled::placeholder { color: var(--fg-secondary); opacity: 1; }
+/* Error text in the body colour (WCAG 1.4.3); the red bar marks it as an error. */
+.aya-conversation .aya-gui-error { color: var(--fg-primary); border-left: 3px solid #ed9595; padding-left: 10px; }
+.aya-gui-error > button.aya-gui-error-action { font-size: inherit; border: 1px solid var(--border); padding: 2px 8px; }
