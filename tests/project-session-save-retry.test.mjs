@@ -45,11 +45,11 @@ test("the hook saves a project's sessions again after a rejected save, with no o
   t.mock.timers.enable({ apis: ["setTimeout"] });
   globalThis.window = globalThis;
   t.after(() => { delete globalThis.window; });
-  let saves = 0;
-  const options = { terminals, didBootstrap: true, terminalsRef: { current: terminals }, persistProject: async () => { if (saves++ === 0) throw Error("disk full"); } };
+  const calls = [];
+  const options = { terminals, didBootstrap: true, terminalsRef: { current: terminals }, persistProject: async (...args) => { if (calls.push(args) === 1) throw Error("disk full"); } };
   slots = []; render = () => { at = 0; useProjectSessionPersistence(options); };
   render(); await settle();
-  assert.equal(saves, 1);
+  assert.deepEqual(calls, [["p", terminals]]);
   t.mock.timers.runAll(); await settle();
-  assert.equal(saves, 2);
+  assert.deepEqual(calls, [["p", terminals], ["p", terminals]]);
 });
