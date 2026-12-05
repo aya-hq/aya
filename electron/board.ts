@@ -14,6 +14,7 @@ import { displayBoardNotices,type BoardNotice } from "./board-notices";
 import { oneAtATime } from "./keyed-queue";
 import { inputMayHaveBeenWritten } from "./pane-input-outcome";
 import { PROJECT_AYA_DIRNAME } from "./paths";
+import { clock } from "./team-times";
 import {
   BACKLOG_COLUMN,
   COLUMN_DEFINITIONS,
@@ -1107,23 +1108,15 @@ export function restoreBoardCards(
   });
 }
 
-function hhmm(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
+/** With `deliver`, claim and delivery share one lock: a task that never reached the pane saves the
+ *  board as read back, so the card stays with its owner, who is told nothing; the owner is told only
+ *  once the new pane may have its task. */
 export function claimBoardCard(
   ayaHome: string,
   project: Pick<ProjectConfig, "slug" | "directory">,
   cardId: string,
-  claimant: {
-    paneId?: string;
-    paneName: string;
-    replace?: boolean;
-    pendingStart?: boolean;
-    now?: Date;
-  },
+  claimant: { paneId?: string; paneName: string; replace?: boolean; pendingStart?: boolean; now?: Date },
+  deliver?: (card: KanbanCard) => Promise<unknown>,
 ): Promise<{ board: BoardSnapshot; card: KanbanCard; previous: KanbanCard; tookOver?: KanbanClaim }> {
   return serial(project.slug, async () => {
     const current = await loadBoardUnlocked(ayaHome, project);
@@ -1137,11 +1130,13 @@ export function claimBoardCard(
         : held.paneName.toLowerCase() === paneName.toLowerCase());
     if (held && !isOwn && !claimant.replace) {
       throw new Error(
-        `${target.id} is already claimed by ${held.paneName} since ${hhmm(held.since)}. Not changed; pass --replace to take it over.`,
+        `${target.id} is already claimed by ${held.paneName} since ${clock(held.since)}. Not changed; pass --replace to take it over.`,
       );
     }
     const iso = (claimant.now ?? new Date()).toISOString();
-    if (held && !isOwn) await notifyTaskWithdrawal(ayaHome, project.slug, target, WITHDRAWAL_REASON.reassignedTo(paneName));
+    const tookOver = held && !isOwn ? held : undefined;
+    const withdraw = async () => { if (tookOver) await notifyTaskWithdrawal(ayaHome, project.slug, target, WITHDRAWAL_REASON.reassignedTo(paneName)); };
+    if (!deliver) await withdraw();
     // Starting a pending task advances it regardless of the visual column order.
     const inProgress = current.columns.find((c) => c.id === STARTED_COLUMN_ID);
     const nextColumnId =
@@ -1158,20 +1153,17 @@ export function claimBoardCard(
       },
       updatedAt: iso,
     };
-    const cards = current.cards.map((c) => (c.id === target.id ? updated : c));
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns: current.columns,
-      cards,
-      archivedCards: current.archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, { ...current, cards: current.cards.map((c) => (c.id === target.id ? updated : c)) });
     notifyBoardChanged(project.slug);
-    return {
-      board,
-      card: updated,
-      previous: target,
-      ...(held && !isOwn ? { tookOver: held } : {}),
-    };
+    let reached = !!deliver;
+    try { await deliver?.(updated); }
+    catch (error) {
+      reached = inputMayHaveBeenWritten(error);
+      if (!reached) await saveBoardUnlocked(ayaHome, project, current);
+      notifyBoardChanged(project.slug);
+      throw error;
+    } finally { if (reached) await withdraw(); }
+    return { board, card: updated, previous: target, ...(tookOver ? { tookOver } : {}) };
   });
 }
 
@@ -1182,11 +1174,8 @@ export function dispatchBoardCard(ayaHome: string, project: Pick<ProjectConfig, 
     const board = await loadBoardUnlocked(ayaHome, project);
     const card = board.cards.find(c => c.id === cardId);
     if (card?.claim?.paneId !== paneId || card.claim.since !== claimSince || card.claim.startup !== "reserved") return board;
-    const save = (startup: "reserved" | "sending" | "sent") => saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION, columns: board.columns,
-      cards: board.cards.map(c => c.id === cardId ? { ...c, claim: { ...card.claim!, startup } } : c),
-      archivedCards: board.archivedCards,
-    });
+    const save = (startup: "reserved" | "sending" | "sent") => saveBoardUnlocked(ayaHome, project,
+      { ...board, cards: board.cards.map(c => c.id === cardId ? { ...c, claim: { ...card.claim!, startup } } : c) });
     // Read the project's rules first: if they cannot be read, the start stays reserved.
     const projectRules = await readProjectBoardRules(project.directory);
     // Persist before typing so a remount or crash cannot resend an uncertain prompt.
@@ -1225,8 +1214,7 @@ export function cancelBoardCardStart(ayaHome: string, project: Pick<ProjectConfi
     if (previousAssignee) updated.assignee = previousAssignee;
     else delete updated.assignee;
     if (current.columns.some(c => c.id === previousColumn)) updated.columnId = previousColumn;
-    const board = await saveBoardUnlocked(ayaHome, project, { version: BOARD_FORMAT_VERSION, columns: current.columns,
-      cards: current.cards.map(c => c.id === cardId ? updated : c), archivedCards: current.archivedCards });
+    const board = await saveBoardUnlocked(ayaHome, project, { ...current, cards: current.cards.map(c => c.id === cardId ? updated : c) });
     notifyBoardChanged(project.slug);
     return board;
   });

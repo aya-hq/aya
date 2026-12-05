@@ -11,6 +11,7 @@ const { startControlServerOn } = await import("../dist-electron/control.js");
 const { registerBoardIpc } = await import("../dist-electron/ipc/board-ipc.js");
 const { TextPastedError } = await import("../dist-electron/team-control.js");
 const { HOLD_NOT_RUNNING } = await import("../dist-electron/pane-holds.js");
+const { pendingBoardNotices } = await import("../dist-electron/board-notices.js");
 const {
   getBoard,
   addBoardCard,
@@ -401,6 +402,23 @@ for (const [name, setup, refusal] of [
     } finally { fx.cleanup(); }
   });
 }
+
+for (const [name, error, owner] of [
+  ["wrote nothing", new Error("pane is waiting for user approval"), "pane-1"],
+  ["may have written its task", Object.assign(new Error("input acknowledgement was lost"), { code: "PTY_HOST_INPUT_UNCERTAIN" }), "pane-2"],
+]) test(`a direct send that ${name} leaves the card with ${owner}, and only a taken card tells pane-1 to stop`, async () => {
+  const fx = makeDispatchFixture();
+  try {
+    await addBoardCard(fx.home, fx.project, { title: "Existing task" });
+    await fx.call("board:send-to-pane", { cardId: "t-1", targetId: "pane-1" });
+    fx.setHold(HOLD_NOT_RUNNING); // a held pane keeps its notice queued, where a rolled-back send must have left none
+    fx.failDelivery(error);
+    await assert.rejects(fx.call("board:send-to-pane", { cardId: "t-1", targetId: "pane-2" }), error);
+    assert.equal((await getBoard(fx.home, fx.project)).cards[0].claim.paneId, owner);
+    assert.deepEqual((await pendingBoardNotices(fx.home, fx.project.slug)).map(n => n.paneId), owner === "pane-1" ? [] : ["pane-1"]);
+    assert.equal(fx.sent.length, 1, "only the first task prompt was delivered");
+  } finally { fx.cleanup(); }
+});
 
 test("a held recipient does not block withdrawal; its notice survives restart and is retried", async () => {
   const fx = makeDispatchFixture();
