@@ -55,12 +55,11 @@ import type {
 	ThemeColors
 } from "../types";
 import { displayIpcError,UPDATE_SPAWN_REFUSAL } from "../update-spawn";
-import { HOLD_NOT_RUNNING } from "../team-view";
 import type { PaneModeSwitchResult } from "../pane-mode";
 import { GPU_RELAUNCHED_EVENT } from "../window-events";
 import { SnippetBar } from "./SnippetBar";
 import { FindBar } from './TerminalFindBar';
-import { anchorExternalUrl,ASCII_LOWER_A,ASCII_LOWER_Z,CTRL_BYTE_OFFSET,firstHttpUrl,formatLastActivity,lastActivityRenderBucket,printableControlData,recoveryTitle,toXtermTheme } from './TerminalPresentation';
+import { anchorExternalUrl,ASCII_LOWER_A,ASCII_LOWER_Z,CTRL_BYTE_OFFSET,firstHttpUrl,formatLastActivity,lastActivityRenderBucket,printableControlData,recoveryTitle,taskNotTypedNotice,toXtermTheme } from './TerminalPresentation';
 import { modalWillRestoreFocus } from './useModalFocus';
 export { FindBar } from './TerminalFindBar';
 
@@ -1187,9 +1186,8 @@ function TerminalViewComponent({
             });
         }, 1200);
       } else if (terminal.initialPrompt && !attachOnly && !attachIfReused && claimInitialPrompt(terminal.id)) {
-        void window.aya.ptyInitialPrompt(terminal.projectSlug, terminal.id, terminal.initialPrompt).catch(error => {
-          const reason = displayIpcError(error);
-          if (!disposed && !attachCancelled) setHistoryNotice(reason.includes(HOLD_NOT_RUNNING) ? `Your task was not typed into "${terminal.name}" because it is not running. Restart it with Shift+Enter, then send the task again.` : `Task prompt: ${reason}`);
+        void window.aya.ptyInitialPrompt(terminal.projectSlug, terminal.id, terminal.initialPrompt).catch(() => "other" as const).then(why => {
+          if (why && !disposed && !attachCancelled) setHistoryNotice(taskNotTypedNotice(why, terminal.name));
         });
       }
       })().catch(error=>{

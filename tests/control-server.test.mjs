@@ -19,7 +19,7 @@ const {
   deliverTeamMessage,
   typeInitialPrompt,
 } = await import("../dist-electron/control.js");
-const { HOLD_BUSY, HOLD_CHOICE, HOLD_DRAFT, HOLD_SHELL, HOLD_STARTING } = await import("../dist-electron/pane-holds.js");
+const { HOLD_BUSY, HOLD_CHOICE, HOLD_DRAFT, HOLD_NOT_RUNNING, HOLD_SHELL, HOLD_STARTING } = await import("../dist-electron/pane-holds.js");
 const { TextPastedError } = await import("../dist-electron/team-control.js");
 
 function mkSocketPath() {
@@ -801,23 +801,24 @@ test("deliverTeamMessage types the text as a bracketed paste, then Enter", async
 async function typeTask(holds, { prompt = "task", enter = HOLD_DRAFT, delivered = true, startWaitMs = 0 } = {}) {
   const { options, writes } = paneOptions({ delivered });
   const holdReason = async (_id, pasted) => (pasted === undefined ? (holds.length > 1 ? holds.shift() : holds[0]) : enter);
-  const error = await typeInitialPrompt({ ...options, holdReason, startWaitMs }, "aya", "term-7", prompt).then(() => null, (e) => e.message);
-  return { error, writes: writes.map(([, data]) => data) };
+  const why = await typeInitialPrompt({ ...options, holdReason, startWaitMs }, "aya", "term-7", prompt);
+  return { why, writes: writes.map(([, data]) => data) };
 }
 
-test("typeInitialPrompt waits for the agent, types into a ready one or a shell only, rechecks before Enter, never retries", async () => {
-  for (const [holds, over, error, writes] of [
+test("typeInitialPrompt waits for the agent, types into a ready one or a shell only, rechecks before Enter, never retries, says why not", async () => {
+  for (const [holds, over, why, writes] of [
     [[HOLD_STARTING, HOLD_STARTING, null], { prompt: "one\ntwo", startWaitMs: Infinity }, null, [`${PASTE_START}one\ntwo${PASTE_END}`, "\r"]],
-    [[HOLD_STARTING], {}, HOLD_STARTING, []],
-    [[null, HOLD_DRAFT], {}, HOLD_DRAFT, []],
-    [[HOLD_BUSY], {}, HOLD_BUSY, []],
-    [[null], { enter: HOLD_CHOICE }, HOLD_CHOICE, ["task"]],
-    [[null], { delivered: false }, "did not accept the text", ["task"]],
+    [[HOLD_STARTING], {}, "starting", []],
+    [[HOLD_NOT_RUNNING], {}, "not-running", []],
+    [[null, HOLD_DRAFT], {}, "draft", []],
+    [[HOLD_BUSY], {}, "busy", []],
+    [[HOLD_CHOICE], {}, "other", []],
+    [[null], { enter: HOLD_CHOICE }, "choice", ["task"]],
+    [[null], { delivered: false }, "other", ["task"]],
     [[HOLD_SHELL], { enter: HOLD_SHELL }, null, ["task", "\r"]],
   ]) {
     const result = await typeTask(holds, over);
-    assert.deepEqual(result.writes, writes, `${holds} ${JSON.stringify(over)}`);
-    assert.ok(error ? result.error?.includes(error) : result.error === null, `${result.error}`);
+    assert.deepEqual(result, { why, writes }, `${holds} ${JSON.stringify(over)}`);
   }
 });
 

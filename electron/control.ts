@@ -32,7 +32,8 @@ import { ayaMachinesDeps } from "./machines-dialog";
 import { handleBoardRequest } from "./board";
 import { callerProject, handleTeamAuthorRequest } from "./team-author";
 import { paneTeamRole } from "./team-files";
-import { HOLD_BUSY, HOLD_DRAFT, HOLD_NOT_RUNNING, HOLD_SHELL, HOLD_STARTING, isDialogHold, isUserOnlyHold } from "./pane-holds";
+import { HOLD_BUSY, HOLD_CHOICE, HOLD_DRAFT, HOLD_NOT_RUNNING, HOLD_SHELL, HOLD_STARTING, isDialogHold, isUserOnlyHold } from "./pane-holds";
+import type { TaskNotTyped } from "../shared/ipc-types";
 import { debugAnswer } from "./team-debug-route";
 import { oneLine, printable } from "./printable";
 import { handleTeamRequest, PaneHeldError, TEAMS_UNAVAILABLE, teammateToWaitOn, TextPastedError, TryAgainError, type TeamControlDeps } from "./team-control";
@@ -399,12 +400,18 @@ async function namedPane(listProjects: () => Promise<ProjectConfig[]>, request: 
 /** A new pane's first task (worktree batch): once its agent has finished starting, sent on aya pane send's path, whose
  *  checks under the pane lock and before Enter refuse any hold but a shell's (before Enter, not the task's own draft).
  *  Never retried: a refused or failed send is reported, never typed twice. */
-export async function typeInitialPrompt(options: Parameters<typeof sendPaneTextThroughControl>[0] & Pick<TeamPaneDeps, "startWaitMs"> & { holdReason: (id: string, pasted?: string) => Promise<string | null> }, projectSlug: string, terminalId: string, prompt: string): Promise<void> {
+export async function typeInitialPrompt(options: Parameters<typeof sendPaneTextThroughControl>[0] & Pick<TeamPaneDeps, "startWaitMs"> & { holdReason: (id: string, pasted?: string) => Promise<string | null> }, projectSlug: string, terminalId: string, prompt: string): Promise<TaskNotTyped | null> {
   await startedHold(options, terminalId);
-  const userOnly = options.paneInputProtection, held = (hold: string | null, pasted?: string) => hold && hold !== HOLD_SHELL && !(pasted !== undefined && hold === HOLD_DRAFT) ? hold : null;
-  await sendPaneTextThroughControl({ ...options, paneInputProtection: async (id, pasted, cancelled) => (await userOnly?.(id, pasted, cancelled)) ?? held(await options.holdReason(id, pasted), pasted) },
-    projectSlug, terminalId, prompt.includes("\n") ? `${PASTE_START}${prompt}${PASTE_END}` : prompt);
+  let notTyped: TaskNotTyped = "other";
+  const userOnly = options.paneInputProtection, held = (hold: string | null, pasted?: string) => {
+    if (!hold || hold === HOLD_SHELL || (pasted !== undefined && hold === HOLD_DRAFT)) return null;
+    notTyped = hold === HOLD_CHOICE ? (pasted === undefined ? "other" : "choice") : NOT_TYPED_BY_HOLD.get(hold) ?? "other";
+    return hold;
+  };
+  return sendPaneTextThroughControl({ ...options, paneInputProtection: async (id, pasted, cancelled) => (await userOnly?.(id, pasted, cancelled)) ?? held(await options.holdReason(id, pasted), pasted) },
+    projectSlug, terminalId, prompt.includes("\n") ? `${PASTE_START}${prompt}${PASTE_END}` : prompt).then(() => null, () => notTyped);
 }
+const NOT_TYPED_BY_HOLD = new Map<string, TaskNotTyped>([[HOLD_STARTING, "starting"], [HOLD_DRAFT, "draft"], [HOLD_BUSY, "busy"], [HOLD_NOT_RUNNING, "not-running"]]);
 
 /** Adds paths to the user's input without submitting them. It shares pane-send's
  *  serialization and host writer, and checks the screen again at the write boundary. */

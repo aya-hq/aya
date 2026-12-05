@@ -3,6 +3,7 @@ import type {
   TerminalState,
   ThemeColors
 } from "../types";
+import type { TaskNotTyped } from "../../shared/ipc-types";
 
 // ASCII range/offset for the Ctrl+<letter> -> control-byte mapping below:
 // 'a'(97)..'z'(122) minus 96 yields 0x01..0x1A.
@@ -34,6 +35,19 @@ export function toXtermTheme(c: ThemeColors): ITheme {
   return c;
 }
 
+
+/** The new pane's notice when its worktree task was not typed and sent (electron typeInitialPrompt says why). */
+export function taskNotTypedNotice(why: TaskNotTyped, pane: string): string {
+  const notTyped = `Your task was not typed into "${pane}"`;
+  switch (why) {
+    case "not-running": return `${notTyped} because it is not running. Restart it with Shift+Enter, then send the task again.`;
+    case "starting": return `${notTyped} because it did not finish starting. Send the task again once it is ready.`;
+    case "draft": return `${notTyped} because something was already typed there. Clear it, then send the task again.`;
+    case "busy": return `${notTyped} because it was busy. Send the task again when it is free.`;
+    case "choice": return `Your task was typed into "${pane}" but not sent, because it is waiting for a choice. Answer it, then press Enter.`;
+    default: return `${notTyped}. Send the task again.`;
+  }
+}
 
 // Last-activity age units; a "month" is 30 days.
 export const MINUTE_MS = 60 * 1000;

@@ -200,3 +200,13 @@ test.describe("a task the new pane cannot take", () => {
     }
   });
 });
+
+test.describe("a task for an agent that never finishes starting", () => {
+  test.use({ seedOptions: { gitRepo: true, split: false, singleTab: true, presetList: [{ id: "claude", name: "Agent", icon: "a", color: "", agent: "claude", command: "exec sleep 600" }] } });
+
+  test("says so in plain words", async ({ window }) => {
+    test.setTimeout(AGENT_TEST_TIMEOUT_MS);
+    await fill(await worktreeDialog(window), "slow", "1", "say hello from the shared task");
+    await expect(window.getByTestId("terminal-history-notice")).toHaveText('Your task was not typed into "Agent" because it did not finish starting. Send the task again once it is ready.', { timeout: SLOW_EXPECT_TIMEOUT_MS });
+  });
+});

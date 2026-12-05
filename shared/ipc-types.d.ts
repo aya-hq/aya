@@ -173,6 +173,9 @@ export interface OmarchyStatus {
 }
 
 
+/** Why a worktree task was not typed and sent into its new pane; "choice": typed, Enter held back. */
+export type TaskNotTyped = "starting" | "draft" | "busy" | "choice" | "not-running" | "other";
+
 export interface ThemeColors {
   background: string;
   foreground: string;
@@ -866,7 +869,8 @@ export interface AyaApi {
   acknowledgeHandoverDisplay(ptyId:string,generation:string,token?:string):Promise<void>;
   ptyWrite(ptyId: string, data: string): Promise<boolean>;
   /** Types a new pane's first task once its agent is ready; rejects with why it was not typed. */
-  ptyInitialPrompt(projectSlug: string, ptyId: string, prompt: string): Promise<void>;
+  /** Resolves null once the task was typed and sent, else why it was not. */
+  ptyInitialPrompt(projectSlug: string, ptyId: string, prompt: string): Promise<TaskNotTyped | null>;
   ptyResize(ptyId: string, cols: number, rows: number): Promise<void>;
   ptyKill(ptyId: string, action?: "end-remote"): Promise<void>;
   ptyRemoteReconnect(ptyId: string): Promise<boolean>;
