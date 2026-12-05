@@ -50,6 +50,12 @@ import { WorkspaceFileLinks } from './WorkspaceFileLinks';
 const obj = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {};
 const str = (value: unknown) => typeof value === 'string' ? value : '';
 const STEER_PENDING_ERROR = 'A steer is already being sent. Wait for it to finish before trying again.';
+// A history that fails to load stays unreadable on Reconnect unless its file changes (only a passing read error clears),
+// so the way on is the terminal view; Reconnect stays, as it reads a repaired file, and says so when it read the same fault.
+const USE_TERMINAL = 'Switch to the terminal view to keep working.';
+const historyLoadFailed = (retried: boolean) => `${retried ? 'Still couldn\'t' : 'Couldn\'t'} load this conversation's history. ${USE_TERMINAL}`;
+const COMPOSER_LOCKED = 'You can\'t send messages here. Use the terminal view to keep working.';
+const LOAD_FAILED_STATUS = 'Couldn\'t load';
 const goalText = (value: unknown) => { const goal = obj(value); return [str(goal.objective), str(goal.status)].filter(Boolean).join(' · '); };
 interface Attachment { id: string; name: string; path: string; image: boolean }
 interface QuestionAnswer { messageId: string; answers: Record<string, string> }
@@ -136,10 +142,11 @@ type ConversationProps = {
   onSwitchToTerminal?: (sessionId?: string) => void;
 };
 export const ConversationView = memo(function ConversationView(props: ConversationProps) {
-  const [generation, setGeneration] = useState(0);
-  return <WorkspaceFileLinks key={`${props.terminal.id}:${generation}`} terminalId={props.terminal.id} hidden={props.hidden}><ConversationSession {...props} onSwitch={() => setGeneration(n => n + 1)} /></WorkspaceFileLinks>;
+  const [generation, setGeneration] = useState(0), [retried, setRetried] = useState(false);
+  const remount = (retry: boolean) => { setRetried(retry); setGeneration(n => n + 1); };
+  return <WorkspaceFileLinks key={`${props.terminal.id}:${generation}`} terminalId={props.terminal.id} hidden={props.hidden}><ConversationSession {...props} retried={retried} onSwitch={() => remount(false)} onRetryLoad={() => remount(true)} /></WorkspaceFileLinks>;
 });
-function ConversationSession({ headerSlot = null, terminal, preset, snippets, snippetsOpen, onSnippetsOpenChange, onOpenSettings, paneStyle, hidden = false, isActivePane = false, onActivatePane, onReportStatus, findOpen = false, onCloseFind, listSiblingTerminals, onSwitch, onSwitchToTerminal }: ConversationProps & { onSwitch: () => void }) {
+function ConversationSession({ headerSlot = null, terminal, preset, snippets, snippetsOpen, onSnippetsOpenChange, onOpenSettings, paneStyle, hidden = false, isActivePane = false, onActivatePane, onReportStatus, findOpen = false, onCloseFind, listSiblingTerminals, onSwitch, onSwitchToTerminal, retried, onRetryLoad }: ConversationProps & { onSwitch: () => void; retried: boolean; onRetryLoad: () => void }) {
   const api = window.ayaGui;
   const guiAgent = guiSupportedAgent(preset) ?? 'codex';
   const agentLabel = guiAgent === 'pi' ? 'Pi' : guiAgent === 'claude' ? 'Claude' : guiAgent === 'antigravity' ? 'Antigravity' : 'Codex';
@@ -197,6 +204,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   const pendingSnapshot = useRef<Record<string, unknown> | null>(null);
   const lastSnapshotSave = useRef(Date.now());
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelPersist = () => { if (persistTimer.current) clearTimeout(persistTimer.current); persistTimer.current = null; };
   const flushTextDeltas = useRef<() => void>(() => {});
   const eventSequence = useRef(0);
   const receivedEventSequence = useRef(0);
@@ -267,6 +275,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   const sessionPermissionMode = (result: unknown) => parseGuiPermissionMode(obj(result).permissionMode) ?? initialGuiPermissionMode(guiAgent, obj(result).unsafeMode === true);
   const sessionUnsafe = permissionMode === 'full-access';
   const [restored, setRestored] = useState(false);
+  // A failed history read leaves restored false, so nothing is saved over the file; Reconnect then reads it again.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [connecting, setConnecting] = useState(true);
   const [saveStatus, setSaveStatus] = useState<'loading' | 'saving' | 'saved' | 'error'>('loading');
   const [saveError, setSaveError] = useState('');
@@ -323,8 +333,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   const switchConversation = async (conversationId?: string) => {
     if (busy || requests.length || dispatching.current) throw Error('Stop the current turn and resolve approvals before switching conversations');
     setSwitching(true); setReady(false); setRestored(false);
-    if (persistTimer.current) clearTimeout(persistTimer.current);
-    persistTimer.current = null;
+    cancelPersist();
     try { await invoke('switch-conversation', { conversationId, view: pendingSnapshot.current }); pendingSnapshot.current = null; onSwitch(); }
     catch (error) { setSwitching(false); setReady(false); setRestored(true); throw error; }
   };
@@ -391,8 +400,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     setConnecting(true); setError(''); setQueueHeld(true);
     // The old process's events are dropped, so no aya/disconnected will clear what it left waiting or running.
     if (restart) { setReady(false); setRequests([]); setActivities(interruptActivities); }
-    if (persistTimer.current) clearTimeout(persistTimer.current);
-    persistTimer.current = null;
+    cancelPersist();
     const revision = snapshotRevision.current;
     try {
       const result = await invoke('reconnect', { view: pendingSnapshot.current, unsafeMode: preset.unsafeMode === true, permissionMode: permissionModeRef.current, promptSuggestions: assist.suggestionsOn });
@@ -497,7 +505,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       }
     });
     void (async () => {
-      const saved = obj(await api.invoke(terminal.id, 'load', { cwd: terminal.cwd, configDir: preset.configDir, agent: guiAgent }));
+      const saved = obj(await api.invoke(terminal.id, 'load', { cwd: terminal.cwd, configDir: preset.configDir, agent: guiAgent }).catch(error => { if (!mounted) throw error; console.error(error); setLoadFailed(true); setModel(LOAD_FAILED_STATUS); throw Error(historyLoadFailed(retried)); }));
       if (!mounted) return;
       eventSequence.current = Number(saved.eventSequence || 0); receivedEventSequence.current = eventSequence.current;
       setImportNotice(str(saved.importNotice));
@@ -528,7 +536,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       const result = await api.invoke(terminal.id, 'connect', { cwd: terminal.cwd, configDir: preset.configDir, agent: guiAgent, unsafeMode: preset.unsafeMode === true, permissionMode: savedMode, promptSuggestions: assist.suggestionsOn });
       if (mounted) { setAvailableAttachmentIds(new Set(Array.isArray(obj(result).attachmentIds) ? obj(result).attachmentIds as string[] : [])); setPermissionModeValue(sessionPermissionMode(result)); setReady(obj(result).connected !== false); setModel(str(obj(result).model)); setRestored(true); void api.invoke(terminal.id, 'models').then(result => { if (mounted && Array.isArray(obj(result).data)) setModels(obj(result).data as ModelOption[]); }).catch(() => {}); }
     })().catch(e => { if (mounted) fail(e); }).finally(() => { if (mounted) setConnecting(false); });
-    return () => { textDeltas.flush(); mounted = false; viewMounted.current = false; off(); if (persistTimer.current) clearTimeout(persistTimer.current); persistTimer.current = null; void api.invoke(terminal.id, guiRendererRecoveryInProgress() ? 'retain-for-recovery' : takeGuiPaneRecovery(terminal.id) ? 'retain-pane' : 'close', pendingSnapshot.current || undefined).catch(() => {}); };
+    return () => { textDeltas.flush(); mounted = false; viewMounted.current = false; off(); cancelPersist(); void api.invoke(terminal.id, guiRendererRecoveryInProgress() ? 'retain-for-recovery' : takeGuiPaneRecovery(terminal.id) ? 'retain-pane' : 'close', pendingSnapshot.current || undefined).catch(() => {}); };
     // A conversation belongs to a panel; editing its preset affects new panels.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [terminal.id]);
@@ -542,9 +550,9 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     persistTimer.current = setTimeout(() => { persistTimer.current = null; void persistLatest(); }, delay);
   }, [restored, api, terminal.id, persistLatest, importNotice, messages, activities, artifacts, artifactHistory, seenArtifactRevisions, prompt, selected, drawer, goal, goalDetails, busy, turnOutcome, usageLimit, queue, attachments, selectedModel, effort, plan, permissionMode]);
   useEffect(() => {
-    const flush = () => { flushTextDeltas.current(); if (persistTimer.current) clearTimeout(persistTimer.current); persistTimer.current = null; if (pendingSnapshot.current && api) void api.invoke(terminal.id, 'close', pendingSnapshot.current).catch(() => {}); };
+    const flush = () => { flushTextDeltas.current(); cancelPersist(); if (pendingSnapshot.current && api) void api.invoke(terminal.id, 'close', pendingSnapshot.current).catch(() => {}); };
     window.addEventListener('pagehide', flush);
-    return () => { window.removeEventListener('pagehide', flush); if (persistTimer.current) clearTimeout(persistTimer.current); persistTimer.current = null; };
+    return () => { window.removeEventListener('pagehide', flush); cancelPersist(); };
   }, [api, terminal.id]);
   const scrollToLatest = useCallback(() => {
     const viewport = scrollViewport.current;
@@ -834,6 +842,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     } catch (e) { fail(e); }
   };
   const useSnippet = (snippet: Snippet) => {
+    // Nothing goes into a composer that cannot send; the alert keeps saying why.
+    if (loadFailed) { onSnippetsOpenChange(false); setError(historyLoadFailed(retried)); return; }
     const input = composer.current;
     const start = input?.selectionStart ?? prompt.length;
     const end = input?.selectionEnd ?? start;
@@ -906,8 +916,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     // Whether it resumes is known once the agent hands its session over (completeSwitchToTerminal).
     await beginPaneModeSwitch(terminal.id, 'terminal');
     flushTextDeltas.current();
-    if (persistTimer.current) clearTimeout(persistTimer.current);
-    persistTimer.current = null;
+    cancelPersist();
     let result: Record<string, unknown>;
     try { result = obj(await api.invoke(terminal.id, 'detach-for-terminal', pendingSnapshot.current || undefined)); }
     catch (error) { cancelPaneModeSwitch(terminal.id); return `Could not switch to the terminal: ${ipcMessage(error)}`; }
@@ -942,7 +951,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           <button type="button" role="menuitemcheckbox" aria-checked={view.zen} aria-keyshortcuts="Control+Alt+Z Meta+Alt+Z" title="Only your messages and the final reply of each turn" onClick={() => setGuiViewPrefs({ zen: !view.zen })}>Zen mode <kbd>⌘⌥Z</kbd></button>
         </div>}
       </span>
-      {!ready && restored && <button type="button" disabled={connecting} onClick={() => void reconnect()}>{connecting ? 'Connecting…' : 'Reconnect'}</button>}
+      {!ready && (restored || loadFailed) && <button type="button" disabled={connecting} onClick={() => restored ? void reconnect() : onRetryLoad()}>{connecting ? 'Connecting…' : 'Reconnect'}</button>}
       <ContextMeter usage={assist.usage} />
       {ready && <button className="aya-gui-icon-button" disabled={busy || switching} aria-label="Restart agent session" title="Restart agent session: reload skills and MCP servers and resume this conversation (/restart)" onClick={() => void reconnect(true)}><span className="aya-gui-icon" aria-hidden="true">restart_alt</span></button>}
       <button className="aya-gui-icon-button" disabled={!ready || switching} aria-label="Resume a saved conversation" title="Resume a saved conversation" onClick={() => void openHistory().catch(fail)}><span className="aya-gui-icon" aria-hidden="true">history</span></button>
@@ -950,7 +959,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     >
       <span className="aya-gui-heading"><strong>Conversation</strong><small>{model} · <span>Experimental</span></small></span>
       {sessionUnsafe && <span className="aya-gui-unsafe-badge" title={guiAgent === 'codex' ? 'This session skips approval prompts and runs without the workspace sandbox.' : permissionModeOptions.length ? 'This session runs in Full access: the agent acts without asking.' : 'This session uses the preset’s unsafe approval mode.'}>Unsafe approvals</span>}
-      <span className="aya-sr-only" role="status">{connecting ? 'Connecting…' : switching ? 'Switching conversation…' : busy ? `${agentLabel} is working…` : ready ? 'Ready' : 'Disconnected'}</span>
+      <span className="aya-sr-only" role="status">{connecting ? 'Connecting…' : switching ? 'Switching conversation…' : busy ? `${agentLabel} is working…` : ready ? 'Ready' : loadFailed ? LOAD_FAILED_STATUS : 'Disconnected'}</span>
     </PaneHeader>
   );
   return <section
@@ -1032,7 +1041,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
         }
         if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) followHeld.current = false;
       }} onScroll={e => { const node = e.currentTarget; const maximum = Math.max(0, node.scrollHeight - node.clientHeight); follow.current = !followHeld.current && maximum - node.scrollTop < 80 && !movedUpFromFollowedPosition(node.scrollTop, maximum, lastFollowTop.current); if (follow.current) lastFollowTop.current = node.scrollTop; setShowJump(!follow.current); }}><div ref={scrollContent} className="aya-gui-message-content">
-      {!messages.length && <div className="aya-gui-welcome"><h1>Your {agentLabel}, with room to show more.</h1><p>Ask a question, inspect your project, or request a table or image.</p><p>Artifacts stay one click away.</p></div>}
+      {!messages.length && loadFailed && <div className="aya-gui-welcome"><h1>This conversation's history didn't load.</h1><p>You can keep working in the terminal view.</p></div>}
+      {!messages.length && !loadFailed && <div className="aya-gui-welcome"><h1>Your {agentLabel}, with room to show more.</h1><p>Ask a question, inspect your project, or request a table or image.</p><p>Artifacts stay one click away.</p></div>}
       {shownMessages.map((m, index) => (
         <WindowedMessage key={m.id} viewport={scrollViewport} estimate={Math.min(1200, 70 + Math.ceil(m.text.length / 90) * 22)} initiallyVisible={index >= shownMessages.length - 12} keepMounted={keptMounted.has(m.id)} findOpen={findOpen}>
         {m.type === 'turnDiff' && m.turnDiff ? <TurnChanges summary={m.turnDiff} onOpen={file => setDiffView({ source: `turn:${m.turnDiff!.id}`, file })} /> : <ConversationMessageItem
@@ -1077,17 +1087,19 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
         </div>)}
       </div>}
       {suggestion && <div className="aya-widget-suggestion"><div><small>FROM ARTIFACT</small><p>{suggestion}</p></div><button type="button" onClick={() => { setPrompt(old => old ? `${old}\n\n${suggestion}` : suggestion); setSuggestion(''); composer.current?.focus(); }}>Add to message</button><button type="button" aria-label="Dismiss suggestion" onClick={() => setSuggestion('')}>×</button></div>}
-      {error && <div role="alert" className="aya-gui-error"><span>{error}</span><button type="button" aria-label="Dismiss error" title="Dismiss error" onClick={() => { setError(''); composer.current?.focus(); }}>×</button></div>}
+      {error && <div role="alert" className="aya-gui-error"><span>{error}</span>{loadFailed && error.endsWith(USE_TERMINAL) && onSwitchToTerminal && <button type="button" className="aya-gui-error-action" onClick={() => void switchToTerminal().then(refusal => { if (refusal) setError(refusal); })}>Switch to terminal view</button>}<button type="button" aria-label="Dismiss error" title="Dismiss error" onClick={() => { setError(''); composer.current?.focus(); }}>×</button></div>}
       {prompt.startsWith('/') && <div className="aya-gui-commands">{availableCommands.filter(item => item.name.startsWith(prompt.slice(1).split(/\s/)[0])).map(item => <button type="button" key={item.name} title={item.description} onClick={() => setPrompt('/' + item.name + ' ')}>/{item.name}</button>)}{assist.slashMenuItems}</div>}
       {assist.menu}
       {attachments.length > 0 && <div className="aya-gui-attachments">{attachments.map(a => <span key={a.id} title={a.path}>📎 {a.name}{needsReattachment(a) && <strong role="status"> · Reattach</strong>}<button type="button" aria-label={`Remove ${a.name}`} onClick={() => setAttachments(old => old.filter(f => f.id !== a.id))}>×</button></span>)}</div>}
       {attachments.some(needsReattachment) && <div className="aya-gui-attachment-notice" role="status">Remove and reattach the marked files before sending.</div>}
       {edit.editing && <EditFromHereBar state={edit.editing} agentLabel={agentLabel} busy={busy} onRevertFiles={edit.setRevertFiles} onCancel={() => { edit.cancel(); composer.current?.focus(); }} />}
       <textarea
-        ref={composer}
+        ref={composer} disabled={loadFailed}
         {...assist.inputProps}
         aria-label={`Message ${agentLabel}`}
-        placeholder={declinableApproval(requests, guiAgent) ? 'Type why to decline the request above, then press Enter…' : assist.placeholder(`Message ${agentLabel}… (/ for commands${assist.supported ? ', $ for skills' : ''})`)}
+        // Disabled, the box says why (title is also its description for screen readers).
+        title={loadFailed ? COMPOSER_LOCKED : undefined}
+        placeholder={loadFailed ? COMPOSER_LOCKED : declinableApproval(requests, guiAgent) ? 'Type why to decline the request above, then press Enter…' : assist.placeholder(`Message ${agentLabel}… (/ for commands${assist.supported ? ', $ for skills' : ''})`)}
         data-suggestion={assist.nextPrompt || undefined}
         value={prompt}
         onChange={e => setPrompt(e.target.value)}
@@ -1164,7 +1176,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
         }}
       />
       <div className="aya-gui-compose-footer"><button className="aya-gui-icon-button" type="button" title="Attach files or images" aria-label="Attach files" disabled={!ready} onClick={() => void invoke('pick-attachments').then(files => addAttachments(files as Attachment[])).catch(fail)}><span className="aya-gui-icon" aria-hidden="true">add</span></button>
-      <span className="aya-gui-context"><button type="button" className="aya-gui-context-button" aria-haspopup="menu" aria-expanded={contextMenu !== null} aria-label="@ Context" title="Add review comments or terminal output to the message" onClick={() => void openContextMenu()}><span aria-hidden="true">@</span><span className="aya-gui-context-label"> Context</span></button>{contextMenu && <div className="aya-gui-context-menu" role="menu" aria-label="Add context">{contextMenu.comments.length > 0 && <button type="button" role="menuitem" onClick={() => addContext(() => reviewCommentsBlock(contextMenu.comments, terminal.cwd))}>Review comments <small>{contextMenu.comments.length}</small></button>}{contextMenu.terminals.map(t => <button type="button" role="menuitem" key={t.id} onClick={() => addContext(() => terminalExcerptBlock(t.name, terminalExcerpt(t.id, 60) ?? ''))}>Output of {t.name}</button>)}{!contextMenu.comments.length && !contextMenu.terminals.length && <small className="aya-gui-context-empty">Nothing to add: no unsent review comments for this checkout and no other terminal open.</small>}</div>}</span><ComposerOptions open={optionsOpen} onOpenChange={setOptionsOpen} summary={[modelName(selectedModel || model) || 'Settings', effort, planMode ? 'Plan' : '', permissionModeOptions.length ? guiPermissionModeLabel(permissionMode) : ''].filter(Boolean).join(' · ')} active={planMode || sessionUnsafe}>
+      <span className="aya-gui-context"><button type="button" className="aya-gui-context-button" disabled={loadFailed} aria-haspopup="menu" aria-expanded={contextMenu !== null} aria-label="@ Context" title="Add review comments or terminal output to the message" onClick={() => void openContextMenu()}><span aria-hidden="true">@</span><span className="aya-gui-context-label"> Context</span></button>{contextMenu && <div className="aya-gui-context-menu" role="menu" aria-label="Add context">{contextMenu.comments.length > 0 && <button type="button" role="menuitem" onClick={() => addContext(() => reviewCommentsBlock(contextMenu.comments, terminal.cwd))}>Review comments <small>{contextMenu.comments.length}</small></button>}{contextMenu.terminals.map(t => <button type="button" role="menuitem" key={t.id} onClick={() => addContext(() => terminalExcerptBlock(t.name, terminalExcerpt(t.id, 60) ?? ''))}>Output of {t.name}</button>)}{!contextMenu.comments.length && !contextMenu.terminals.length && <small className="aya-gui-context-empty">Nothing to add: no unsent review comments for this checkout and no other terminal open.</small>}</div>}</span><ComposerOptions open={optionsOpen} onOpenChange={setOptionsOpen} summary={[modelName(selectedModel || model) || 'Settings', effort, planMode ? 'Plan' : '', permissionModeOptions.length ? guiPermissionModeLabel(permissionMode) : ''].filter(Boolean).join(' · ')} active={planMode || sessionUnsafe}>
       {models.length > 0 && <><label>Model<select aria-label="Model for next turn" title="Model · applies to the next turn" value={selectedModel || model} onChange={e => changeModel(e.target.value)}><option value={model}>{model}</option>{models.filter(m => m.model !== model).map(m => <option key={m.id} value={m.model}>{m.displayName}</option>)}</select></label>{(models.find(m => m.model === (selectedModel || model))?.supportedReasoningEfforts.length || 0) > 0 && <label>Reasoning<select aria-label="Reasoning effort" title="Reasoning effort · applies to the next turn" value={effort} onChange={e => changeEffort(e.target.value)}><option value="">Default effort</option>{models.find(m => m.model === (selectedModel || model))?.supportedReasoningEfforts.map(e => <option key={e.reasoningEffort} value={e.reasoningEffort}>{e.reasoningEffort}</option>)}</select></label>}</>}
 {permissionModeOptions.length > 0 && <label>Permissions<select aria-label="Permission mode" aria-keyshortcuts={window.aya?.platform === 'darwin' ? 'Meta+Shift+A' : 'Control+Shift+A'} title={`${permissionModeOptions.find(m => m.id === permissionMode)?.description || ''} ${window.aya?.platform === 'darwin' ? '⌘⇧A' : 'Ctrl+Shift+A'} cycles the modes other than Full access.`} value={permissionMode} onChange={e => void changePermissionMode(e.target.value as GuiPermissionMode)}>{permissionModeOptions.map(m => <option key={m.id} value={m.id} title={m.description}>{m.label}</option>)}</select></label>}
 <div className="aya-composer-options-toggles">{capabilities.plan && <button type="button" className="aya-gui-plan-toggle" aria-pressed={planMode} title="Plan mode: the agent proposes a plan instead of acting (/plan)" onClick={() => setPlanMode(value => !value)}>Plan{planMode ? ' on' : ''}</button>}{busy && capabilities.steer && <button type="button" className="aya-gui-followup" title="What Enter does while the agent works" aria-label={`Enter while working: ${followUp}. Click to switch.`} onClick={() => setFollowUp(followUp === 'steer' ? 'queue' : 'steer')}>Enter: {followUp}</button>}{assist.supported && <button type="button" className="aya-gui-suggest-toggle" aria-pressed={assist.suggestionsOn} title="Show the agent's predicted next message in the empty composer; Tab uses it" onClick={() => assist.setSuggestionsOn(!assist.suggestionsOn)}>Suggestions {assist.suggestionsOn ? 'on' : 'off'}</button>}{stash.length > 0 && <small className="aya-gui-stash" title="Cmd+S in an empty composer brings the latest one back">Stash {stash.length}</small>}</div><div className="aya-composer-options-fan-out"><button type="button" title="Start this message in a separate worktree for each of several agents" onClick={() => { setOptionsOpen(false); requestFanOut({ projectSlug: terminal.projectSlug, text: prompt, sourceTerminalId: terminal.id, attachments: attachments.map(({ id, name, image }) => ({ id, name, image })) }); }}>Send to several agents…</button>{fanOutRunForTerminal(terminal.id) && <button type="button" title="Show each agent's branch diff side by side" onClick={() => { setOptionsOpen(false); requestFanOutCompare(fanOutRunForTerminal(terminal.id)!.id); }}>Compare agents…</button>}</div><small className="aya-gui-enter-hint">{busy ? followUpHint(followUp, capabilities.steer) : 'Shift+Enter for a new line'}</small></ComposerOptions>{showStop(busy, backgroundAgents) && <button type="button" className="aya-gui-stop" onClick={() => { setQueueHeld(true); void invoke('interrupt').catch(fail); }}>Stop</button>}{busy && <>{capabilities.steer && prompt.trim() && !prompt.startsWith('/') && !attachments.length && <button type="button" className="aya-gui-steer-secondary" disabled={steerPending} title={steerPending ? "Sending steer…" : "Send into the running turn"} onClick={() => void steer(prompt)}>{steerPending ? "Sending…" : "Steer ↗"}</button>}</>}<button className="aya-gui-send" disabled={!ready || (!prompt.trim() && !attachments.length)}>{noteTarget ? 'Decline with note' : sendLabel(sendAction({ mustWait: busy || Boolean(sideQuestion) || queue.length > 0, busy, steerSupported: capabilities.steer, preference: followUp, opposite: false, hasAttachments: attachments.length > 0, isCommand: prompt.startsWith('/') && !isSkillInvocation(guiAgent, prompt, assist.skills, availableCommands) }))}</button></div>
