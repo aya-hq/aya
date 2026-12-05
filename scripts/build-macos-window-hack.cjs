@@ -22,7 +22,9 @@ const includeCandidates = [
   join(process.env.HOME ?? "", "Library", "Caches", "node-gyp", "24.12.0", "include", "node"),
 ];
 
-const includeDir = includeCandidates.find((dir) => existsSync(join(dir, "node_api.h")));
+const includeDir = includeCandidates.find((dir) =>
+  existsSync(join(dir, "node_api.h")),
+);
 
 if (!includeDir) {
   console.error("Could not find node_api.h for macOS window hack build.");
@@ -31,14 +33,36 @@ if (!includeDir) {
 
 mkdirSync(outDir, { recursive: true });
 
-const args = ["-std=c++17", "-ObjC++", "-fobjc-arc", "-dynamiclib", "-undefined", "dynamic_lookup",
-  "-framework", "Cocoa", "-I", includeDir, source, "-o", out];
+const args = [
+  "-std=c++17",
+  "-ObjC++",
+  "-fobjc-arc",
+  "-dynamiclib",
+  "-undefined",
+  "dynamic_lookup",
+  "-framework",
+  "Cocoa",
+  "-I",
+  includeDir,
+  source,
+  "-o",
+  out,
+];
+
 const result = spawnSync("clang++", args, { stdio: "inherit" });
 if (result.status !== 0) process.exit(result.status ?? 1);
 
 const { SUMMARY_TEXT_MAX_CHARS } = require(join(outDir, "local-summary-errors.js"));
-writeFileSync(summarySource, renderLocalSummarySource(readFileSync(summarySourceTemplate, "utf8"), SUMMARY_TEXT_MAX_CHARS));
-const swiftResult = spawnSync("swiftc", ["-parse-as-library", summarySource, "-o", summaryOut], { stdio: "inherit" });
+writeFileSync(
+  summarySource,
+  renderLocalSummarySource(readFileSync(summarySourceTemplate, "utf8"), SUMMARY_TEXT_MAX_CHARS),
+);
+
+const swiftResult = spawnSync(
+  "swiftc",
+  ["-parse-as-library", summarySource, "-o", summaryOut],
+  { stdio: "inherit" },
+);
 if (swiftResult.error && swiftResult.error.code === "ENOENT") {
   console.warn("swiftc not found; skipping optional Foundation Models helper.");
 } else if (swiftResult.status !== 0) {
