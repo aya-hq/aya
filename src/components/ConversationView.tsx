@@ -1084,7 +1084,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       {attachments.some(needsReattachment) && <div className="aya-gui-attachment-notice" role="status">Remove and reattach the marked files before sending.</div>}
       {edit.editing && <EditFromHereBar state={edit.editing} agentLabel={agentLabel} busy={busy} onRevertFiles={edit.setRevertFiles} onCancel={() => { edit.cancel(); composer.current?.focus(); }} />}
       <textarea
-        ref={composer}
+        ref={composer} disabled={loadFailed}
         {...assist.inputProps}
         aria-label={`Message ${agentLabel}`}
         placeholder={declinableApproval(requests, guiAgent) ? 'Type why to decline the request above, then press Enter…' : assist.placeholder(`Message ${agentLabel}… (/ for commands${assist.supported ? ', $ for skills' : ''})`)}
