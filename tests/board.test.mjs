@@ -41,6 +41,7 @@ const {
   MAX_PROJECT_RULES_BYTES,
   PROJECT_RULES_FILE_NAME,
   dispatchBoardCard,
+  onBoardChanged,
 } = await import("../dist-electron/board.js");
 
 const cli = resolve("bin/aya");
@@ -186,10 +187,16 @@ for (const [name, startInRepo] of [["appears", false], ["goes away", true]]) {
       const other = startInRepo ? userFile : repoFile;
       mkdirSync(join(fx.repoDir, ".aya"), { recursive: true });
       const before = readFileSync(userFile, "utf8");
-      const flip = () => startInRepo ? rmSync(repoFile) : writeFileSync(repoFile, before);
+      const readFrom = () => existsSync(startInRepo ? repoFile : userFile) ? readFileSync(startInRepo ? repoFile : userFile, "utf8") : null;
+      let afterFlip, changed = 0;
+      const stop = onBoardChanged(() => { changed++; });
+      const flip = () => { startInRepo ? rmSync(repoFile) : writeFileSync(repoFile, before); afterFlip = readFrom(); changed = 0; };
       await assert.rejects(dispatchBoardCard(fx.home, fx.project, "t-1", "pane-1", board.cards[0].claim.since, flip),
         /confirmation could not be saved/);
+      stop();
       assert.equal(readFileSync(other, "utf8"), before, "the other board file is untouched");
+      assert.equal(readFrom(), afterFlip, "the file it was read from is untouched too");
+      assert.equal(changed, 1, "an open board is told to reload");
     } finally { fx.cleanup(); }
   });
 }

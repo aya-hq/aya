@@ -106,6 +106,9 @@ export const DEFAULT_BOARD_COLUMNS: readonly KanbanColumn[] = DICTIONARY_COLUMNS
  *  first column on a full board) and the mark is dropped. */
 const LEGACY_BACKLOG_SHELF = "backlog";
 
+/** A change whose board file appeared or went away since it was read; images an export copied may remain. */
+const BOARD_MOVED = "The board moved into or out of the project while it was being changed; the board was not saved. Try again.";
+
 type BoardChangeListener = (projectSlug: string) => void;
 const listeners = new Set<BoardChangeListener>();
 
@@ -455,9 +458,11 @@ async function loadBoardUnlocked(
   ayaHome: string,
   project: Pick<ProjectConfig, "slug" | "directory">,
 ): Promise<BoardSnapshot> {
-  const source = (await hasRepoBoardFile(project.directory)) ? "repo" : "user";
+  // A repo board gone between the check and the read is read as gone, never as an empty repo board.
+  const repoRaw = (await hasRepoBoardFile(project.directory)) ? await readBoundedRegularFile(repoBoardFile(project.directory)) : null;
+  const source = repoRaw !== null ? "repo" : "user";
   const filePath = boardFile(ayaHome, project, source);
-  const raw = await readBoundedRegularFile(filePath);
+  const raw = repoRaw ?? await readBoundedRegularFile(filePath);
   return boardSnapshot(ayaHome, project, source, raw !== null ? parseStoredBoard(raw, filePath) : defaultStoredBoard());
 }
 
@@ -471,7 +476,8 @@ async function saveBoardUnlocked(
   source = read.source,
 ): Promise<BoardSnapshot> {
   if ((await hasRepoBoardFile(project.directory)) !== (read.source === "repo")) {
-    throw new Error("The board moved into or out of the project while it was being changed; nothing was saved. Try again.");
+    notifyBoardChanged(project.slug); // an open board reloads from the file now in use before anyone retries
+    throw new Error(BOARD_MOVED);
   }
   const { columns, cards, archivedCards } = { ...read, ...changes };
   const useRepo = source === "repo";
