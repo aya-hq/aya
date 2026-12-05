@@ -2,8 +2,11 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
 import { teamProject } from "./helpers/team.mjs";
 
+const { WALL_MINUTE_MS } = await import("../dist-electron/team-times.js");
 const { TeamStore, teamDir } = await import("../dist-electron/team-store.js");
 const { handleTeamRequest, TEAM_SENDS_PER_MINUTE } = await import("../dist-electron/team-control.js");
 
@@ -69,6 +72,16 @@ test("the other role is counted on its own: its refusal is a second line", async
 
 test("sends that arrive at once are counted as they are logged: no more than the limit get in", async (ctx) => {
   const t = await setup(ctx);
-  await Promise.all(Array.from({ length: TEAM_SENDS_PER_MINUTE + 5 }, (_, i) => t.send("pane-l", "worker", `step ${i}`)));
+  const outputs = await Promise.all(Array.from({ length: TEAM_SENDS_PER_MINUTE + 5 }, (_, i) => t.send("pane-l", "worker", `step ${i}`)));
   assert.equal((await t.store.log()).filter((m) => m.from === "lead").length, TEAM_SENDS_PER_MINUTE);
+  assert.equal(outputs.filter((o) => /sent 10 messages in the last minute; nothing was sent/.test(o)).length, 5);
+  assert.equal((await refusals(t.store)).length, 1, "one refusal line for the burst");
+});
+
+test("sends older than a minute do not count: the next send goes through", async (ctx) => {
+  const t = await setup(ctx);
+  const old = new Date(Date.now() - 2 * WALL_MINUTE_MS).toISOString();
+  const lines = Array.from({ length: TEAM_SENDS_PER_MINUTE }, (_, i) => JSON.stringify({ id: i + 1, time: old, from: "lead", to: "worker", commit: null, text: `old ${i}`, delivered: true }));
+  appendFileSync(join(teamDir(t.teamHome, "game", "ux-review"), "log.jsonl"), `${lines.join("\n")}\n`);
+  assert.match(await t.send("pane-l", "worker", "fresh"), /written to worker's pane/);
 });

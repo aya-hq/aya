@@ -317,12 +317,11 @@ export const TEAM_SENDS_PER_MINUTE = 10;
 /** A line from Aya in the team log, addressed to `to` and never typed. */
 export const systemLine = (store: TeamStore, to: string, text: string) => store.append({ from: TEAM_SYSTEM_SENDER, to, commit: null, text, delivered: true });
 
-/** One line in the team log per minute of refusals, so the window shows what the tool output alone said. */
+/** One line in the team log per minute of refusals, counted in its write: a burst of refused sends logs one. */
 async function logRefusedSend({ role, store }: Membership, to: string): Promise<void> {
   const text = `${role.id}'s message to ${to} was refused: ${TEAM_SENDS_PER_MINUTE} messages in the last minute`;
-  const since = Date.now() - WALL_MINUTE_MS;
-  const told = (await store.log()).some((l) => l.from === TEAM_SYSTEM_SENDER && l.text === text && Date.parse(l.time) >= since);
-  if (!told) await systemLine(store, role.id, text);
+  const once = { count: 1, sinceMs: Date.now() - WALL_MINUTE_MS, sameText: true };
+  await store.append({ from: TEAM_SYSTEM_SENDER, to: role.id, commit: null, text, delivered: true }, once).catch((err: unknown) => { if (!(err instanceof SendLimitError)) throw err; });
 }
 
 /** Records a refused send for the lead's round (refused.jsonl) and returns the error to throw; a failed record must
