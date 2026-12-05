@@ -9,12 +9,15 @@ const none = v => v === undefined;
 const optional = check => v => v === undefined || check(v);
 const nullable = check => v => v === null || check(v);
 const strings = v => Array.isArray(v) && v.every(string);
+const record = check => v => object(v) && Object.values(v).every(check);
 const shape = fields => v => object(v) && Object.entries(fields).every(([key, check]) => check(v[key]));
 
 const view = optional(object);
 const binding = { cwd: string, configDir: optional(string), agent: optional(string) };
 const session = { unsafeMode: optional(boolean), permissionMode: optional(string), promptSuggestions: optional(boolean) };
 const artifact = shape({ id: string, revision: optional(number) });
+// A decision is one of the request's own: a name, or an amendment object the agent offered.
+const response = shape({ decision: optional(v => string(v) || object(v)), answers: optional(record(string)), note: optional(string) });
 const PAYLOADS = {
   load: shape(binding),
   connect: shape({ ...binding, ...session }),
@@ -56,7 +59,7 @@ const PAYLOADS = {
   'read-linked-file': string,
   image: string,
   command: shape({ name: string, argument: string }),
-  respond: shape({ id: v => string(v) || number(v), value: object }),
+  respond: shape({ id: v => string(v) || number(v), value: response }),
 };
 
 exports.GUI_ACTIONS = Object.keys(PAYLOADS);

@@ -185,6 +185,17 @@ test("a payload of the wrong shape is refused with a plain error before its acti
   assert.equal(events.some((event) => event.id === "shape" && event.method === "fixture/turn"), false);
 });
 
+test("an answer of the wrong shape leaves the agent's question waiting", async () => {
+  await call("ask", "connect", { cwd, agent: "codex" });
+  await call("ask", "send", { text: "question" });
+  while (!events.some((event) => event.method === "item/tool/requestUserInput")) await new Promise((resolve) => setTimeout(resolve, 5));
+  for (const value of [{ answers: { choice: 42 } }, { answers: ["A"] }, { decision: 1 }, { note: 5 }]) {
+    assert.deepEqual(await answer("ask", "respond", { id: "question", value }), { error: "Invalid payload for the GUI action respond" }, JSON.stringify(value));
+  }
+  assert.deepEqual(await answer("ask", "respond", { id: "question", value: { answers: { choice: "A" } } }), { result: undefined });
+  assert.deepEqual(await answer("ask", "respond", { id: "question", value: { answers: { choice: "A" } } }), { error: "This request has already ended" });
+});
+
 test("every action of the shared map is one main answers, and each is pinned above", async () => {
   const { GUI_ACTIONS } = require("../shared/gui-actions.cjs");
   called.delete("nope");

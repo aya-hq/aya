@@ -451,7 +451,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     if (action === 'image') return workspaceImage(entry.cwd, value, { allowTemporary: true });
     if (action === 'command') return entry.session.command(value.name, value.argument);
     if (action === 'respond') {
-      const note = typeof value.value.note === 'string' ? value.value.note.slice(0, 100000) : undefined;
+      const note = value.value.note?.slice(0, 100000);
       return entry.session.respond(value.id, { ...value.value, ...(note === undefined ? {} : { note }) });
     }
     throw Error('Unknown GUI action');
