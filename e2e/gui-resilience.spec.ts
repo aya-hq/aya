@@ -1,15 +1,14 @@
 import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedEnv } from './helpers/seed';
-import { installFakeCodexGui } from './helpers/codex-gui';
-import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { installFakeCodexGui, seedCodexGui } from './helpers/codex-gui';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 function guiSeed() {
-  const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Codex GUI' }, presetList: [{ id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui' }] });
-  const bin = join(seed.root, 'bin'); mkdirSync(bin);
+  const seed = seedCodexGui();
   const starts = join(seed.root, 'agent-starts.log');
-  writeFileSync(join(bin, 'codex'), `#!/usr/bin/env node\nrequire('node:fs').appendFileSync(${JSON.stringify(starts)},process.pid+'\\n');require(${JSON.stringify(resolve('tests/helpers/fake-codex-gui.cjs'))});\n`, { mode: 0o755 });
-  seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, 'codex') };
+  // Over the installed fake: the same fake, logging each start.
+  writeFileSync(seed.launchEnv!.AYA_E2E_CODEX_BIN, `#!/usr/bin/env node\nrequire('node:fs').appendFileSync(${JSON.stringify(starts)},process.pid+'\\n');require(${JSON.stringify(resolve('tests/helpers/fake-codex-gui.cjs'))});\n`);
   return { seed, starts };
 }
 
