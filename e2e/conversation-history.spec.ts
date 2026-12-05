@@ -1,13 +1,10 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
-import { seedEnv } from './helpers/seed';
-import { mkdirSync, copyFileSync, chmodSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
+import { seedCodexGui } from './helpers/codex-gui';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 test('long tool activity scrolls internally while its collapse heading stays reachable', async () => {
-  const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Codex GUI' }, presetList: [{ id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui' }] });
-  const bin = join(seed.root, 'gui-bin'); mkdirSync(bin);
-  copyFileSync(resolve('tests/helpers/fake-gui-long-session.cjs'), join(bin, 'codex')); chmodSync(join(bin, 'codex'), 0o755);
-  seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, 'codex') };
+  const seed = seedCodexGui('fake-gui-long-session.cjs');
   const app = await launchApp(seed);
   try {
     const window = await app.firstWindow(), gui = window.locator('.aya-conversation');
@@ -35,15 +32,12 @@ test('long tool activity scrolls internally while its collapse heading stays rea
     await expect(gui.getByText('Saved locally', { exact: true })).toBeVisible();
     await window.reload();
     await expect(gui.locator('article.assistant')).toContainText('x'.repeat(999) + 'last chunk');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('conversation history pages and searches older entries beyond the first hundred', async () => {
   const { createHash } = await import('node:crypto');
-  const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Codex GUI' }, presetList: [{ id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui' }] });
-  const bin = join(seed.root, 'gui-bin'); mkdirSync(bin);
-  copyFileSync(resolve('tests/helpers/fake-gui-long-session.cjs'), join(bin, 'codex')); chmodSync(join(bin, 'codex'), 0o755);
-  seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, 'codex') };
+  const seed = seedCodexGui('fake-gui-long-session.cjs');
   const historyDir = join(seed.ayaHome, 'conversations', 'history'); mkdirSync(historyDir, { recursive: true });
   for (let i = 0; i < 105; i++) {
     const id = createHash('sha256').update('seed-' + i).digest('hex');
@@ -65,5 +59,5 @@ test('conversation history pages and searches older entries beyond the first hun
     await expect(picker.getByRole('button', { name: /Oldest hidden needle/ })).toBeVisible();
     await picker.getByRole('textbox', { name: 'Search conversations' }).fill('no matching conversation');
     await expect(picker.getByText('No saved conversations match.')).toBeVisible();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

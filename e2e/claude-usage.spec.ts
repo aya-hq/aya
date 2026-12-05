@@ -1,6 +1,6 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedEnv } from './helpers/seed';
-import { copyFileSync, chmodSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, chmodSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 test('Claude /usage shows native limits and session totals while idle or working, and respects dismissal', async () => {
@@ -45,5 +45,5 @@ test('Claude /usage shows native limits and session totals while idle or working
     await expect(gui.getByRole('alert')).toContainText('Usage: /usage');
     await expect(gui.locator('article.user')).toHaveCount(1);
     await gui.getByRole('button', { name: 'Stop', exact: true }).click();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

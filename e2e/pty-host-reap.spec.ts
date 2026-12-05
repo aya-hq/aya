@@ -1,27 +1,26 @@
 import { test, expect } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hostPidsForHome, reapPtyHosts } from "./fixtures";
+import { cleanUpSeeded, hostPidsForHome, reapPtyHosts } from "./fixtures";
 
 // reapPtyHosts SIGKILLs by pid, so it must only ever hit hosts of the AYA_HOME
 // it was given. The stand-ins are this test's own node processes named
 // pty-host.js; `renameAfterMs` makes one stop looking like a host while alive,
-// as a pid reused by an unrelated process would.
+// as a pid reused by an unrelated process would; `writeUnder` makes one keep writing there, as a live host does.
 
 const root = mkdtempSync(join(tmpdir(), "aya-reap-"));
-const STAND_IN_SOURCE = `const ms = Number(process.argv[2]);
+const STAND_IN_SOURCE = `const [ms, under] = [Number(process.argv[2]), process.argv[3]];
   if (ms > 0) setTimeout(() => { process.title = "not-a-host"; }, ms);
+  let i = 0; if (under) setInterval(() => { try { require("node:fs").mkdirSync(under + "/w/" + i++, { recursive: true }); } catch {} }, 1);
   setInterval(() => {}, 1000);`;
 const standInScript = join(root, "pty-host.js");
 const otherScript = join(root, "other-tool.js");
-writeFileSync(standInScript, STAND_IN_SOURCE);
-writeFileSync(otherScript, STAND_IN_SOURCE);
 const standIns: ChildProcess[] = [];
 
-function startStandIn(ayaHome: string, renameAfterMs = 0, script = standInScript): ChildProcess {
-  const child = spawn(process.execPath, [script, String(renameAfterMs)], {
+function startStandIn(ayaHome: string, renameAfterMs = 0, script = standInScript, writeUnder = ""): ChildProcess {
+  const child = spawn(process.execPath, [script, String(renameAfterMs), writeUnder], {
     env: { ...process.env, AYA_HOME: ayaHome },
     stdio: "ignore",
   });
@@ -47,6 +46,13 @@ const EXIT_GRACE_MS = 1_000;
 async function waitUntilFound(ayaHome: string, pid: number): Promise<void> {
   await expect.poll(() => hostPidsForHome(ayaHome)).toContain(pid);
 }
+
+// Per group of tests, not once per worker: a worker that ran afterAll may still run more of this file's tests.
+test.beforeAll(() => {
+  mkdirSync(root, { recursive: true });
+  writeFileSync(standInScript, STAND_IN_SOURCE);
+  writeFileSync(otherScript, STAND_IN_SOURCE);
+});
 
 test.afterAll(() => {
   for (const child of standIns) child.kill("SIGKILL");
@@ -98,4 +104,14 @@ test("a pid that stops being this home's host before the kill is spared", async 
   await reapPtyHosts(mine);
 
   expect(await exitsWithin(standIn, EXIT_GRACE_MS)).toBe(false);
+});
+
+// A spec's teardown runs while its seed's host may still write under the seed: a lone rmSync then throws ENOTEMPTY.
+test("cleanUpSeeded reaps a host still writing under the seed, then removes the seed", async () => {
+  const seed = { root: join(root, "seed"), ayaHome: join(root, "seed", "home") } as Parameters<typeof cleanUpSeeded>[0];
+  const host = startStandIn(seed.ayaHome, 0, standInScript, seed.root);
+  await expect.poll(() => existsSync(join(seed.root, "w", "0"))).toBe(true);
+  await cleanUpSeeded(seed);
+  expect(await exitsWithin(host, EXIT_GRACE_MS)).toBe(true);
+  expect(existsSync(seed.root)).toBe(false);
 });

@@ -4,7 +4,7 @@
 
 import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { closeAndWait, expect, launchApp, test } from "./fixtures";
+import { closeAndWait, expect, launchApp, test, cleanUpSeeded } from "./fixtures";
 import { agentBin } from "./helpers/agent-bin";
 import { seedEnv } from "./helpers/seed";
 import { fireShortcut } from "./helpers/shortcut";
@@ -102,7 +102,7 @@ test("a Claude pane switches terminal → conversation → terminal on the same 
     expect(terminalLaunches()).toHaveLength(2);
     expect(guiLaunches().length).toBe(launchesBefore + 1);
     expect(guiLaunches().at(-1)!.args).toEqual(expect.arrayContaining(["--resume", sessionId]));
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test("a Codex pane carries its thread from the terminal to the conversation and back", async () => {
@@ -144,7 +144,7 @@ test("a Codex pane carries its thread from the terminal to the conversation and 
     // The conversation resumed the terminal's thread (thread/resume), and the terminal resumes it again.
     expect(launches()[1]).toMatchObject({ args: ["resume", thread], session: thread });
     await expect.poll(() => savedTab().interfaceMode).toBe("terminal");
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 type Frame = { t: number; sameHeader: boolean; headerH: number; headerTop: number; veil: number; phase: string | null; term: boolean; rows: number; gui: boolean; guiStatus: string; articles: number; alert: string };
@@ -265,7 +265,7 @@ test("switching never flashes an empty pane or a half-loaded view, and the heade
     await expect(alert).toContainText("Answer the pending approval");
     frames = await stop();
     expect(frames.every((f) => f.sameHeader && f.gui && !f.term && f.phase === null)).toBe(true);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test("a pane whose agent has no Conversation has no switch", async () => {
@@ -278,7 +278,7 @@ test("a pane whose agent has no Conversation has no switch", async () => {
     await expect(header.getByRole("group", { name: "Pane mode" })).toHaveCount(0);
     await fireShortcut(app, "toggle-pane-mode");
     await expect(page.locator(".aya-conversation")).toHaveCount(0);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test("Claude and Claude GUI twin presets merge into one, and the GUI pane keeps opening as a conversation", async () => {
@@ -301,5 +301,5 @@ test("Claude and Claude GUI twin presets merge into one, and the GUI pane keeps 
     expect(presets.map((p) => p.id)).toEqual(["claude", "shell"]);
     const tab = JSON.parse(readFileSync(join(seed.ayaHome, "projects", "e2e-proj.json"), "utf8")).tabs[0];
     expect(tab).toMatchObject({ presetId: "claude", interfaceMode: "gui", name: "Claude GUI" });
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

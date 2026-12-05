@@ -1,7 +1,7 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedCodexGui } from './helpers/codex-gui';
 import { seedEnv } from './helpers/seed';
-import { chmodSync, copyFileSync, mkdirSync, rmSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 
@@ -79,7 +79,7 @@ test('Claude: a typed note declines the pending approval and reaches Claude as t
     await expect(approval).toHaveCount(0);
     await expect.poll(async () => ((await answers()) as { requestId: string; message: string }[]).at(-1)).toEqual({ requestId: 'sub-approve', behavior: 'deny', message: 'The user declined this tool call and said:\nCount lines, not bytes' });
     await expect(gui.locator('article.assistant').last()).toContainText('The subagent says hello.');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('Claude: the permission mode changes mid-session, cycles with the shortcut and survives a reload', async () => {
@@ -122,7 +122,7 @@ test('Claude: the permission mode changes mid-session, cycles with the shortcut 
     await page.reload();
     await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
     await expect(settings).toHaveAttribute('title', /· Auto$/);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('Claude: the preset’s unsafe approvals start the pane in Full access, which can be left and taken again', async () => {
@@ -141,7 +141,7 @@ test('Claude: the preset’s unsafe approvals start the pane in Full access, whi
     await select.selectOption('full-access');
     await expect(gui.locator('header').getByText('Unsafe approvals', { exact: true })).toBeVisible();
     await expect(gui.getByRole('alert')).toHaveCount(0);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('Codex: a note declines, then steers the turn the decline let go on; a mode goes with the next turn', async () => {
@@ -176,7 +176,7 @@ test('Codex: a note declines, then steers the turn the decline let go on; a mode
     await page.keyboard.press('Escape');
     await prompt.fill('widgets'); await prompt.press('Enter');
     await expect.poll(async () => ((await turns()) as Record<string, unknown>[]).at(-1)).toMatchObject({ approvalPolicy: 'untrusted', approvalsReviewer: 'user', sandboxPolicy: { type: 'readOnly' } });
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('Pi and Antigravity show no permission mode', async () => {
@@ -192,6 +192,6 @@ test('Pi and Antigravity show no permission mode', async () => {
       await gui.getByRole('button', { name: /^Conversation settings:/ }).click();
       await expect(gui.getByRole('dialog', { name: 'Conversation settings' })).toBeVisible();
       await expect(gui.getByRole('combobox', { name: 'Permission mode' })).toHaveCount(0);
-    } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+    } finally { await cleanUpSeeded(seed, app); }
   }
 });
