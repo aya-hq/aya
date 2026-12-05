@@ -1,0 +1,154 @@
+// The Conversation GUI's IPC (electron/codex-gui-ipc.ts) as the renderer calls it: every action with the payload the
+// renderer sends, against a stand-in Electron and the fake Codex, with AYA_HOME in a temp directory.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const root = mkdtempSync(join(tmpdir(), "aya-gui-ipc-"));
+const cwd = mkdtempSync(join(tmpdir(), "aya-gui-ipc-cwd-"));
+writeFileSync(join(cwd, "notes.txt"), "hello file");
+test.after(() => [root, cwd].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+Object.assign(process.env, { AYA_HOME: root, AYA_E2E_RUN: "1", AYA_E2E_CODEX_BIN: resolve("tests/helpers/fake-codex-gui.cjs") });
+
+const require = createRequire(import.meta.url);
+const Module = require("node:module");
+const handlers = new Map();
+const quit = [];
+const electron = {
+  app: { on: (name, fn) => name === "before-quit" && quit.push(fn) },
+  BrowserWindow: { fromWebContents: () => null },
+  clipboard: { readImage: () => ({ isEmpty: () => true }) },
+  ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on() {} },
+  protocol: { handle() {} },
+};
+const load = Module._load;
+Module._load = function (request, ...rest) { return request === "electron" ? electron : load.call(this, request, ...rest); };
+const opened = [];
+require("../dist-electron/codex-gui-ipc.js").registerCodexGuiIpc(async (url) => void opened.push(url), () => null);
+Module._load = load;
+// The fake agents stop as on a quit.
+test.after(() => quit.forEach((fn) => fn({ defaultPrevented: false })));
+
+const frame = {};
+const events = [];
+const sender = { id: 1, mainFrame: frame, on() {}, once() {}, send: (_channel, id, payload) => events.push({ id, ...payload }), isDestroyed: () => false };
+const call = (id, action, value) => handlers.get("codex-gui")({ senderFrame: frame, sender }, id, action, value);
+/** What the action answers: its result, or the message it was refused with. */
+const answer = (id, action, value) => call(id, action, value).then((result) => ({ result }), (error) => ({ error: error.message }));
+const artifact = { id: "none", revision: undefined };
+
+test("a pane that has not connected: what each action answers", async () => {
+  const id = "idle";
+  const disconnected = { error: "Panel is disconnected" };
+  for (const [action, value, expected] of [
+    ["load", { cwd, configDir: undefined, agent: "codex" }, { result: null }],
+    ["history", { historyPage: true, query: "", offset: 0 }, disconnected],
+    ["persist", { messages: [] }, { error: "Conversation has not connected yet" }],
+    ["switch-conversation", { conversationId: undefined, view: null }, disconnected],
+    ["artifact-search", "", { result: [] }],
+    ["artifact-content", artifact, { error: "Artifact is no longer available" }],
+    ["artifact-preview", artifact, { error: "This artifact has no widget preview" }],
+    ["open-artifact", artifact, { error: "This artifact has no browser preview" }],
+    ["open-artifact-browser", artifact, { error: "This artifact has no browser preview" }],
+    ["save-artifact", artifact, { error: "Artifact is no longer available" }],
+    ["diff-turn", {}, disconnected],
+    ["diff-commits", { since: null }, disconnected],
+    ["diff-commit", { sha: "abc" }, disconnected],
+    ["servers", undefined, disconnected],
+    ["stop-server", 1, disconnected],
+    ["open-server", 4321, disconnected],
+    ["models", undefined, disconnected],
+    ["skills", undefined, disconnected],
+    ["prompt-suggestions", true, disconnected],
+    ["steer", "more", disconnected],
+    ["set-permission-mode", "supervised", disconnected],
+    ["pick-attachments", undefined, disconnected],
+    ["adopt-attachments", { from: "other", ids: [] }, disconnected],
+    ["paste-image", undefined, disconnected],
+    ["paste-text", { text: "a" }, disconnected],
+    ["send", { text: "hello", attachmentIds: [] }, disconnected],
+    ["edit-from-here", { phase: "check", target: { codexTurn: "turn" } }, disconnected],
+    ["interrupt", undefined, disconnected],
+    ["stop-subagent", "agent", disconnected],
+    ["read-linked-file", "notes.txt", disconnected],
+    ["image", "x.png", disconnected],
+    ["command", { name: "compact", argument: "" }, disconnected],
+    ["respond", { id: "r", value: { decision: "accept" } }, disconnected],
+    ["detach-for-terminal", undefined, { result: { threadId: undefined } }],
+    ["close", undefined, { result: undefined }],
+    ["retain-pane", undefined, { result: undefined }],
+    ["dispose-pane", undefined, { result: undefined }],
+    ["adopt-terminal-session", { cwd, configDir: undefined, command: "codex", agent: "codex", sessionId: undefined }, { result: { resumed: false } }],
+    ["dispose-pane", undefined, { result: undefined }],
+  ]) assert.deepEqual(await answer(id, action, value), expected, action);
+});
+
+test("a connected pane: what each action answers", async () => {
+  const id = "live";
+  const connection = await call(id, "connect", { cwd, configDir: undefined, agent: "codex", unsafeMode: false, permissionMode: undefined, promptSuggestions: false });
+  assert.deepEqual({ ...connection, threadId: typeof connection.threadId }, { threadId: "string", model: "fake-codex", permissionMode: "auto-accept-edits", unsafeMode: false, attachmentIds: [] });
+  const pasted = await call(id, "paste-text", { text: "first\nsecond" });
+  assert.deepEqual({ ...pasted, id: typeof pasted.id }, { id: "string", name: `pasted-text-${pasted.id.slice(0, 4)}.txt (2 lines)`, path: join(root, "gui-attachments", `${pasted.id}.txt`), image: false });
+  assert.equal(readFileSync(pasted.path, "utf8"), "first\nsecond");
+  for (const [action, value, expected] of [
+    ["connect", { cwd, agent: "codex" }, { error: "Panel already connected" }],
+    ["load", { cwd, agent: "codex" }, { error: "Close the current connection before loading another conversation" }],
+    ["adopt-terminal-session", { cwd, agent: "codex" }, { error: "Close the current connection before switching" }],
+    ["skills", undefined, { result: [{ name: "fake-deploy", description: "Deploy to staging" }, { name: "lint-fix", description: "Fix lint errors" }] }],
+    ["prompt-suggestions", true, { result: undefined }],
+    ["servers", undefined, { result: [] }],
+    ["stop-server", 0, { error: "Invalid process id" }],
+    ["open-server", 4321, { result: undefined }],
+    ["open-server", 0, { error: "Invalid port" }],
+    ["steer", "more", { error: "There is no active turn to steer" }],
+    ["set-permission-mode", "supervised", { result: { permissionMode: "supervised" } }],
+    ["set-permission-mode", "plan", { error: "This agent cannot change its permission mode in the conversation" }],
+    ["pick-attachments", undefined, { error: "Window is closed" }],
+    ["paste-image", undefined, { result: null }],
+    ["paste-text", { text: "" }, { error: "Pasted text must be between 1 byte and 8 MiB" }],
+    ["adopt-attachments", { from: id, ids: [pasted.id] }, { result: [pasted] }],
+    ["adopt-attachments", { from: id, ids: ["gone"] }, { error: "The attached files are no longer available" }],
+    ["send", { text: "hello", attachmentIds: [pasted.id], model: undefined, effort: undefined }, { result: { rewind: { codexTurn: "turn" } } }],
+    ["send", { text: "hello", attachmentIds: ["gone"] }, { error: "Please reattach this file after reconnecting" }],
+    ["interrupt", undefined, { result: undefined }],
+    ["stop-subagent", "agent", { error: "This subagent is not running" }],
+    ["read-linked-file", "notes.txt", { result: { path: "notes.txt", line: 1, firstLine: 1, totalLines: 1, lines: ["hello file"] } }],
+    ["command", { name: "help", argument: "" }, { error: "Unsupported command /help. Use /goal, /btw or /compact. Other CLI commands remain available in Terminal mode." }],
+    ["respond", { id: "r", value: { decision: "accept" } }, { error: "This request has already ended" }],
+    ["edit-from-here", { phase: "check", target: {} }, { error: "This message cannot be edited: Codex did not report its turn" }],
+    ["diff-turn", { start: undefined, end: undefined }, { error: "This folder is not in a git repository." }],
+    ["diff-commits", { since: null }, { error: "This folder is not in a git repository." }],
+    ["diff-commit", { sha: "abc" }, { error: "This folder is not in a git repository." }],
+    ["artifact-search", "anything", { result: [] }],
+    ["persist", { messages: [{ type: "user", text: "hello" }] }, { result: { revision: 1 } }],
+    ["persist", { prompt: "draft" }, { result: { revision: 2 } }],
+    ["history", { historyPage: true, query: "native", offset: 0 }, { result: { rows: [{ id: "codex:native-history", title: "Native CLI conversation", updatedAt: 1234567890000, current: false }], hasMore: false } }],
+    ["history", { historyPage: true, query: "nothing like it", offset: 0, view: { prompt: "draft" } }, { result: { rows: [], hasMore: false } }],
+    ["nope", undefined, { error: "Unknown GUI action" }],
+  ]) assert.deepEqual(await answer(id, action, value), expected, `${action} ${JSON.stringify(value)}`);
+  assert.deepEqual(opened, ["http://localhost:4321/"]);
+  assert.match(events.find((event) => event.id === id && event.method === "fixture/turn").params.input[0].text, /^hello\n\nAttached files \(selected by the user\):\n".*\.txt"$/);
+  assert.equal((await call(id, "models")).data[0].id, "fake-codex");
+  const again = await call(id, "reconnect", { view: { prompt: "draft" }, unsafeMode: false, permissionMode: "supervised", promptSuggestions: false });
+  assert.deepEqual({ ...again, threadId: typeof again.threadId }, { threadId: "string", model: "fake-codex", permissionMode: "supervised", unsafeMode: false, attachmentIds: [pasted.id] });
+  const detached = await call(id, "detach-for-terminal", { prompt: "draft" });
+  assert.equal(typeof detached.threadId, "string");
+  assert.deepEqual(await answer(id, "models"), { error: "Panel is disconnected" });
+});
+
+test("a connected pane switched to another conversation is closed; close and retain keep their answers", async () => {
+  await call("switch", "connect", { cwd, agent: "codex" });
+  assert.deepEqual(await answer("switch", "switch-conversation", { conversationId: undefined, view: { prompt: "draft" } }), { result: undefined });
+  assert.deepEqual(await answer("switch", "history", { historyPage: true }), { error: "Panel is disconnected" });
+  await call("closed", "connect", { cwd, agent: "codex" });
+  assert.deepEqual(await answer("closed", "close", { prompt: "draft" }), { result: undefined });
+  assert.deepEqual(await answer("closed", "models"), { error: "Panel is disconnected" });
+  await call("kept", "connect", { cwd, agent: "codex" });
+  assert.deepEqual(await answer("kept", "retain-pane", { prompt: "draft" }), { result: undefined });
+  assert.deepEqual(await answer("kept", "dispose-pane"), { result: undefined });
+  assert.deepEqual(await answer("kept", "retain-for-recovery"), { result: undefined });
+});
