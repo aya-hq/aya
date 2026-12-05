@@ -27,6 +27,8 @@ export const PTY_HOST_SHUTDOWN_TIMEOUT_MS = 1_000;
 export const PTY_HOST_EXIT_TIMEOUT_MS = 5_000;
 /** How long a SIGKILLed host may still show up in the process table. */
 const PTY_HOST_REAP_TIMEOUT_MS = 2_000;
+/** How long the fake remote terminal host may take to print READY. */
+const REMOTE_HOST_READY_TIMEOUT_MS = 5_000;
 export const APP_GRACEFUL_CLOSE_TIMEOUT_MS = 1_000;
 export const APP_PROCESS_EXIT_TIMEOUT_MS = 2_000;
 
@@ -38,24 +40,6 @@ export function ciElectronFlags(): string[] {
 
 export function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function removeSeededRoot(root: string): Promise<void> {
-  for (let attempt = 0; attempt < REMOVE_RETRY_COUNT; attempt += 1) {
-    try {
-      rmSync(root, { recursive: true, force: true });
-      return;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (
-        attempt === REMOVE_RETRY_COUNT - 1 ||
-        (code !== "ENOTEMPTY" && code !== "EBUSY" && code !== "EPERM")
-      ) {
-        throw error;
-      }
-      await delay(REMOVE_RETRY_DELAY_MS);
-    }
-  }
 }
 
 /** Pty hosts running for this AYA_HOME, found by their environment rather than
@@ -99,7 +83,7 @@ export async function cleanUpSeeded(s: SeededEnv): Promise<void> {
   try {
     await reapPtyHosts(s.ayaHome);
   } finally {
-    await removeSeededRoot(s.root);
+    rmSync(s.root, { recursive: true, force: true, maxRetries: REMOVE_RETRY_COUNT, retryDelay: REMOVE_RETRY_DELAY_MS });
   }
 }
 
@@ -236,25 +220,28 @@ export function headlessElectronBinary(): string {
   return binary;
 }
 
-/** Every Electron e2e launch, including wrapper-main launches, shares this local headless gate. */
-export function launchE2eElectron(options: Parameters<typeof electron.launch>[0]): Promise<ElectronApplication> {
+/** The local headless gate every Electron e2e launch shares. Headless, with `bootstrap`, the entry in `inputArgs[0]`
+ *  runs under headless-main.cjs, which keeps native UI off the screen. */
+function headlessLaunch(options: { env?: unknown }, inputArgs: readonly string[], bootstrap: boolean) {
   const env = { ...(options.env as NodeJS.ProcessEnv | undefined) };
   if (env.AYA_E2E_RUN === "1" && !process.env.CI && env.AYA_E2E_HEADLESS !== "1") {
     throw new Error("Local e2e must launch Aya with hidden windows");
   }
-  if (env.AYA_E2E_HEADLESS === "1") {
-    if (!env.AYA_E2E_HEADLESS_UI_LOG) throw new Error("Headless e2e launch is missing its UI event log");
-    const args = [...(options.args ?? [])];
-    const originalMain = args[0];
-    if (!originalMain || originalMain.startsWith("-")) {
-      throw new Error("Headless e2e launch must name its Electron main entry as the first argument");
-    }
-    env.AYA_E2E_REAL_MAIN = originalMain;
-    env.AYA_E2E_HEADLESS_UI_MODULE = join(APP_ROOT, "dist-electron", "e2e-headless-ui.js");
-    args[0] = join(APP_ROOT, "e2e", "helpers", "headless-main.cjs");
-    return electron.launch({ executablePath: headlessElectronBinary(), ...options, args, env });
-  }
-  return electron.launch({ ...options, env });
+  const args = [...inputArgs];
+  if (env.AYA_E2E_HEADLESS !== "1" || !bootstrap) return { env, args };
+  if (!env.AYA_E2E_HEADLESS_UI_LOG) throw new Error("Headless e2e launch is missing its UI event log");
+  if (!args[0] || args[0].startsWith("-")) throw new Error("Headless e2e launch must name its Electron main entry as the first argument");
+  env.AYA_E2E_REAL_MAIN = args[0];
+  env.AYA_E2E_HEADLESS_UI_MODULE = join(APP_ROOT, "dist-electron", "e2e-headless-ui.js");
+  args[0] = join(APP_ROOT, "e2e", "helpers", "headless-main.cjs");
+  return { env, args };
+}
+
+/** Every Electron e2e launch, including wrapper-main launches, shares this local headless gate. */
+export function launchE2eElectron(options: Parameters<typeof electron.launch>[0]): Promise<ElectronApplication> {
+  const { env, args } = headlessLaunch(options, options.args ?? [], true);
+  if (env.AYA_E2E_HEADLESS !== "1") return electron.launch({ ...options, env });
+  return electron.launch({ executablePath: headlessElectronBinary(), ...options, args, env });
 }
 
 /** Raw Electron subprocesses use the same headless bootstrap and launch guard as Playwright launches. */
@@ -263,28 +250,13 @@ export function spawnE2eElectron(
   inputArgs: string[],
   options: import("node:child_process").SpawnOptions,
 ): ReturnType<typeof spawn> {
-  const env = { ...(options.env as NodeJS.ProcessEnv | undefined) };
-  if (env.AYA_E2E_RUN === "1" && !process.env.CI && env.AYA_E2E_HEADLESS !== "1") {
-    throw new Error("Local e2e must launch Aya with hidden windows");
-  }
-  // Electron-run-as-Node helpers (the prestart host ticket issuer) do not load
-  // Aya main or create windows. Keep the local headless check above, then avoid
-  // wrapping this plain Node entry in the Electron UI bootstrap.
-  if (env.ELECTRON_RUN_AS_NODE === "1") {
-    delete env.AYA_E2E_HEADLESS;
-    delete env.AYA_E2E_HEADLESS_UI_LOG;
-    delete env.AYA_E2E_HEADLESS_UI_MODULE;
-    delete env.AYA_E2E_HEADLESS_UI_ACTIVE;
-    return spawn(binary, [...inputArgs], { ...options, env });
-  }
-  const args = [...inputArgs];
-  if (env.AYA_E2E_HEADLESS === "1") {
-    if (!env.AYA_E2E_HEADLESS_UI_LOG) throw new Error("Headless e2e launch is missing its UI event log");
-    const originalMain = args[0];
-    if (!originalMain || originalMain.startsWith("-")) throw new Error("Headless Electron spawn must name its entry as the first argument");
-    env.AYA_E2E_REAL_MAIN = originalMain;
-    env.AYA_E2E_HEADLESS_UI_MODULE = join(APP_ROOT, "dist-electron", "e2e-headless-ui.js");
-    args[0] = join(APP_ROOT, "e2e", "helpers", "headless-main.cjs");
+  // Electron-run-as-Node helpers (the prestart host ticket issuer) do not load Aya main or create windows: they pass
+  // the local headless check, then run as plain Node, outside the Electron UI bootstrap.
+  const runAsNode = options.env?.ELECTRON_RUN_AS_NODE === "1";
+  const { env, args } = headlessLaunch(options, inputArgs, !runAsNode);
+  if (runAsNode) {
+    for (const key of ["AYA_E2E_HEADLESS", "AYA_E2E_HEADLESS_UI_LOG", "AYA_E2E_HEADLESS_UI_MODULE", "AYA_E2E_HEADLESS_UI_ACTIVE"]) delete env[key];
+    return spawn(binary, args, { ...options, env });
   }
   const stock = require("electron") as string;
   return spawn(env.AYA_E2E_HEADLESS === "1" && binary === stock ? headlessElectronBinary() : binary, args, { ...options, env });
@@ -456,18 +428,16 @@ export const test = base.extend<{
 
   app: async ({ seeded, seedOptions }, use) => {
     let remoteTerminalHost: ReturnType<typeof spawn> | null = null;
-    const remoteHostMode = seedOptions.remoteTerminalHost ?? (seedOptions.remoteProject ? "v1" : undefined);
+    // seedEnv sets the socket exactly when the seed asks for a remote terminal host.
+    const remoteSocket = seeded.launchEnv?.AYA_REMOTE_SOCKET;
     // Spawned inside the try: a host that never gets ready is still stopped.
     try {
-    if (remoteHostMode) {
-      const remoteHome = join(seeded.root, "remote-terminal-host-home");
-      const remoteSocket = seeded.launchEnv?.AYA_REMOTE_SOCKET;
-      if (!remoteSocket) throw new Error("remote terminal host fixture is missing AYA_REMOTE_SOCKET");
+    if (remoteSocket) {
       const hostEnv = {
         ...appEnv(seeded, process.env, false),
-        AYA_HOME: remoteHome,
+        AYA_HOME: join(seeded.root, "remote-terminal-host-home"),
         AYA_REMOTE_SOCKET: remoteSocket,
-        AYA_REMOTE_TEST_MODE: remoteHostMode,
+        AYA_REMOTE_TEST_MODE: seedOptions.remoteTerminalHost ?? "v1",
         AYA_REMOTE_TEST_PROJECT: seeded.projectDir,
         AYA_REMOTE_TEST_PTY_HOST: PTY_HOST_SCRIPT,
         AYA_REMOTE_TEST_STATE: join(seeded.root, "remote-terminal-state.json"),
@@ -479,14 +449,11 @@ export const test = base.extend<{
         env: hostEnv,
         stdio: ["ignore", "pipe", "pipe"],
       });
-      let ready = "";
-      let errorOutput = "";
-      remoteTerminalHost.stdout?.on("data", (chunk) => { ready += String(chunk); });
-      remoteTerminalHost.stderr?.on("data", (chunk) => { errorOutput += String(chunk); });
-      const readyDeadline = Date.now() + 5_000;
-      while (!ready.includes("READY\n")) {
-        if (remoteTerminalHost.exitCode !== null) throw new Error(`remote terminal host exited before ready: ${errorOutput}`);
-        if (Date.now() > readyDeadline) throw new Error(`remote terminal host did not become ready: ${errorOutput}`);
+      let output = "";
+      for (const stream of [remoteTerminalHost.stdout, remoteTerminalHost.stderr]) stream?.on("data", (chunk) => { output += String(chunk); });
+      const readyDeadline = Date.now() + REMOTE_HOST_READY_TIMEOUT_MS;
+      while (!output.includes("READY\n")) {
+        if (remoteTerminalHost.exitCode !== null || Date.now() > readyDeadline) throw new Error(`remote terminal host did not become ready: ${output}`);
         await delay(20);
       }
     }
@@ -516,7 +483,7 @@ export const test = base.extend<{
       if (child && child.exitCode === null && child.signalCode === null) {
         const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
         child.kill("SIGTERM");
-        await Promise.race([exited, delay(5_000)]);
+        await Promise.race([exited, delay(PTY_HOST_EXIT_TIMEOUT_MS)]);
         // A no-op once it is gone; waited for, so no test leaves it running.
         child.kill("SIGKILL");
         await exited;
