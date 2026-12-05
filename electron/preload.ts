@@ -5,6 +5,7 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import { createOpenProjectBuffer } from "./open-project-buffer";
 import { installPromptAttachmentGestures } from "./prompt-attachment-gestures";
+import type { GuiBridge } from "../shared/gui-actions.cjs";
 const E2E_HEADLESS_UI_ACTIVE_ENV = "AYA_E2E_HEADLESS_UI_ACTIVE";
 
 import type {
@@ -365,7 +366,7 @@ const api: AyaApi = {
 contextBridge.exposeInMainWorld("aya", api);
 
 contextBridge.exposeInMainWorld('ayaGui', {
-  invoke: (id: string, action: string, value?: unknown) => ipcRenderer.invoke('codex-gui', id, action, value),
+  invoke: ((id, action, ...value) => ipcRenderer.invoke('codex-gui', id, action, ...value)) satisfies GuiBridge['invoke'],
   onEvent: (id: string, callback: (value: unknown) => void) => {
     const handler = (_event: unknown, panel: string, value: unknown) => { if (panel === id) callback(value); };
     ipcRenderer.on('codex-gui:event', handler);

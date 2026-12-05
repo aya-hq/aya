@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -36,7 +36,8 @@ test.after(() => quit.forEach((fn) => fn({ defaultPrevented: false })));
 const frame = {};
 const events = [];
 const sender = { id: 1, mainFrame: frame, on() {}, once() {}, send: (_channel, id, payload) => events.push({ id, ...payload }), isDestroyed: () => false };
-const call = (id, action, value) => handlers.get("codex-gui")({ senderFrame: frame, sender }, id, action, value);
+const called = new Set();
+const call = (id, action, value) => (called.add(action), handlers.get("codex-gui")({ senderFrame: frame, sender }, id, action, value));
 /** What the action answers: its result, or the message it was refused with. */
 const answer = (id, action, value) => call(id, action, value).then((result) => ({ result }), (error) => ({ error: error.message }));
 const artifact = { id: "none", revision: undefined };
@@ -151,4 +152,42 @@ test("a connected pane switched to another conversation is closed; close and ret
   assert.deepEqual(await answer("kept", "retain-pane", { prompt: "draft" }), { result: undefined });
   assert.deepEqual(await answer("kept", "dispose-pane"), { result: undefined });
   assert.deepEqual(await answer("kept", "retain-for-recovery"), { result: undefined });
+});
+
+test("a payload of the wrong shape is refused with a plain error before its action runs", async () => {
+  await call("shape", "connect", { cwd, agent: "codex" });
+  const attachmentsDir = join(root, "gui-attachments");
+  const files = () => existsSync(attachmentsDir) ? readdirSync(attachmentsDir).length : 0;
+  const before = files();
+  for (const [action, value] of [
+    ["connect", undefined],
+    ["load", { cwd: 1 }],
+    ["history", { query: "x" }],
+    ["persist", "view"],
+    ["adopt-terminal-session", { agent: "codex" }],
+    ["artifact-content", "none"],
+    ["diff-commit", {}],
+    ["stop-server", "1"],
+    ["open-server", "4321"],
+    ["models", "all"],
+    ["prompt-suggestions", "yes"],
+    ["steer", 5],
+    ["adopt-attachments", { from: "shape", ids: "all" }],
+    ["paste-text", { text: 5 }],
+    ["send", "hello"],
+    ["send", { text: "hello", attachmentIds: [1] }],
+    ["edit-from-here", { phase: "check" }],
+    ["command", { name: "compact" }],
+    ["respond", { id: "r" }],
+  ]) assert.deepEqual(await answer("shape", action, value), { error: `Invalid payload for the GUI action ${action}` }, `${action} ${JSON.stringify(value)}`);
+  assert.deepEqual(await answer("shape", 7), { error: "Unknown GUI action" });
+  assert.equal(files(), before);
+  assert.equal(events.some((event) => event.id === "shape" && event.method === "fixture/turn"), false);
+});
+
+test("every action of the shared map is one main answers, and each is pinned above", async () => {
+  const { GUI_ACTIONS } = require("../shared/gui-actions.cjs");
+  called.delete("nope");
+  called.delete(7);
+  assert.deepEqual([...called].sort(), [...GUI_ACTIONS].sort());
 });

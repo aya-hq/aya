@@ -1,7 +1,8 @@
 // Composer assistance for the Conversation GUI: the predicted next prompt, the
 // context-window meter and the skills list, normalised from each agent's protocol.
 
-export interface GuiSkill { name: string; description: string; argumentHint?: string }
+import type { GuiSkill } from '../shared/gui-actions.cjs';
+export type { GuiSkill };
 export interface GuiContextUsage { usedTokens: number; maxTokens: number | null }
 
 const object = (value: unknown): Record<string, unknown> =>

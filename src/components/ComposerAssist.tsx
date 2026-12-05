@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import type { GuiEvent } from '../../shared/codex-gui';
-import { assistSupported, contextMeterText, contextUsageFromParams, filterSkills, insertSkill, parseSuggestionsPreference, skillPickerKey, skillQueryAt, type GuiAssistAgent, type GuiContextUsage, type GuiSkill, type SkillQuery } from '../gui-composer-assist';
+import type { GuiPaneInvoke,GuiSkill } from '../../shared/gui-actions.cjs';
+import { assistSupported, contextMeterText, contextUsageFromParams, filterSkills, insertSkill, parseSuggestionsPreference, skillPickerKey, skillQueryAt, type GuiAssistAgent, type GuiContextUsage, type SkillQuery } from '../gui-composer-assist';
 import { GUI_PROMPT_SUGGESTIONS_STORAGE_KEY } from '../storage-keys';
 
 /** The suggested next prompt, the context meter and the skills picker of one conversation pane. */
@@ -10,7 +11,7 @@ export function useComposerAssist({ agent, ready, prompt, setPrompt, composer, i
   prompt: string;
   setPrompt: (value: string) => void;
   composer: RefObject<HTMLTextAreaElement | null>;
-  invoke: (action: string, value?: unknown) => Promise<unknown>;
+  invoke: GuiPaneInvoke;
   commands: { name: string }[];
 }) {
   const supported = assistSupported(agent);
@@ -36,7 +37,7 @@ export function useComposerAssist({ agent, ready, prompt, setPrompt, composer, i
   useEffect(() => {
     if (!ready || !supported) return;
     let live = true;
-    void invokeRef.current('skills').then(list => { if (live && Array.isArray(list)) setSkills(list as GuiSkill[]); }).catch(() => {});
+    void invokeRef.current('skills').then(list => { if (live && Array.isArray(list)) setSkills(list); }).catch(() => {});
     return () => { live = false; };
   }, [ready, supported, skillsRevision]);
   const handleEvent = useCallback((event: GuiEvent) => {

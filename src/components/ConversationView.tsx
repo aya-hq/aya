@@ -7,6 +7,7 @@ import type { GuiApprovalDecision,GuiArtifact,GuiArtifactEntry,GuiEvent } from '
 import { conversationPatch } from '../../shared/conversation-patch.cjs';
 import { guiCapabilities,guiCommands } from '../../shared/gui-commands.cjs';
 import { approvalNoteDelivery,guiPermissionModeLabel,guiPermissionModes,initialGuiPermissionMode,parseGuiPermissionMode,type GuiPermissionMode } from '../../shared/gui-permission-mode.cjs';
+import type { GuiAttachment as Attachment,GuiPaneInvoke,GuiRespondValue,GuiResult } from '../../shared/gui-actions.cjs';
 import type { GuiProgress } from '../../shared/gui-progress';
 import { guiSupportedAgent } from '../agentPreset';
 import { appendMessageDeltas,createTextDeltaBuffer,scheduleConversationFrame } from '../conversation-deltas';
@@ -36,7 +37,6 @@ import { AgentServers } from './AgentServers';
 import { PaneHeader } from './PaneHeader';
 import { conversationSwitchRefusal } from '../pane-mode';
 import { beginPaneModeSwitch,cancelPaneModeSwitch,paneModeFailed,paneModeReady,paneModeTarget } from '../pane-mode-transition';
-import type { AgentServer } from '../../shared/ipc-types';
 import { ConversationMarkdown } from './ConversationMarkdown';
 import { ConversationTurnTimer } from './ConversationTurnTimer';
 import { GuiDiffDialog,TurnChanges } from './GuiDiffDialog';
@@ -51,7 +51,9 @@ const obj = (value: unknown): Record<string, unknown> => value && typeof value =
 const str = (value: unknown) => typeof value === 'string' ? value : '';
 const STEER_PENDING_ERROR = 'A steer is already being sent. Wait for it to finish before trying again.';
 const goalText = (value: unknown) => { const goal = obj(value); return [str(goal.objective), str(goal.status)].filter(Boolean).join(' · '); };
-interface Attachment { id: string; name: string; path: string; image: boolean }
+/** An agent's request waiting for an answer: one with the id the answer goes back with. */
+type PendingRequest = GuiEvent & { id: string | number };
+const isRequest = (event: GuiEvent): event is PendingRequest => event.id !== undefined;
 interface QuestionAnswer { messageId: string; answers: Record<string, string> }
 interface QueuedMessage { id: string; text: string; attachments: Attachment[]; questionAnswer?: QuestionAnswer }
 interface ModelOption { id: string; model: string; displayName: string; supportedReasoningEfforts: { reasoningEffort: string }[]; defaultReasoningEffort: string }
@@ -144,7 +146,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   const guiAgent = guiSupportedAgent(preset) ?? 'codex';
   const agentLabel = guiAgent === 'pi' ? 'Pi' : guiAgent === 'claude' ? 'Claude' : guiAgent === 'antigravity' ? 'Antigravity' : 'Codex';
   const agentBadge = guiAgent === 'pi' ? 'PI' : guiAgent === 'claude' ? 'CLAUDE' : guiAgent === 'antigravity' ? 'ANTIGRAVITY' : 'CODEX';
-  const invoke = useCallback((action: string, value?: unknown) => { if (!api) return Promise.reject(Error('Conversation GUI is available in the desktop app only.')); return api.invoke(terminal.id, action, value); }, [api, terminal.id]);
+  const invoke = useCallback<GuiPaneInvoke>((action, ...value) => { if (!api) return Promise.reject(Error('Conversation GUI is available in the desktop app only.')); return api.invoke(terminal.id, action, ...value); }, [api, terminal.id]);
   const [messages, setMessages] = useState<Message[]>([]);
   const edit = useEditFromHere(invoke);
   const [artifacts, setArtifacts] = useState<GuiArtifactEntry[]>([]);
@@ -275,7 +277,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   const viewMounted = useRef(true);
   const [error, setError] = useState('');
   const [model, setModel] = useState('Connecting…');
-  const [requests, setRequests] = useState<GuiEvent[]>([]);
+  const [requests, setRequests] = useState<PendingRequest[]>([]);
   const [goal, setGoal] = useState('');
   const [goalDetails, setGoalDetails] = useState<GoalDetails | null>(null);
   const [goalPending, setGoalPending] = useState(false);
@@ -303,7 +305,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     setHistoryLoading(true);
     if (!offset) setHistory([]);
     try {
-      const page = await api.invoke(terminal.id, 'history', { historyPage: true, query, offset, ...(view ? { view } : {}) }) as { rows: NonNullable<typeof history>; hasMore: boolean };
+      const page = await api.invoke(terminal.id, 'history', { historyPage: true, query, offset, ...(view ? { view } : {}) });
       if (request !== historyRequest.current) return;
       setHistory(old => offset ? [...old || [], ...page.rows.filter(row => !old?.some(existing => existing.id === row.id))] : page.rows);
       setHistoryHasMore(page.hasMore);
@@ -369,13 +371,13 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           const view = pendingSnapshot.current;
           const previous = savedSnapshot.current;
           const payload = conversationPatch(previous?.view || null, view, previous?.revision || 0);
-          let result: unknown;
+          let result: GuiResult<'persist'>;
           try { result = await api.invoke(terminal.id, 'persist', payload); }
           catch (error) {
             if (!String(error).includes('Conversation save base changed')) throw error;
             result = await api.invoke(terminal.id, 'persist', view);
           }
-          savedSnapshot.current = { view, revision: Number(obj(result).revision || 0) };
+          savedSnapshot.current = { view, revision: result.revision };
           if (viewMounted.current && attempt === saveAttempt.current && revision === snapshotRevision.current) { setSaveStatus('saved'); setSaveError(''); }
         } catch (e) {
           if (viewMounted.current && attempt === saveAttempt.current && revision === snapshotRevision.current) { setSaveStatus('error'); setSaveError(ipcMessage(e)); }
@@ -397,8 +399,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     try {
       const result = await invoke('reconnect', { view: pendingSnapshot.current, unsafeMode: preset.unsafeMode === true, permissionMode: permissionModeRef.current, promptSuggestions: assist.suggestionsOn });
       if (restart) setMessages(old => [...old, { id: crypto.randomUUID(), type: 'settings', title: 'Agent session restarted', text: `${agentLabel} restarted and resumed this conversation with its current skills and MCP servers.` }]);
-      setAvailableAttachmentIds(new Set(Array.isArray(obj(result).attachmentIds) ? obj(result).attachmentIds as string[] : []));
-      setPermissionModeValue(sessionPermissionMode(result)); setModel(str(obj(result).model)); setReady(true); setImportNotice(old => old === 'Interface recovered. Reconnect the agent to continue.' ? '' : old);
+      setAvailableAttachmentIds(new Set(result.attachmentIds));
+      setPermissionModeValue(sessionPermissionMode(result)); setModel(str(result.model)); setReady(true); setImportNotice(old => old === 'Interface recovered. Reconnect the agent to continue.' ? '' : old);
       if (revision === snapshotRevision.current) { setSaveStatus('saved'); setSaveError(''); }
       void invoke('models').then(result => { if (Array.isArray(obj(result).data)) setModels(obj(result).data as ModelOption[]); }).catch(fail);
       composer.current?.focus();
@@ -406,8 +408,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     finally { setConnecting(false); }
   };
   const loadConversationImage = useCallback((path: string) => api ? api.invoke(terminal.id, 'image', path) : Promise.reject(Error('Desktop app required')), [api, terminal.id]);
-  const searchArtifactContents = useCallback((query: string): Promise<string[]> => api ? api.invoke(terminal.id, 'artifact-search', query) as Promise<string[]> : Promise.reject(Error('Desktop app required')), [api, terminal.id]);
-  const loadArtifactContent = useCallback((id: string, revision?: number): Promise<GuiArtifact> => api ? api.invoke(terminal.id, 'artifact-content', { id, revision }) as Promise<GuiArtifact> : Promise.reject(Error('Desktop app required')), [api, terminal.id]);
+  const searchArtifactContents = useCallback((query: string): Promise<string[]> => api ? api.invoke(terminal.id, 'artifact-search', query) : Promise.reject(Error('Desktop app required')), [api, terminal.id]);
+  const loadArtifactContent = useCallback((id: string, revision?: number): Promise<GuiArtifact> => api ? api.invoke(terminal.id, 'artifact-content', { id, revision }) : Promise.reject(Error('Desktop app required')), [api, terminal.id]);
   const loadArtifactPreview = useCallback((id: string, revision?: number) => api ? api.invoke(terminal.id, 'artifact-preview', { id, revision }) : Promise.reject(Error('Desktop app required')), [api, terminal.id]);
   const availableCommands = guiCommands(guiAgent);
   const capabilities = guiCapabilities(guiAgent);
@@ -447,7 +449,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       if (event.method === 'aya/widgetSuggestion') setSuggestion(str(p.text));
       if (event.method === 'aya/artifact') { const artifact = p.artifact as unknown as GuiArtifact; setArtifacts(old => old.some(a => a.id === artifact.id) ? old.map(a => a.id === artifact.id ? artifact : a) : [...old, artifact]); setArtifactHistory(old => ({ ...old, [artifact.id]: [...(old[artifact.id] || []).slice(-9), artifact] })); setSelected(old => p.open === true ? artifact.id : old || artifact.id); if (p.open === true) setDrawer(true); }
       if (event.method === "aya/openArtifact") { setSelected(str(p.artifactId)); setDrawer(true); }
-      if (event.id !== undefined) setRequests(old => [...old.filter(r => r.id !== event.id), event]);
+      if (isRequest(event)) setRequests(old => [...old.filter(r => r.id !== event.id), event]);
       if (event.method === 'aya/requestResolved' || event.method === 'serverRequest/resolved') setRequests(old => old.filter(r => r.id !== (p.id ?? p.requestId)));
       if (event.method === 'account/rateLimits/updated') codexLimits.current = mergeCodexRateLimits(codexLimits.current, p);
       if (event.method === 'turn/started') { turnRevision.current++; turnExplanation.current = ''; setBusy(true); setTurnOutcome(null); setUsageLimit(null); }
@@ -526,7 +528,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       if (!saved.busy) setUsageLimit(parseUsageLimit(saved.usageLimit));
       setRestored(true);
       const result = await api.invoke(terminal.id, 'connect', { cwd: terminal.cwd, configDir: preset.configDir, agent: guiAgent, unsafeMode: preset.unsafeMode === true, permissionMode: savedMode, promptSuggestions: assist.suggestionsOn });
-      if (mounted) { setAvailableAttachmentIds(new Set(Array.isArray(obj(result).attachmentIds) ? obj(result).attachmentIds as string[] : [])); setPermissionModeValue(sessionPermissionMode(result)); setReady(obj(result).connected !== false); setModel(str(obj(result).model)); setRestored(true); void api.invoke(terminal.id, 'models').then(result => { if (mounted && Array.isArray(obj(result).data)) setModels(obj(result).data as ModelOption[]); }).catch(() => {}); }
+      if (mounted) { setAvailableAttachmentIds(new Set(result.attachmentIds)); setPermissionModeValue(sessionPermissionMode(result)); setReady(result.connected !== false); setModel(str(result.model)); setRestored(true); void api.invoke(terminal.id, 'models').then(result => { if (mounted && Array.isArray(obj(result).data)) setModels(obj(result).data as ModelOption[]); }).catch(() => {}); }
     })().catch(e => { if (mounted) fail(e); }).finally(() => { if (mounted) setConnecting(false); });
     return () => { textDeltas.flush(); mounted = false; viewMounted.current = false; off(); if (persistTimer.current) clearTimeout(persistTimer.current); persistTimer.current = null; void api.invoke(terminal.id, guiRendererRecoveryInProgress() ? 'retain-for-recovery' : takeGuiPaneRecovery(terminal.id) ? 'retain-pane' : 'close', pendingSnapshot.current || undefined).catch(() => {}); };
     // A conversation belongs to a panel; editing its preset affects new panels.
@@ -684,7 +686,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   };
   /** Declines a pending approval and tells the agent why: Claude reads the note as the refusal itself; Codex and Pi
    *  get it in the turn the decline lets continue, or as the next message once that turn has ended. */
-  const declineWithNote = async (request: GuiEvent, note: string) => {
+  const declineWithNote = async (request: PendingRequest, note: string) => {
     const reason = approvalNoteDelivery(guiAgent) === 'reason', revision = draftRevision.current;
     await invoke('respond', { id: request.id, value: { decision: 'decline', ...(reason ? { note } : {}) } });
     if (draftRevision.current === revision) setPrompt('');
@@ -779,7 +781,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     const fanOut = takeFanOutMessage(terminal.id);
     if (!fanOut) return;
     void (async () => {
-      const files = fanOut.attachments ? await invoke('adopt-attachments', fanOut.attachments).then(items => items as Attachment[]).catch((e: unknown) => { fail(e); return null; }) : [];
+      const files = fanOut.attachments ? await invoke('adopt-attachments', fanOut.attachments).catch((e: unknown) => { fail(e); return null; }) : [];
       if (files) await dispatch(fanOut.text, files); else setPrompt(fanOut.text);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -908,8 +910,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     flushTextDeltas.current();
     if (persistTimer.current) clearTimeout(persistTimer.current);
     persistTimer.current = null;
-    let result: Record<string, unknown>;
-    try { result = obj(await api.invoke(terminal.id, 'detach-for-terminal', pendingSnapshot.current || undefined)); }
+    let result: GuiResult<'detach-for-terminal'>;
+    try { result = await api.invoke(terminal.id, 'detach-for-terminal', pendingSnapshot.current || undefined); }
     catch (error) { cancelPaneModeSwitch(terminal.id); return `Could not switch to the terminal: ${ipcMessage(error)}`; }
     onSwitchToTerminal(str(result.threadId) || undefined);
     return null;
@@ -922,7 +924,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       icon={preset.icon}
       color={preset.color}
       title={terminal.name}
-      servers={<AgentServers active={ready && !hidden} busy={busy} list={() => invoke('servers') as Promise<AgentServer[]>} stop={pid => invoke('stop-server', pid)} open={port => invoke('open-server', port)} />}
+      servers={<AgentServers active={ready && !hidden} busy={busy} list={() => invoke('servers')} stop={pid => invoke('stop-server', pid)} open={port => invoke('open-server', port)} />}
       modeSwitch={onSwitchToTerminal ? { run: switchToTerminal } : undefined}
       artifacts={<button className="aya-gui-icon-button aya-gui-artifact-button" ref={artifactButton} aria-label={`Artifacts${unreadArtifactCount ? ' ' + unreadArtifactCount : ''}`} title={unreadArtifactCount ? `${unreadArtifactCount} unseen artifacts` : 'Artifacts'} aria-expanded={drawer} onClick={() => setDrawer(!drawer)}><span className="aya-gui-icon" aria-hidden="true">deployed_code</span>{unreadArtifactCount > 0 && <b aria-hidden="true">{unreadArtifactCount}</b>}</button>}
       actions={<>
@@ -1099,9 +1101,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           const pasted = types.includes('text/plain') ? data.getData('text/plain') : '';
           if (pasted && pasteBecomesAttachment(pasted, prompt.length)) {
             e.preventDefault();
-            void invoke('paste-text', { text: pasted }).then(item => {
-              if (item && typeof item === 'object' && 'id' in item) setAttachments(old => [...old, item as Attachment].slice(0, 20));
-            }).catch(fail);
+            void invoke('paste-text', { text: pasted }).then(item => setAttachments(old => [...old, item].slice(0, 20))).catch(fail);
             return;
           }
           if (pasted) return;
@@ -1111,9 +1111,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           e.preventDefault();
           if (attachmentsRef.current.length >= 20) { setError('A message can have at most 20 attachments. Remove one before adding another.'); return; }
           void invoke('paste-image').then(item => {
-            if (item && typeof item === 'object' && 'id' in item) {
-              addAttachments([item as Attachment]);
-            }
+            if (item) addAttachments([item]);
           }).catch(fail);
         }}
         onKeyDown={e => {
@@ -1163,7 +1161,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           }
         }}
       />
-      <div className="aya-gui-compose-footer"><button className="aya-gui-icon-button" type="button" title="Attach files or images" aria-label="Attach files" disabled={!ready} onClick={() => void invoke('pick-attachments').then(files => addAttachments(files as Attachment[])).catch(fail)}><span className="aya-gui-icon" aria-hidden="true">add</span></button>
+      <div className="aya-gui-compose-footer"><button className="aya-gui-icon-button" type="button" title="Attach files or images" aria-label="Attach files" disabled={!ready} onClick={() => void invoke('pick-attachments').then(addAttachments).catch(fail)}><span className="aya-gui-icon" aria-hidden="true">add</span></button>
       <span className="aya-gui-context"><button type="button" className="aya-gui-context-button" aria-haspopup="menu" aria-expanded={contextMenu !== null} aria-label="@ Context" title="Add review comments or terminal output to the message" onClick={() => void openContextMenu()}><span aria-hidden="true">@</span><span className="aya-gui-context-label"> Context</span></button>{contextMenu && <div className="aya-gui-context-menu" role="menu" aria-label="Add context">{contextMenu.comments.length > 0 && <button type="button" role="menuitem" onClick={() => addContext(() => reviewCommentsBlock(contextMenu.comments, terminal.cwd))}>Review comments <small>{contextMenu.comments.length}</small></button>}{contextMenu.terminals.map(t => <button type="button" role="menuitem" key={t.id} onClick={() => addContext(() => terminalExcerptBlock(t.name, terminalExcerpt(t.id, 60) ?? ''))}>Output of {t.name}</button>)}{!contextMenu.comments.length && !contextMenu.terminals.length && <small className="aya-gui-context-empty">Nothing to add: no unsent review comments for this checkout and no other terminal open.</small>}</div>}</span><ComposerOptions open={optionsOpen} onOpenChange={setOptionsOpen} summary={[modelName(selectedModel || model) || 'Settings', effort, planMode ? 'Plan' : '', permissionModeOptions.length ? guiPermissionModeLabel(permissionMode) : ''].filter(Boolean).join(' · ')} active={planMode || sessionUnsafe}>
       {models.length > 0 && <><label>Model<select aria-label="Model for next turn" title="Model · applies to the next turn" value={selectedModel || model} onChange={e => changeModel(e.target.value)}><option value={model}>{model}</option>{models.filter(m => m.model !== model).map(m => <option key={m.id} value={m.model}>{m.displayName}</option>)}</select></label>{(models.find(m => m.model === (selectedModel || model))?.supportedReasoningEfforts.length || 0) > 0 && <label>Reasoning<select aria-label="Reasoning effort" title="Reasoning effort · applies to the next turn" value={effort} onChange={e => changeEffort(e.target.value)}><option value="">Default effort</option>{models.find(m => m.model === (selectedModel || model))?.supportedReasoningEfforts.map(e => <option key={e.reasoningEffort} value={e.reasoningEffort}>{e.reasoningEffort}</option>)}</select></label>}</>}
 {permissionModeOptions.length > 0 && <label>Permissions<select aria-label="Permission mode" aria-keyshortcuts={window.aya?.platform === 'darwin' ? 'Meta+Shift+A' : 'Control+Shift+A'} title={`${permissionModeOptions.find(m => m.id === permissionMode)?.description || ''} ${window.aya?.platform === 'darwin' ? '⌘⇧A' : 'Ctrl+Shift+A'} cycles the modes other than Full access.`} value={permissionMode} onChange={e => void changePermissionMode(e.target.value as GuiPermissionMode)}>{permissionModeOptions.map(m => <option key={m.id} value={m.id} title={m.description}>{m.label}</option>)}</select></label>}
@@ -1457,7 +1455,7 @@ function LimitedCard({ limit, ready, onResumeNow, onChange, onDismiss }: { limit
     </div>
   </section>;
 }
-function GuiRequest({ request, agentLabel, codex, active, promptEmpty, respond, declineNote = '', declineWithNote }: { request: GuiEvent; agentLabel: string; codex: boolean; /** The first pending request of a visible pane answers the keyboard shortcuts. */ active: boolean; /** Cmd+Backspace declines only when it cannot be deleting text. */ promptEmpty: boolean; respond: (value: unknown) => Promise<unknown>; /** The composer's text, when Enter would decline this request with it. */ declineNote?: string; declineWithNote?: (note: string) => Promise<unknown> }) {
+function GuiRequest({ request, agentLabel, codex, active, promptEmpty, respond, declineNote = '', declineWithNote }: { request: GuiEvent; agentLabel: string; codex: boolean; /** The first pending request of a visible pane answers the keyboard shortcuts. */ active: boolean; /** Cmd+Backspace declines only when it cannot be deleting text. */ promptEmpty: boolean; respond: (value: GuiRespondValue) => Promise<unknown>; /** The composer's text, when Enter would decline this request with it. */ declineNote?: string; declineWithNote?: (note: string) => Promise<unknown> }) {
   const decisions: GuiApprovalDecision[] = codex && Array.isArray(request.params.availableDecisions)
     ? request.params.availableDecisions as GuiApprovalDecision[]
     : ['accept', ...(codex ? ['acceptForSession' as const] : []), ...(codex && Array.isArray(request.params.proposedExecpolicyAmendment) ? [{ acceptWithExecpolicyAmendment: { execpolicy_amendment: request.params.proposedExecpolicyAmendment as string[] } }] : []), 'decline'];
@@ -1471,7 +1469,7 @@ function GuiRequest({ request, agentLabel, codex, active, promptEmpty, respond, 
   };
   const questions = normalizeQuestions(request.params.questions);
   const [sending, setSending] = useState(false);
-  const submit = async (value: unknown) => { setSending(true); try { await respond(value); } finally { setSending(false); } };
+  const submit = async (value: GuiRespondValue) => { setSending(true); try { await respond(value); } finally { setSending(false); } };
   const isApproval = questions.length === 0;
   const canAllow = decisions.includes('accept'), canDecline = decisions.includes('decline');
   useEffect(() => {

@@ -1,5 +1,6 @@
 import { memo,useCallback,useEffect,useMemo,useRef,useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { GuiCommits,GuiPaneInvoke } from '../../shared/gui-actions.cjs';
 import type { DiffAnchor } from '../diff-review';
 import { reviewCommentsBlock } from '../gui-context';
 import { largeFilesText,parseDiffSourceId,repoRelativePath,turnDiffFileCount,turnDiffSummaryText,type TurnDiffSummary } from '../gui-turn-diff';
@@ -22,14 +23,12 @@ export function TurnChanges({ summary, onOpen }: { summary: TurnDiffSummary; onO
   </section>;
 }
 
-interface DiffResult { diff?: string; root?: string; prefix?: string }
-interface CommitsResult { label?: string; commits?: { sha: string; short: string; subject: string }[] }
 
 /** A Conversation GUI pane's diff viewer: the changes of one turn (or of the running turn so far), or of one commit
  *  of this branch. Review comments are the project's diff comments; "Send" adds them to this conversation's message. */
 export const GuiDiffDialog = memo(function GuiDiffDialog({ terminal, invoke, turns, busy, initialSource, focusFile, onClose, onAddToMessage }: {
   terminal: { id: string; cwd: string; projectSlug: string };
-  invoke: (action: string, value?: unknown) => Promise<unknown>;
+  invoke: GuiPaneInvoke;
   turns: readonly TurnDiffSummary[];
   busy: boolean;
   initialSource: string;
@@ -44,7 +43,7 @@ export const GuiDiffDialog = memo(function GuiDiffDialog({ terminal, invoke, tur
   const [query, setQuery] = useState('');
   const [scrollToPath, setScrollToPath] = useState<string | null>(null);
   const pendingFocus = useRef(focusFile);
-  const [commits, setCommits] = useState<CommitsResult>({});
+  const [commits, setCommits] = useState<Partial<GuiCommits>>({});
   const [comments, setComments] = useState<DiffComment[]>([]);
   const [commentsLoading, setCommentsLoading] = useState(true);
   const [commentError, setCommentError] = useState<string | null>(null);
@@ -57,7 +56,7 @@ export const GuiDiffDialog = memo(function GuiDiffDialog({ terminal, invoke, tur
   }, []);
   useEffect(() => {
     let current = true;
-    void invoke('diff-commits', { since: turns[0]?.startHead ?? null }).then(result => { if (current) setCommits(result as CommitsResult); }).catch(() => {});
+    void invoke('diff-commits', { since: turns[0]?.startHead ?? null }).then(result => { if (current) setCommits(result); }).catch(() => {});
     void window.aya.listDiffComments(terminal.projectSlug).then(saved => { if (current) setComments(saved); })
       .catch((err: unknown) => { if (current) setCommentError(ipcMessage(err) || 'Aya could not load saved comments.'); })
       .finally(() => { if (current) setCommentsLoading(false); });
@@ -73,9 +72,8 @@ export const GuiDiffDialog = memo(function GuiDiffDialog({ terminal, invoke, tur
       : source.kind === 'turn' ? invoke('diff-turn', { start: source.summary.start, end: source.summary.end })
         : source.kind === 'current' ? invoke('diff-turn', {})
           : invoke('diff-commit', { sha: source.sha });
-    void request.then(raw => {
+    void request.then(result => {
       if (!current) return;
-      const result = raw as DiffResult;
       setDiff(result.diff || '');
       const file = pendingFocus.current; pendingFocus.current = null;
       if (file && result.root !== undefined) setScrollToPath(repoRelativePath(file, { root: result.root, prefix: result.prefix || '', cwd: terminal.cwd }));
