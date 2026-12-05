@@ -4,9 +4,9 @@ import type { ConversationSnapshot } from './gui-conversation-store';
 import { forgetArchivedConversation } from './gui-conversation-store';
 import { restoreWorkspaceSnapshot,snapshotAvailable,workspaceCheckpoint,type EditSendInfo,type EditTarget } from './gui-edit-from-here';
 import type { GuiSessionInstance } from './multi-agent-gui-session';
+import type { GuiActions,GuiFileRevert as FileRevert,GuiResult } from '../shared/gui-actions.cjs';
 
 interface Entry { session: GuiSessionInstance; cwd: string }
-export type FileRevert = { method: 'checkpoint'; count: number } | { method: 'snapshot' } | { method: null; reason: string };
 
 /** Sends a turn; in a git worktree the snapshot taken before it (`checkpoint`: the turn's start snapshot, shared with
  *  the turn diff) is kept with the message, so the turn's file changes can be reverted. */
@@ -36,8 +36,7 @@ async function fileRevert(entry: Entry, target: EditTarget): Promise<FileRevert>
     : 'Files can be reverted only in a git worktree, from a snapshot taken when the message was sent.' };
 }
 
-export async function editFromHere(entry: Entry, value: unknown, snapshot: ConversationSnapshot | undefined) {
-  const params = value && typeof value === 'object' ? value as { phase?: unknown; target?: unknown; revertFiles?: unknown } : {};
+export async function editFromHere(entry: Entry, params: GuiActions['edit-from-here']['value'], snapshot: ConversationSnapshot | undefined): Promise<GuiResult<'edit-from-here'>> {
   const session = entry.session;
   if (!session.editFromHere) throw Error('This agent cannot rewind its conversation');
   if (session.running) throw Error('Stop the current turn before editing an earlier message');

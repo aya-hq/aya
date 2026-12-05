@@ -5,7 +5,7 @@ type Agent = 'codex' | 'claude' | 'pi' | 'antigravity';
 
 /** The approval a typed note declines: the first pending request, when it is an approval that offers Decline and
  *  this agent can hear a note. A question is answered in its own card instead. */
-export function declinableApproval(requests: GuiEvent[], agent: Agent): GuiEvent | undefined {
+export function declinableApproval<T extends GuiEvent>(requests: T[], agent: Agent): T | undefined {
   const request = requests[0];
   if (!request || approvalNoteDelivery(agent) === 'none') return undefined;
   if (Array.isArray(request.params.questions) && request.params.questions.length) return undefined;
@@ -16,7 +16,7 @@ export function declinableApproval(requests: GuiEvent[], agent: Agent): GuiEvent
 
 /** Enter with a plain message while an approval waits declines it with that message as the reason. A command, an
  *  attachment or an empty draft keeps its usual meaning. */
-export function approvalNoteTarget(requests: GuiEvent[], agent: Agent, draft: { text: string; attachments: number }): GuiEvent | undefined {
+export function approvalNoteTarget<T extends GuiEvent>(requests: T[], agent: Agent, draft: { text: string; attachments: number }): T | undefined {
   if (!draft.text.trim() || draft.text.startsWith('/') || draft.attachments > 0) return undefined;
   return declinableApproval(requests, agent);
 }
