@@ -122,8 +122,10 @@ export const ENTER_FAILED = "typed, but Enter did not go through (the pane may h
 export class TextPastedError extends Error {}
 
 /** Unknown host receipts must be treated like a paste that may already exist. */
-export const inputMayHaveBeenWritten = (error: unknown): boolean => error instanceof TextPastedError ||
-  error instanceof PaneHeldError && error.typed || (error as { code?: unknown } | null)?.code === PTY_HOST_INPUT_UNCERTAIN;
+export function inputMayHaveBeenWritten(error: unknown): boolean {
+  return error instanceof TextPastedError || error instanceof PaneHeldError && error.typed ||
+    !!error && typeof error === "object" && "code" in error && error.code === PTY_HOST_INPUT_UNCERTAIN;
+}
 
 /** The role's pane and why a message must not be typed into it now, or null. */
 export async function roleHold(

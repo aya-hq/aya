@@ -156,8 +156,13 @@ function closeSocket(): void {
 
 /** True while pty-host.sock is the file this host bound (same device and inode). */
 function socketPathIsOurs(): boolean {
-  try { const st = fs.lstatSync(PTY_HOST_SOCKET_PATH); return !!ownSocket && st.dev === ownSocket.dev && st.ino === ownSocket.ino; }
-  catch { return false; }
+  if (!ownSocket) return false;
+  try {
+    const st = fs.lstatSync(PTY_HOST_SOCKET_PATH);
+    return st.dev === ownSocket.dev && st.ino === ownSocket.ino;
+  } catch {
+    return false;
+  }
 }
 
 function sendLine(socket: net.Socket, value: PtyHostMessage): void {
@@ -519,7 +524,8 @@ function attachAuthenticatedClient(socket:net.Socket,initialBuffer:string):void 
         void (async () => {
           let requestId = -1;
           try {
-            const parsed = JSON.parse(line) as unknown, id = (parsed as { id?: unknown } | null)?.id;
+            const parsed = JSON.parse(line) as unknown;
+            const id = (parsed as { id?: unknown } | null)?.id;
             if (typeof id === "number") requestId = id;
             if (!isPtyHostRequest(parsed)) throw new Error("invalid request");
             const result = await handle(parsed, socket, preparations);
@@ -532,8 +538,12 @@ function attachAuthenticatedClient(socket:net.Socket,initialBuffer:string):void 
               socket.end(()=>void exitAfterLogFlush(0));
             }
           } catch (err) {
-            const code = forwardedCode(err);
-            sendLine(socket, { id: requestId, ok: false, error: err instanceof Error ? err.message : String(err), ...(code ? { code } : {}) });
+            sendLine(socket, {
+              id: requestId,
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+              ...(forwardedCode(err) ? { code: forwardedCode(err) } : {}),
+            });
           }
         })();
       }
@@ -566,8 +576,12 @@ function start(): void {
   });
 
   listenOwnerOnly(server, PTY_HOST_SOCKET_PATH, () => {
-    try { const st = fs.lstatSync(PTY_HOST_SOCKET_PATH); ownSocket = { dev: st.dev, ino: st.ino }; }
-    catch { /* no file to own; nothing is removed on exit */ }
+    try {
+      const st = fs.lstatSync(PTY_HOST_SOCKET_PATH);
+      ownSocket = { dev: st.dev, ino: st.ino };
+    } catch {
+      // no file to own; nothing is removed on exit
+    }
     // A host whose app died before connecting gets no disconnect to arm this.
     scheduleIdleShutdown();
     ptyLog.append("host-start", {
