@@ -55,6 +55,7 @@ import type {
 	ThemeColors
 } from "../types";
 import { displayIpcError,UPDATE_SPAWN_REFUSAL } from "../update-spawn";
+import { HOLD_NOT_RUNNING } from "../team-view";
 import type { PaneModeSwitchResult } from "../pane-mode";
 import { GPU_RELAUNCHED_EVENT } from "../window-events";
 import { SnippetBar } from "./SnippetBar";
@@ -1187,7 +1188,8 @@ function TerminalViewComponent({
         }, 1200);
       } else if (terminal.initialPrompt && !attachOnly && !attachIfReused && claimInitialPrompt(terminal.id)) {
         void window.aya.ptyInitialPrompt(terminal.projectSlug, terminal.id, terminal.initialPrompt).catch(error => {
-          if (!disposed && !attachCancelled) setHistoryNotice(`Task prompt: ${displayIpcError(error)}`);
+          const reason = displayIpcError(error);
+          if (!disposed && !attachCancelled) setHistoryNotice(reason.includes(HOLD_NOT_RUNNING) ? `Your task was not typed into "${terminal.name}" because it is not running. Restart it with Shift+Enter, then send the task again.` : `Task prompt: ${reason}`);
         });
       }
       })().catch(error=>{

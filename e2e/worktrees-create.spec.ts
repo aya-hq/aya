@@ -189,7 +189,7 @@ test.describe("a task the new pane cannot take", () => {
     test.setTimeout(AGENT_TEST_TIMEOUT_MS);
     await fill(await worktreeDialog(window), "exited", "1", "say hello from the shared task");
     const notice = window.getByTestId("terminal-history-notice");
-    await expect(notice).toContainText(/Task prompt: .*is not running/, { timeout: SLOW_EXPECT_TIMEOUT_MS });
+    await expect(notice).toHaveText('Your task was not typed into "Shell" because it is not running. Restart it with Shift+Enter, then send the task again.', { timeout: SLOW_EXPECT_TIMEOUT_MS });
     for (const mode of ["Light", "Dark"]) {
       await fireShortcut(app, "open-settings");
       await window.locator(".aya-modal--settings").getByTestId("appearance-segment").filter({ hasText: mode }).click();
