@@ -202,3 +202,14 @@ test("every action of the shared map is one main answers, and each is pinned abo
   called.delete(7);
   assert.deepEqual([...called].sort(), [...GUI_ACTIONS].sort());
 });
+
+test("a Stop sent with a message still on its way reaches the turn it starts: Pi sees the prompt before the abort", async () => {
+  process.env.AYA_E2E_PI_BIN = resolve("tests/helpers/fake-pi-gui.cjs");
+  await call("stop-while-sending", "connect", { cwd, agent: "pi" });
+  // Pi is sent the model first, so the prompt goes out only after an awaited reply.
+  await Promise.all([call("stop-while-sending", "send", { text: "wait", attachmentIds: [], model: "fake-pro" }), call("stop-while-sending", "interrupt")]);
+  const ended = () => events.some((event) => event.id === "stop-while-sending" && event.method === "turn/completed");
+  for (let tries = 0; tries < 300 && !ended(); tries++) await new Promise((wake) => setTimeout(wake, 10));
+  const order = events.filter((event) => event.id === "stop-while-sending" && ["fixture/turn", "turn/completed"].includes(event.method)).map((event) => event.method);
+  assert.deepEqual(order, ["fixture/turn", "turn/completed"]);
+});
