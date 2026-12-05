@@ -32,7 +32,9 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { listProjectState, saveProjectState } from "./config";
 import { validateProjectCollectionState } from "./validation";
 import { isLoopbackHost, verifyWebPasswordAsync, type WebConfig } from "./web-config";
-import { invokeCapturedIpcHandler } from "./ipc/web-capture";
+import {
+  invokeCapturedIpcHandler,
+} from "./ipc/web-capture";
 
 const SESSION_COOKIE = "aya_web_session";
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -268,17 +270,6 @@ export async function dispatchWebInvoke(
   );
 }
 
-function parseCookies(header: string | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!header) return out;
-  for (const part of header.split(";")) {
-    const idx = part.indexOf("=");
-    if (idx === -1) continue;
-    out[part.slice(0, idx).trim()] = part.slice(idx + 1).trim();
-  }
-  return out;
-}
-
 /** Browser cross-site requests carry an Origin; require it to match the Host
  *  we were addressed by. Requests without an Origin (curl, same-origin GETs)
  *  pass — they can't ride an ambient browser session cross-site. */
@@ -364,10 +355,17 @@ export async function startWebServer(
   const loginFailures = new Map<string, { count: number; resetAt: number }>();
   // Each open socket with the session token it was opened under: ending a session closes its sockets.
   const clients = new Map<WebSocket, string>();
-  const webSenderIds = new WeakMap<WebSocket, number>();
   let nextWebSenderId = -1;
 
-  const cookieToken = (req: http.IncomingMessage) => parseCookies(req.headers.cookie)[SESSION_COOKIE];
+  // The session token in the Cookie header; with the cookie twice, the last one counts.
+  const cookieToken = (req: http.IncomingMessage): string | undefined => {
+    let token: string | undefined;
+    for (const part of (req.headers.cookie ?? "").split(";")) {
+      const [name, ...value] = part.split("=");
+      if (value.length > 0 && name.trim() === SESSION_COOKIE) token = value.join("=").trim();
+    }
+    return token;
+  };
   const endSession = (token: string): void => {
     sessions.delete(token);
     for (const [ws, owner] of clients) if (owner === token) ws.close();
@@ -427,7 +425,12 @@ export async function startWebServer(
     if (!ok) {
       const failures = failuresOf(address);
       if (failures) failures.count += 1;
-      else loginFailures.set(address, { count: 1, resetAt: Date.now() + LOGIN_FAILURE_WINDOW_MS });
+      else {
+        loginFailures.set(address, {
+          count: 1,
+          resetAt: Date.now() + LOGIN_FAILURE_WINDOW_MS,
+        });
+      }
       sendJson(res, 401, { error: "invalid_credentials" });
       return;
     }
@@ -525,7 +528,13 @@ export async function startWebServer(
     const token = cookieToken(req);
     // The session is looked up last: a lookup slides its expiry, which a refused upgrade must not do.
     let session: Session | null = null;
-    if (url.pathname !== "/ws" || !hostHeaderAllowed(boundHost, req.headers.host) || !originAllowed(req) || !token || !(session = sessionFor(token))) {
+    if (
+      url.pathname !== "/ws" ||
+      !hostHeaderAllowed(boundHost, req.headers.host) ||
+      !originAllowed(req) ||
+      !token ||
+      !(session = sessionFor(token))
+    ) {
       socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
       socket.destroy();
       return;
@@ -535,7 +544,7 @@ export async function startWebServer(
 
   const openClient = (ws: WebSocket, token: string, session: Session): void => {
     clients.set(ws, token);
-    webSenderIds.set(ws, nextWebSenderId--);
+    const senderId = nextWebSenderId--;
     ws.on("close", () => clients.delete(ws));
     ws.on("error", () => clients.delete(ws));
     ws.send(
@@ -559,7 +568,7 @@ export async function startWebServer(
       const reply = (result: object): void => {
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ t: "result", id, ...result }));
       };
-      void dispatchWebInvoke(channel, Array.isArray(args) ? args : [], webSenderIds.get(ws))
+      void dispatchWebInvoke(channel, Array.isArray(args) ? args : [], senderId)
         .then((value) => reply({ ok: true, value }))
         .catch((err: unknown) => reply({ ok: false, error: err instanceof Error ? err.message : String(err) }));
     });
