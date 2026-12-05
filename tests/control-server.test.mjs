@@ -823,6 +823,8 @@ test("typeInitialPrompt waits for the agent, types into a ready one or a shell o
     const result = await typeTask(holds, over);
     assert.deepEqual(result, { why, writes }, `${holds} ${JSON.stringify(over)}`);
   }
+  const { taskNotTypedNotice } = await import("../dist-test/components/TerminalPresentation.js");
+  assert.equal(taskNotTypedNotice("not-sent", "Agent"), 'Your task was typed into "Agent" but not sent. When "Agent" is ready, check the text and press Enter.');
 });
 
 test("control server: aya team without the team deps reports teams are unavailable", async () => {
