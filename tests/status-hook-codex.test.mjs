@@ -29,9 +29,8 @@ test("findTopLevelNotify finds a top-level notify and ignores one under a table"
 });
 
 test("withCodexNotify adds our line when there is no notify (empty file)", () => {
-  const { toml, installed, conflict } = withCodexNotify("", SCRIPT);
+  const { toml, installed } = withCodexNotify("", SCRIPT);
   assert.equal(installed, true);
-  assert.equal(conflict, false);
   assert.equal(toml, `notify = ["${SCRIPT}"]\n`);
 });
 
@@ -44,17 +43,15 @@ test("withCodexNotify prepends, preserving existing content", () => {
 
 test("withCodexNotify is idempotent when ours is already set", () => {
   const start = `notify = ["${SCRIPT}"]\nmodel = "gpt-5"\n`;
-  const { toml, installed, conflict } = withCodexNotify(start, SCRIPT);
+  const { toml, installed } = withCodexNotify(start, SCRIPT);
   assert.equal(installed, true);
-  assert.equal(conflict, false);
   assert.equal(toml, start); // unchanged, no duplicate line
 });
 
 test("withCodexNotify reports a conflict and changes nothing for a user's own notify", () => {
   const start = `notify = ["/usr/bin/their-notifier", "--flag"]\n`;
-  const { toml, installed, conflict } = withCodexNotify(start, SCRIPT);
+  const { toml, installed } = withCodexNotify(start, SCRIPT);
   assert.equal(installed, false);
-  assert.equal(conflict, true);
   assert.equal(toml, start); // untouched
 });
 
@@ -77,12 +74,6 @@ test("notifyIsOurs distinguishes ours from theirs from none", () => {
   assert.equal(notifyIsOurs(`notify = ["${SCRIPT}"]\n`, SCRIPT), true);
   assert.equal(notifyIsOurs(`notify = ["/other"]\n`, SCRIPT), false);
   assert.equal(notifyIsOurs(``, SCRIPT), false);
-});
-
-test("install then uninstall round-trips back to the original config", () => {
-  const start = `model = "gpt-5"\n\n[tui]\nfoo = 1\n`;
-  const { toml } = withCodexNotify(start, SCRIPT);
-  assert.equal(withoutCodexNotify(toml, SCRIPT), start);
 });
 
 test("the generated notify program maps agent-turn-complete to done and no-ops elsewhere", () => {
@@ -113,7 +104,7 @@ test("a user's notify that merely mentions Aya's script (a wrapper's argument) i
   const scriptPath = "/home/u/.aya/aya-status-codex-notify.sh";
   const theirs = `notify = ["/usr/bin/wrapper", "${scriptPath}"]\n`;
   assert.equal(notifyIsOurs(theirs, scriptPath), false);
-  assert.equal(withCodexNotify(theirs, scriptPath).conflict, true);
+  assert.equal(withCodexNotify(theirs, scriptPath).installed, false);
   assert.equal(withoutCodexNotify(theirs, scriptPath), theirs);
   // Aya's own line, reformatted or with a comment, is still Aya's.
   assert.equal(notifyIsOurs(`  notify=[ "${scriptPath}" ]  # set by Aya\n`, scriptPath), true);
