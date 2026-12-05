@@ -803,16 +803,18 @@ test('a resumed turn stays controllable when subagent events arrive before resum
   } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
 });
 
-test('a history that failed to load is read again on Reconnect and never saved over', async () => {
+// Main refuses the first file before it caches the snapshot, the second only while preparing it.
+for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.replace('{', '{"storageVersion":99,')], ['a null artifact', (h: string) => h.replace(/]}}$/, '],"artifacts":[null]}}')]] as const) test(`a history that failed to load (${fault}) is read again on Reconnect and never saved over`, async () => {
   const seed = seedCodexGui();
   const snapshots = join(seed.ayaHome, 'conversations'), file = join(snapshots, createHash('sha256').update(seed.tabIds.left).digest('hex') + '.json');
-  const history = JSON.stringify({ cwd: seed.projectDir, agent: 'codex', view: { messages: [{ id: 'old', type: 'user', text: 'Previous task' }] } });
-  mkdirSync(snapshots, { recursive: true }); writeFileSync(file, history.replace('{', '{"storageVersion":99,'));
+  const history = JSON.stringify({ cwd: seed.projectDir, agent: 'codex', view: { messages: [{ id: 'old', type: 'user', text: 'Previous task' }] } }), broken = breakIt(history);
+  mkdirSync(snapshots, { recursive: true }); writeFileSync(file, broken);
   const app = await launchApp(seed);
   try {
     const gui = (await app.firstWindow()).locator('.aya-conversation');
-    await expect(gui.getByRole('alert')).toContainText('Unsupported conversation storage version');
-    expect(readFileSync(file, 'utf8')).toContain('"storageVersion":99'); writeFileSync(file, history);
+    await expect(gui.getByRole('alert')).toBeVisible();
+    await expect(gui.getByRole('textbox', { name: 'Message Codex' })).toBeDisabled();
+    expect(readFileSync(file, 'utf8')).toBe(broken); writeFileSync(file, history);
     await gui.getByRole('button', { name: 'Reconnect', exact: true }).click();
     await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
     await expect(gui.locator('article.user')).toContainText('Previous task');
