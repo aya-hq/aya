@@ -292,14 +292,15 @@ function originAllowed(req: http.IncomingMessage): boolean {
   return !origin || (URL.parse(origin)?.host ?? null) === req.headers.host;
 }
 
-/** A server on a loopback address answers only requests addressed to this computer by an IP literal or
- *  localhost. Another name in Host means a page whose DNS now points at 127.0.0.1 (DNS rebinding): to the
- *  browser it is that page's own origin, so the Origin check above passes it. */
+/** A Host the URL parser refuses is refused on any server. A server on a loopback address answers only requests
+ *  addressed to this computer by an IP literal or localhost. Another name in Host means a page whose DNS now points
+ *  at 127.0.0.1 (DNS rebinding): to the browser it is that page's own origin, so the Origin check above passes it. */
 export function hostHeaderAllowed(listenHost: string, hostHeader: string | undefined): boolean {
+  const url = hostHeader ? URL.parse(`http://${hostHeader}`) : undefined;
+  if (url === null) return false;
   if (!isLoopbackHost(listenHost)) return true;
-  if (!hostHeader) return false;
-  const hostname = URL.parse(`http://${hostHeader}`)?.hostname ?? "";
-  const bare = hostname.startsWith("[") ? hostname.slice(1, -1) : hostname;
+  if (!url) return false;
+  const bare = url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
   return bare === "localhost" || isLoopbackHost(bare);
 }
 
@@ -482,7 +483,6 @@ export async function startWebServer(
       sendJson(res, 421, { error: "bad_host" });
       return;
     }
-    // The request target is untrusted text: one the URL parser refuses gets a 400, not a throw in main.
     const url = URL.parse(req.url ?? "/", "http://aya");
     if (!url) { sendJson(res, 400, { error: "bad_request" }); return; }
     if (req.method === "POST" && url.pathname === "/api/login") {
@@ -594,13 +594,12 @@ export async function startWebServer(
     });
   });
   // The actual bound port (config.port === 0 asks the OS for one — tests).
-  const address = server.address();
-  const boundPort =
-    address && typeof address === "object" ? address.port : config.port;
-  if (address && typeof address === "object") boundHost = address.address;
+  // A listening TCP server: the address is an AddressInfo, never a pipe name or null.
+  const address = server.address() as { address: string; port: number };
+  boundHost = address.address;
 
   return {
-    port: boundPort,
+    port: address.port,
     host: config.host,
     broadcast(channel, payload) {
       if (clients.size === 0) return;

@@ -157,6 +157,7 @@ test("hostHeaderAllowed: a loopback server answers loopback names only; other se
   }
   assert.equal(hostHeaderAllowed("0.0.0.0", "my-mac.tailnet.ts.net:7683"), true);
   assert.equal(hostHeaderAllowed("100.64.0.7", "evil.example"), true);
+  assert.equal(hostHeaderAllowed("192.168.1.5", "["), false, "a Host the URL parser refuses, on any server");
 });
 
 function request(port, { method = "GET", path = "/", host, headers = {}, body, connect = "127.0.0.1" } = {}) {
