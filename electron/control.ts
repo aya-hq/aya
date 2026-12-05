@@ -403,13 +403,17 @@ async function namedPane(listProjects: () => Promise<ProjectConfig[]>, request: 
 export async function typeInitialPrompt(options: Parameters<typeof sendPaneTextThroughControl>[0] & Pick<TeamPaneDeps, "startWaitMs"> & { holdReason: (id: string, pasted?: string) => Promise<string | null> }, projectSlug: string, terminalId: string, prompt: string): Promise<TaskNotTyped | null> {
   await startedHold(options, terminalId);
   let notTyped: TaskNotTyped = "other";
-  const userOnly = options.paneInputProtection, held = (hold: string | null, pasted?: string) => {
-    if (!hold || hold === HOLD_SHELL || (pasted !== undefined && hold === HOLD_DRAFT)) return null;
-    notTyped = hold === HOLD_CHOICE ? (pasted === undefined ? "other" : "choice") : NOT_TYPED_BY_HOLD.get(hold) ?? "other";
+  const userOnly = options.paneInputProtection, held = (hold: string | null, pasted?: string) => hold && hold !== HOLD_SHELL && !(pasted !== undefined && hold === HOLD_DRAFT) ? hold : null;
+  // A hold read with `pasted` is the one before Enter: the task is typed by then, only not sent.
+  const refused = (hold: string | null, pasted?: string) => {
+    if (hold) notTyped = pasted === undefined ? NOT_TYPED_BY_HOLD.get(hold) ?? "other" : hold === HOLD_CHOICE ? "choice" : "not-sent";
     return hold;
   };
-  return sendPaneTextThroughControl({ ...options, paneInputProtection: async (id, pasted, cancelled) => (await userOnly?.(id, pasted, cancelled)) ?? held(await options.holdReason(id, pasted), pasted) },
-    projectSlug, terminalId, prompt.includes("\n") ? `${PASTE_START}${prompt}${PASTE_END}` : prompt).then(() => null, () => notTyped);
+  return sendPaneTextThroughControl({ ...options, paneInputProtection: async (id, pasted, cancelled) => refused((await userOnly?.(id, pasted, cancelled)) ?? held(await options.holdReason(id, pasted), pasted), pasted) },
+    projectSlug, terminalId, prompt.includes("\n") ? `${PASTE_START}${prompt}${PASTE_END}` : prompt).then(() => null, (error) => {
+    console.warn(`[aya] worktree task not typed into ${terminalId} (${notTyped}):`, error instanceof Error ? error.message : error);
+    return notTyped;
+  });
 }
 const NOT_TYPED_BY_HOLD = new Map<string, TaskNotTyped>([[HOLD_STARTING, "starting"], [HOLD_DRAFT, "draft"], [HOLD_BUSY, "busy"], [HOLD_NOT_RUNNING, "not-running"]]);
 

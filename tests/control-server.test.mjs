@@ -798,8 +798,9 @@ test("deliverTeamMessage types the text as a bracketed paste, then Enter", async
 
 /** typeInitialPrompt on the real pane-send path: `holds` answers the hold reads without pasted text (the start
  *  wait, then the check under the pane lock; the last one repeats), `enter` the read before Enter. */
-async function typeTask(holds, { prompt = "task", enter = HOLD_DRAFT, delivered = true, startWaitMs = 0 } = {}) {
+async function typeTask(holds, { prompt = "task", enter = HOLD_DRAFT, delivered = true, startWaitMs = 0, userOnly } = {}) {
   const { options, writes } = paneOptions({ delivered });
+  if (userOnly) options.paneInputProtection = async (_id, pasted) => (pasted === undefined ? null : userOnly);
   const holdReason = async (_id, pasted) => (pasted === undefined ? (holds.length > 1 ? holds.shift() : holds[0]) : enter);
   const why = await typeInitialPrompt({ ...options, holdReason, startWaitMs }, "aya", "term-7", prompt);
   return { why, writes: writes.map(([, data]) => data) };
@@ -814,6 +815,8 @@ test("typeInitialPrompt waits for the agent, types into a ready one or a shell o
     [[HOLD_BUSY], {}, "busy", []],
     [[HOLD_CHOICE], {}, "other", []],
     [[null], { enter: HOLD_CHOICE }, "choice", ["task"]],
+    [[null], { enter: HOLD_BUSY }, "not-sent", ["task"]],
+    [[null], { userOnly: "a user-only dialog" }, "not-sent", ["task"]],
     [[null], { delivered: false }, "other", ["task"]],
     [[HOLD_SHELL], { enter: HOLD_SHELL }, null, ["task", "\r"]],
   ]) {
