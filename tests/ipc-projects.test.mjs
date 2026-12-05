@@ -92,19 +92,42 @@ test("Aya Web saves the project state through the window handler, inside its tra
 
 test("an Aya Web save goes over the disk with only what the client changed since the state it sent as its base", async () => {
   const { call } = setup(), { saveProjectState } = await import("../dist-electron/config.js");
-  const base = { version: 1, order: ["a", "b", "c"], open: ["a", "b"], recent: ["a"], activeProject: "a", activeTab: { a: "1", b: "2" }, singleView: {} };
-  // Since the client read it, a window closed b and opened d, chose another pane in b, made d active and showed one
-  // pane of d.
-  await saveProjectState({ ...base, order: ["a", "b", "c", "d"], open: ["a", "d"], activeProject: "d", activeTab: { a: "1", b: "3" }, singleView: { d: "6" } });
+  const base = { version: 1, order: ["a", "b", "c"], open: ["a", "b"], recent: ["a", "c"], activeProject: "a", activeTab: { a: "1", b: "2" }, singleView: {} };
+  // Since the client read it, a window closed b and opened d, reordered recent, chose another pane in b, made d active
+  // and showed one pane of d.
+  const fromWindow = { order: ["a", "b", "c", "d"], open: ["a", "d"], recent: ["c", "a"], activeProject: "d" };
+  await saveProjectState({ ...base, ...fromWindow, activeTab: { a: "1", b: "3" }, singleView: { d: "6" } });
   // The client meanwhile reordered, closed a, chose another pane in a and dropped b's, and showed one pane of c.
   const mine = { ...base, order: ["c", "b", "a"], open: ["b"], activeTab: { a: "4" }, singleView: { c: "5" } };
   await call("projects:save-state", { sender: null }, mine, base);
   assert.deepEqual(await call("projects:state", { sender: null }), {
-    ...base, order: ["c", "b", "a", "d"], open: ["d"], activeProject: "d", activeTab: { a: "4" }, singleView: { d: "6", c: "5" },
+    ...base, order: ["c", "b", "a", "d"], open: ["d"], recent: ["c", "a"], activeProject: "d", activeTab: { a: "4" }, singleView: { d: "6", c: "5" },
   });
   // Without a base (a raw WebSocket client, the remote server path) the whole state is written, as before.
   await call("projects:save-state", { sender: null }, mine);
   assert.deepEqual(await call("projects:state", { sender: null }), { ...mine, activeProject: "a" });
+});
+
+test("a project opened in Aya Web stays open through a window's save and the web's next save", async () => {
+  const { WindowProjectSlices } = await import("../dist-electron/window-slices.js");
+  const slices = new WindowProjectSlices(), handlers = new Map();
+  registerProjectsIpc({
+    ipcMain: { handle: (channel, fn) => handlers.set(channel, fn) },
+    senderWindow: (e) => e.win ?? null,
+    stateForWindow: (state, id) => slices.stateForWindow(state, id, true),
+    mergeSave: (state, id, disk) => slices.mergeSave(state, id, disk),
+  });
+  const call = (channel, e, ...args) => handlers.get(channel)(e, ...args);
+  const [win, web] = [{ sender: {}, win: { id: 1 } }, { sender: null }];
+  const read = { version: 1, order: ["a", "b"], open: ["a"], recent: [], activeProject: "a", activeTab: {}, singleView: {} };
+  await call("projects:save-state", web, read);
+  await call("projects:state", win);
+  const opened = { ...read, open: ["a", "b"] };
+  await call("projects:save-state", web, opened, read);
+  await call("projects:save-state", win, { ...read, activeTab: { a: "1" } });
+  assert.deepEqual((await call("projects:state", web)).open, ["a", "b"]);
+  await call("projects:save-state", web, { ...opened, activeTab: { b: "2" } }, opened);
+  assert.deepEqual(await call("projects:state", web), { ...opened, activeTab: { a: "1", b: "2" } });
 });
 
 test("Aya Web keeps the base it sends until a save of the project state succeeds", async () => {

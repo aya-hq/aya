@@ -47,7 +47,7 @@ export class WindowProjectSlices {
   }
 
   /** Merge one window's save into the global state: its open-list replaces its
-   *  slice and disk gets the union. order/recent come from the saving window
+   *  slice and disk gets the union, and keeps what is open in no window. order/recent come from the saving window
    *  (they are global lists every renderer holds in full); activeTab merges
    *  per-slug on top of the disk copy (a project lives in exactly one window,
    *  so last-writer-per-slug is correct). */
@@ -56,6 +56,7 @@ export class WindowProjectSlices {
     windowId: number,
     diskState: ProjectCollectionState | null,
   ): ProjectCollectionState {
+    const before = this.open.get(windowId) ?? [];
     this.open.set(windowId, incoming.open);
     this.activeProject.set(windowId, incoming.activeProject ?? null);
     this.activeTab.set(windowId, incoming.activeTab ?? {});
@@ -63,7 +64,13 @@ export class WindowProjectSlices {
       ...(diskState?.activeTab ?? {}),
       ...Object.assign({}, ...this.activeTab.values()),
     };
-    return { ...incoming, open: this.openUnion(), activeTab };
+    return { ...incoming, open: this.openOver(diskState?.open ?? [], before), activeTab };
+  }
+
+  /** The open union, then what is open on disk that no window shows (opened in Aya Web) and `closed` does not name. */
+  openOver(disk: string[], closed: string[]): string[] {
+    const union = this.openUnion();
+    return [...union, ...disk.filter((slug) => !union.includes(slug) && !closed.includes(slug))];
   }
 
   /** Drop a dead window's slice. Returns the slugs it owned so the caller can
@@ -167,7 +174,7 @@ export function createWindowProjectState(deps: WindowProjectStateDeps) {
           ...released.filter((s) => !openUnion.includes(s)),
           ...disk.recent.filter((s) => !released.includes(s)),
         ];
-        await deps.saveProjectState({ ...disk, open: openUnion, recent });
+        await deps.saveProjectState({ ...disk, open: windowSlices.openOver(disk.open, released), recent });
       } catch {
         // best effort - a failed trim only means the projects reopen on restart
       }
