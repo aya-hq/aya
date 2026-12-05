@@ -14,6 +14,7 @@ import { displayBoardNotices } from "./board-notices";
 import { oneAtATime } from "./keyed-queue";
 import { inputMayHaveBeenWritten } from "./team-control";
 import { PROJECT_AYA_DIRNAME } from "./paths";
+import { clock } from "./team-times";
 import {
   BACKLOG_COLUMN,
   COLUMN_DEFINITIONS,
@@ -1040,12 +1041,6 @@ export function restoreBoardCards(
   });
 }
 
-function hhmm(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-}
-
 /** With `deliver`, claim and delivery share one lock: a task that never reached the pane saves the
  *  board as read back, so the card stays with its owner, who is told nothing; the owner is told only
  *  once the new pane may have its task. */
@@ -1068,7 +1063,7 @@ export function claimBoardCard(
         : held.paneName.toLowerCase() === paneName.toLowerCase());
     if (held && !isOwn && !claimant.replace) {
       throw new Error(
-        `${target.id} is already claimed by ${held.paneName} since ${hhmm(held.since)}. Not changed; pass --replace to take it over.`,
+        `${target.id} is already claimed by ${held.paneName} since ${clock(held.since)}. Not changed; pass --replace to take it over.`,
       );
     }
     const iso = (claimant.now ?? new Date()).toISOString();
