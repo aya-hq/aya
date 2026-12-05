@@ -53,6 +53,7 @@ interface GeneralTabProps {
   disableStatusHook: () => Promise<void>;
   setShowStatusConsent: Dispatch<SetStateAction<boolean>>;
   statusHookBusy: boolean;
+  statusHookError: string | null;
   terminalSoundsEnabled: boolean;
   onTerminalSoundsEnabledChange: (enabled: boolean) => void;
   customWaitingSound: string | null;
@@ -91,6 +92,7 @@ export function GeneralTab({
   disableStatusHook,
   setShowStatusConsent,
   statusHookBusy,
+  statusHookError,
   terminalSoundsEnabled,
   onTerminalSoundsEnabledChange,
   customWaitingSound,
@@ -365,6 +367,7 @@ export function GeneralTab({
       ? "On for Claude Code (waiting / active / done). Codex has its own notify, left untouched."
       : "On. Claude Code and Codex report their turn state into each pane."
     : "Off. Claude Code + Codex report each pane's status automatically."}
+    {statusHookError && <div className="aya-settings-errors" role="alert">{statusHookError}</div>}
     </SettingsRow>
     <NotificationsRow />
     <SettingsRow
