@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { type StatusHookStatus, type UsageHookStatus } from "../../types";
-
-const STATUS_HOOK_DISABLE_FAILED = "Automatic status could not be turned off: Aya could not change the Claude Code or Codex settings. Press Disable to try again.";
+import { statusHookDisableFailed } from "./status-hook-hint";
 
 /** The Claude Code usage and status hooks Settings can install. Enabling is called after the consent dialog. */
 export function useAgentHooks() {
@@ -43,10 +42,16 @@ export function useAgentHooks() {
     setStatusHookError(null);
     return busyWhile(setStatusHookBusy, setStatusHook, () => window.aya.installStatusHook())();
   };
-  // A failed Disable leaves the switch on, so the user can retry, and says so at the toggle.
+  // A failed Disable reads the state of both tools again, since one may be off already, and says so at the toggle.
   const disableStatusHook = () => {
     setStatusHookError(null);
-    return busyWhile(setStatusHookBusy, setStatusHook, () => window.aya.uninstallStatusHook())().catch(() => setStatusHookError(STATUS_HOOK_DISABLE_FAILED));
+    return busyWhile(setStatusHookBusy, setStatusHook, () =>
+      window.aya.uninstallStatusHook().catch(async () => {
+        const status = await window.aya.statusHookStatus();
+        setStatusHookError(statusHookDisableFailed(status));
+        return status;
+      }),
+    )();
   };
 
   return { usageHook, usageHookBusy, enableUsageHook, disableUsageHook, statusHook, statusHookBusy, statusHookError, enableStatusHook, disableStatusHook };

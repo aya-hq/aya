@@ -1,4 +1,4 @@
-import { useEffect, useState, type Dispatch, type SetStateAction, type RefObject } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction, type RefObject } from "react";
 import { PRESET_ID_SHELL } from "../../preset-ids";
 import { type LayoutMode, type Preset, type UsageHookStatus, type StatusHookStatus, type OmarchyStatus } from "../../types";
 import { type MacOptionKeyMode } from "../../terminal-option-key";
@@ -6,6 +6,7 @@ import { type TerminalSoundCue } from "../../terminal-sound-prefs";
 import { OnOffSwitch, Segmented, SettingsHeader, SettingsRow } from "./parts";
 import { AyaWebRow } from "./AyaWebRow";
 import { CliRow, MicrophoneRow, NotificationsRow } from "./SystemRows";
+import { statusHookHint, statusHookOnFor } from "./status-hook-hint";
 
 const MAC_OPTION_KEY_OPTIONS: ReadonlyArray<readonly [MacOptionKeyMode, string]> = [
   ["right-option-compose", "Right Option composes"],
@@ -102,6 +103,14 @@ export function GeneralTab({
   terminalSoundOverrides,
   onTerminalSoundOverridesChange,
 }: GeneralTabProps) {
+  const statusHookOn = statusHookOnFor(statusHook).length > 0;
+  // The button is disabled while it works, which drops focus to the page: give it back when the work is done.
+  const statusHookButton = useRef<HTMLButtonElement>(null);
+  const statusHookWasBusy = useRef(statusHookBusy);
+  useEffect(() => {
+    if (statusHookWasBusy.current && !statusHookBusy && document.activeElement === document.body) statusHookButton.current?.focus();
+    statusHookWasBusy.current = statusHookBusy;
+  }, [statusHookBusy]);
   const [ghAvailable, setGhAvailable] = useState<boolean | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -343,9 +352,10 @@ export function GeneralTab({
     <span className="aya-modal-hint">Available in the desktop app.</span>
     ) : (
     <button
+    ref={statusHookButton}
     className="aya-modal-btn"
     onClick={
-      statusHook?.installed
+      statusHookOn
         ? disableStatusHook
         : (event) => {
             consentOpenerRef.current = event.currentTarget;
@@ -356,17 +366,13 @@ export function GeneralTab({
     >
     {statusHookBusy
       ? "Working..."
-      : statusHook?.installed
+      : statusHookOn
         ? "Disable"
         : "Enable"}
     </button>
     )}
     >
-    {statusHook?.installed
-    ? statusHook.codex?.conflict
-      ? "On for Claude Code (waiting / active / done). Codex has its own notify, left untouched."
-      : "On. Claude Code and Codex report their turn state into each pane."
-    : "Off. Claude Code + Codex report each pane's status automatically."}
+    {statusHookHint(statusHook)}
     {statusHookError && <div className="aya-settings-errors" role="alert">{statusHookError}</div>}
     </SettingsRow>
     <NotificationsRow />

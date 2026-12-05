@@ -2248,6 +2248,11 @@
 .aya-settings-general-row .aya-modal-hint {
   margin-bottom: 0;
 }
+/* A row that grows an alert keeps its icon and button beside the title. */
+.aya-settings-general-row:has([role="alert"]),
+.aya-settings-general-row:has([role="alert"]) .aya-settings-general-copy {
+  align-items: flex-start;
+}
 .aya-settings-general-title {
   color: var(--fg-primary);
   font-size: 13px;
@@ -2731,7 +2736,8 @@ select.aya-modal-input {
   border: 1px solid rgba(248, 81, 73, 0.4);
   border-radius: 4px;
   padding: 8px 12px;
-  color: var(--status-error);
+  /* The signal red alone is 2.7:1 on this light fill; mixed toward the text colour it reads in every theme. */
+  color: color-mix(in oklab, var(--status-error) 60%, var(--fg-primary));
   font-size: 12px;
   margin: 8px 0;
 }
