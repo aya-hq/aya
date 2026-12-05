@@ -376,7 +376,11 @@ interface ProjectSessionPersistenceOptions {
 /** Saves each project whose sessions changed. `saved` holds the signature of a save that succeeded or is under
  *  way; a failed one is forgotten, so the run after `retry` saves it again. */
 export function saveChangedSessions(saved: Map<string, string>, terminals: Record<string, TerminalState>, persist: (slug: string) => Promise<void>, retry: () => void) {
-  const slugs = new Set(Object.values(terminals).filter((t) => t.sessionId || t.sharedDir || t.interfaceMode).map((t) => t.projectSlug));
+  const slugs = new Set(
+    Object.values(terminals)
+      .filter((t) => t.sessionId || t.sharedDir || t.interfaceMode)
+      .map((t) => t.projectSlug),
+  );
   for (const slug of saved.keys()) if (!slugs.has(slug)) saved.delete(slug);
   for (const slug of slugs) {
     const signature = Object.values(terminals).filter(t => t.projectSlug === slug).map(t => `${t.id}:${t.sessionId || ''}:${t.sharedDir === true}:${t.interfaceMode || ''}`).sort().join('\n');
@@ -398,14 +402,9 @@ export function useProjectSessionPersistence({ terminals, didBootstrap, terminal
   // restore may fall back to "latest session".
   const savedSessionSignatures = useRef(new Map<string, string>());
   const [retry, setRetry] = useState(0);
-  const sessionIdSignature = Object.values(terminals)
-    .filter((t) => t.sessionId || t.sharedDir || t.interfaceMode)
-    .map((t) => `${t.id}:${t.sessionId}:${t.sharedDir}:${t.interfaceMode}`)
-    .sort()
-    .join("\n");
   useEffect(() => {
-    if (!didBootstrap || !sessionIdSignature) return;
+    if (!didBootstrap) return;
     saveChangedSessions(savedSessionSignatures.current, terminalsRef.current, (slug) => persistProject(slug, terminalsRef.current),
       () => window.setTimeout(() => setRetry((n) => n + 1), PROJECT_SESSION_SAVE_RETRY_MS));
-  }, [sessionIdSignature, didBootstrap, persistProject, terminalsRef, retry]);
+  }, [terminals, didBootstrap, persistProject, terminalsRef, retry]);
 }

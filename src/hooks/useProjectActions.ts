@@ -157,7 +157,13 @@ export function useProjectActions({
    *  re-attaches like after an app restart) and keeping recent (the project
    *  stays open - just elsewhere). closeProject runs it once the project's
    *  PTYs are stopped, with the project first in recent. */
-  const releaseProject = useCallback((slug: string, owned = Object.values(terminalsRef.current).filter((t) => t.projectSlug === slug), recent = projectStateRef.current.recent) => {
+  const releaseProject = useCallback((
+    slug: string,
+    owned = Object.values(terminalsRef.current).filter(
+      (t) => t.projectSlug === slug,
+    ),
+    recent = projectStateRef.current.recent,
+  ) => {
     for (const terminal of owned) releaseSpawn(terminal.id);
     setTerminals((prev) => {
       const next = { ...prev };
