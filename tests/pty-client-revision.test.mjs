@@ -36,6 +36,8 @@ test('typed stale response is preserved and a lost checked-write ACK remains unc
   const refused=new Promise((_resolve,reject)=>c.pending.set(1,{reject,type:'write-fenced'}));
   c.onResponse({id:1,ok:false,error:'This input was not sent',code:'PTY_HOST_STALE_REVISION'});
   await assert.rejects(refused,{code:'PTY_HOST_STALE_REVISION'});
+  const partial=new Promise((_resolve,reject)=>c.pending.set(3,{reject,type:'write',ptyId:'p'}));
+  c.onResponse({id:3,ok:false,error:'some bytes may have reached it',code:'PTY_HOST_INPUT_UNCERTAIN'});await assert.rejects(partial,{code:'PTY_HOST_INPUT_UNCERTAIN'});
   const uncertain=new Promise((_resolve,reject)=>c.pending.set(2,{reject,type:'write-fenced',ptyId:'p'}));
   c.onClose();await assert.rejects(uncertain,/Some bytes may have reached.*did not resend/);
   assert.equal(c.uncertainInput.has('p'),true,'a recovered pane must also disclose a lost fenced-write acknowledgement');

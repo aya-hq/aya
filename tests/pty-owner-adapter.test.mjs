@@ -8,6 +8,7 @@ fs.mkdirSync("test-results", { recursive: true });
 const home = fs.mkdtempSync(path.resolve("test-results/adapter-"));
 process.env.AYA_HOME = home;
 const { OwnerPty } = await import("../dist-electron/pty-owner-adapter.js");
+const ownerClient = (await import("node:module")).createRequire(import.meta.url)("../dist-electron/pty-owner-client.js");
 const { getOwnerRuntime, shutdownOwnerRuntime } = await import("../dist-electron/pty-owner-runtime.js");
 const { shellSpec, sleep } = await import("./helpers/pty-owner.mjs");
 function spec(id, script) { return { ...shellSpec(home, id), ...(script ? { argv: ["sh", "-c", script] } : {}) }; }
@@ -128,4 +129,20 @@ test("explicit abort during a pending input drain cannot pause the reader later"
   p.resumeAfterHandoverAbort();assert.equal(p.handoverPaused,false);await p.writeAsync('after-explicit-abort\n');
   await waitFor(()=>output.includes(`R:${p.pid}:after-explicit-abort`));
  }finally{p.kill('SIGKILL');await p.closed;}
+});
+
+test("input cut off after some bytes is uncertain; input refused before any byte is not", async () => {
+  const p = await OwnerPty.spawn(spec("cut-input", "stty raw -echo; echo READY; sleep 30")); let output = "";
+  p.onData((s) => { output += s; }); await waitFor(() => output.includes("READY"));
+  const cut = p.writeAsync("x".repeat(1024 * 1024)); await sleep(200); p.kill("SIGKILL");
+  await assert.rejects(cut, { code: "PTY_HOST_INPUT_UNCERTAIN" }); await p.closed;
+  await assert.rejects(p.writeAsync("late"), (error) => error.code === undefined);
+});
+
+test("a writability check that fails after some bytes is uncertain too", async (t) => {
+  const p = await OwnerPty.spawn(spec("poll-fails", "stty raw -echo; echo READY; sleep 30")); let output = "";
+  p.onData((s) => { output += s; }); await waitFor(() => output.includes("READY"));
+  t.mock.method(ownerClient, "ownerMasterWriteReady", () => { throw new Error("planted poll failure"); });
+  try { await assert.rejects(p.writeAsync("x".repeat(1024 * 1024)), { code: "PTY_HOST_INPUT_UNCERTAIN" }); }
+  finally { t.mock.restoreAll(); p.kill("SIGKILL"); await p.closed; }
 });

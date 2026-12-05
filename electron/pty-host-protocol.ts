@@ -60,7 +60,7 @@ export type PtyHostRequest =
 
 export type PtyHostResponse = (
   | { id: number; ok: true; result?: unknown }
-  | { id: number; ok: false; error: string; code?: "PTY_HOST_STALE_REVISION"|"PTY_HOST_RULES_CHANGED" }) & { ownerBacked?: true; hostPid?: number;ownerIdentity?: import("./pty-owner-runtime").RecoveryOwnerIdentity&{incompatible:boolean} };
+  | { id: number; ok: false; error: string; code?: typeof import("./pty-core-constants").PTY_HOST_FORWARDED_CODES[number] }) & { ownerBacked?: true; hostPid?: number;ownerIdentity?: import("./pty-owner-runtime").RecoveryOwnerIdentity&{incompatible:boolean} };
 
 export interface PtyOwnerStatus {
   pid: number;

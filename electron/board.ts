@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { writeFileAtomic } from "./atomic-write";
 import { displayBoardNotices,type BoardNotice } from "./board-notices";
 import { oneAtATime } from "./keyed-queue";
-import { inputMayHaveBeenWritten } from "./pane-input-outcome";
+import { inputMayHaveBeenWritten } from "./team-control";
 import { PROJECT_AYA_DIRNAME } from "./paths";
 import {
   BACKLOG_COLUMN,
