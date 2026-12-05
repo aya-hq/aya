@@ -94,7 +94,7 @@ Verdicts, given after checking a card's claim on origin/main: confirmed (the pro
 
 Done: a card goes to Done only when its Acceptance criterion holds and the card shows the evidence (a test, a commit or a PR). A card can split its work into Required, Nice to have and an Acceptance criterion; the aya-control skill tells agents how to read them.
 
-Audit cards: the title is `[P1]`, `[P2]` or `[P3]` and the problem in one sentence, matching the priority (`high`, `medium`, `low`). Labels: `audit` and a topic. The description is readable without opening a link, with these fields in this order:
+Audit cards: the title is `[P1]`, `[P2]` or `[P3]` and the problem in one sentence, matching the priority (`high`, `medium`, `low`). Labels: the audit's own label (for example `audyt-arch-2026-11-16`) and a topic. The description is readable without opening a link, with these fields in this order:
 - Verdict: one of the verdicts above, how and on which commit it was checked, and when.
 - Location: file:line, only the ones checked.
 - Problem: one or two sentences on what happens.
