@@ -140,6 +140,7 @@ test("an invalid hand-edit is handled gracefully and keeps the last good state",
   await settings.locator(".aya-settings-add").click();
   await settings.locator(".aya-settings-snippet-row").last().locator(".aya-settings-snippet-text").fill("echo new");
   await settings.locator(".aya-modal-btn--primary", { hasText: "Save" }).click();
-  await expect(settings).toContainText("Aya could not read your saved snippets, so it did not save over them");
+  // Plain words only: no parser output, no file to fix by hand.
+  await expect(settings.getByText(/could not read your saved snippets/)).toHaveText("Aya could not read your saved snippets, so it saved nothing and left them unchanged.");
   expect(readFileSync(join(seeded.ayaHome, "snippets.json"), "utf8")).toBe("{ this is not json");
 });

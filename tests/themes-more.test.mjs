@@ -184,7 +184,7 @@ test("a file that is not JSON rejects and is left byte for byte, so a half-edit 
 test("saveThemes will not replace a themes.json it cannot read, so the themes in it are not lost", async () => {
   const content = '{"themes":[' + JSON.stringify(custom("a")) + ",], // trailing comma\n";
   await writeThemes(content);
-  await assert.rejects(saveThemes({ themes: [custom("b")], activeId: "b" }), /could not read your saved themes/);
+  await assert.rejects(saveThemes({ themes: [custom("b")], activeId: "b" }), { message: "Aya could not read your saved themes, so it saved nothing and left them unchanged." });
   assert.equal(await readDisk(), content);
 });
 

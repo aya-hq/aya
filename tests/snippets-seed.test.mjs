@@ -92,7 +92,7 @@ test("saveSnippets will not replace a snippets file it cannot read, so the snipp
   const content = '{"snippets":[{"id":"a","name":"a","text":"echo a"},]}';
   mkdirSync(dirname(SNIPPETS_FILE), { recursive: true });
   writeFileSync(SNIPPETS_FILE, content);
-  await assert.rejects(saveSnippets([{ id: "b", name: "b", text: "echo b", autoRun: false }]), /could not read your saved snippets/);
+  await assert.rejects(saveSnippets([{ id: "b", name: "b", text: "echo b", autoRun: false }]), { message: "Aya could not read your saved snippets, so it saved nothing and left them unchanged." });
   assert.equal(readFileSync(SNIPPETS_FILE, "utf8"), content);
   rmSync(dirname(SNIPPETS_FILE), { recursive: true, force: true });
 });

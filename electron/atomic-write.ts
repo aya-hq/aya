@@ -56,7 +56,8 @@ export async function readConfigJson(filePath: string): Promise<unknown> {
  *  user's entries, and a save made from the state without them would drop them for good. */
 export async function replaceConfigJson(filePath: string, what: string, value: unknown): Promise<void> {
   await readConfigJson(filePath).catch((err: Error) => {
-    throw new Error(`Aya could not read your saved ${what}, so it did not save over them: ${err.message}. Fix them by hand first.`);
+    console.warn(`[aya] not saving over ${filePath}, it does not parse: ${err.message}`);
+    throw new Error(`Aya could not read your saved ${what}, so it saved nothing and left them unchanged.`);
   });
   await writeFileAtomic(filePath, JSON.stringify(value, null, 2) + "\n");
 }
