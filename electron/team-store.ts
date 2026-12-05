@@ -546,24 +546,27 @@ export class TeamStore {
       const markBefore = (await this.rawReadMarks())[role];
       const notesBefore = (await this.deliveryNotes())[role] ?? {};
       const last = unread.at(-1)!.id;
+      const giveBack = async () => {
+        const read = await this.rawReadMarks();
+        if (read[role] !== last) return;
+        read[role] = markBefore ?? 0;
+        await this.writeReadMarks(read);
+        const notes = await this.deliveryNotes();
+        const mine = { ...notes[role] };
+        for (const { id } of unread) {
+          if (notesBefore[id]) mine[id] = notesBefore[id];
+          else delete mine[id];
+        }
+        await this.writeDeliveryNotes({ ...notes, [role]: mine });
+        debugLog(this, "owed", { role, change: "given back", after: markBefore ?? 0, upTo: last });
+      };
       await this.raiseReadMark(role, last);
-      await this.writeNotes(role, Object.fromEntries(unread.map((m) => [m.id, { kind: "inbox" } as DeliveryNote])));
-      const giveBack = () =>
-        this.serial(async () => {
-          const read = await this.rawReadMarks();
-          if (read[role] !== last) return;
-          read[role] = markBefore ?? 0;
-          await this.writeReadMarks(read);
-          const notes = await this.deliveryNotes();
-          const mine = { ...notes[role] };
-          for (const { id } of unread) {
-            if (notesBefore[id]) mine[id] = notesBefore[id];
-            else delete mine[id];
-          }
-          await this.writeDeliveryNotes({ ...notes, [role]: mine });
-          debugLog(this, "owed", { role, change: "given back", after: markBefore ?? 0, upTo: last });
-        });
-      return { taken: unread, giveBack };
+      // The mark and its notes are two files: a failed notes write gives the mark back (written first), so none is read unseen.
+      await this.writeNotes(role, Object.fromEntries(unread.map((m) => [m.id, { kind: "inbox" } as DeliveryNote]))).catch(async (err) => {
+        await giveBack();
+        throw err;
+      });
+      return { taken: unread, giveBack: () => this.serial(giveBack) };
     });
   }
 
