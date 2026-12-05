@@ -12,6 +12,15 @@ const fresh = () => new TeamStore(mkdtempSync(join(tmpdir(), "aya-team-")));
 const done = (store) => rmSync(store.dir, { recursive: true, force: true });
 const logLine = (id, m) => `${JSON.stringify({ id, time: new Date(0).toISOString(), from: "a", to: "b", commit: null, text: "x", ...m })}\n`;
 const writeLog = (store, lines) => writeFileSync(join(store.dir, "log.jsonl"), lines.join(""));
+const storeTest = (name, fn) =>
+  test(name, async () => {
+    const store = fresh();
+    try {
+      await fn(store);
+    } finally {
+      done(store);
+    }
+  });
 
 // Every filesystem case creates its own directory. Keep per-store races and
 // their ordering inside each case; overlap work across independent stores.
@@ -114,31 +123,21 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
     }
   });
 
-  test("inbox shows a role's unread messages until it marks them read", async () => {
-    const store = fresh();
-    try {
-      await store.append({ from: "tester", to: "implementer", commit: null, text: "one", delivered: false });
-      await store.append({ from: "implementer", to: "tester", commit: null, text: "not yours", delivered: false });
-      await store.append({ from: "tester", to: "implementer", commit: null, text: "two", delivered: false });
-      const unread = await store.unread("implementer");
-      assert.deepEqual(unread.map((m) => m.text), ["one", "two"]);
-      await store.markRead("implementer", unread.at(-1).id);
-      assert.deepEqual(await store.unread("implementer"), []);
-      assert.equal((await store.unread("tester")).length, 1);
-    } finally {
-      done(store);
-    }
+  storeTest("inbox shows a role's unread messages until it marks them read", async (store) => {
+    await store.append({ from: "tester", to: "implementer", commit: null, text: "one", delivered: false });
+    await store.append({ from: "implementer", to: "tester", commit: null, text: "not yours", delivered: false });
+    await store.append({ from: "tester", to: "implementer", commit: null, text: "two", delivered: false });
+    const unread = await store.unread("implementer");
+    assert.deepEqual(unread.map((m) => m.text), ["one", "two"]);
+    await store.markRead("implementer", unread.at(-1).id);
+    assert.deepEqual(await store.unread("implementer"), []);
+    assert.equal((await store.unread("tester")).length, 1);
   });
 
-  test("a message typed into the pane is not repeated by the inbox", async () => {
-    const store = fresh();
-    try {
-      await store.append({ from: "tester", to: "implementer", commit: null, text: "typed", delivered: true });
-      await store.append({ from: "tester", to: "implementer", commit: null, text: "waiting", delivered: false });
-      assert.deepEqual((await store.unread("implementer")).map((m) => m.text), ["waiting"]);
-    } finally {
-      done(store);
-    }
+  storeTest("a message typed into the pane is not repeated by the inbox", async (store) => {
+    await store.append({ from: "tester", to: "implementer", commit: null, text: "typed", delivered: true });
+    await store.append({ from: "tester", to: "implementer", commit: null, text: "waiting", delivered: false });
+    assert.deepEqual((await store.unread("implementer")).map((m) => m.text), ["waiting"]);
   });
 
   test("concurrent appends never share an id", async () => {
@@ -199,16 +198,11 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
     }
   });
 
-  test("a slower inbox never moves the read position back", async () => {
-    const store = fresh();
-    try {
-      for (const text of ["a", "b", "c"]) await store.append({ from: "t", to: "i", commit: null, text, delivered: false });
-      await store.markRead("i", 3);
-      await store.markRead("i", 1);
-      assert.deepEqual(await store.unread("i"), []);
-    } finally {
-      done(store);
-    }
+  storeTest("a slower inbox never moves the read position back", async (store) => {
+    for (const text of ["a", "b", "c"]) await store.append({ from: "t", to: "i", commit: null, text, delivered: false });
+    await store.markRead("i", 3);
+    await store.markRead("i", 1);
+    assert.deepEqual(await store.unread("i"), []);
   });
 
   test("a team name that is not a slug never becomes a path", () => {
@@ -380,33 +374,23 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
     }
   });
 
-  test("a reservation's paste begins for the message reserved only: another id leaves it queued", async () => {
-    const store = fresh();
-    try {
-      await store.append({ from: "tester", to: "implementer", commit: null, text: "one", delivered: false });
-      await store.append({ from: "tester", to: "implementer", commit: null, text: "two", delivered: false });
-      assert.equal(await store.beginTyping("implementer", 2), true);
-      await store.typingBegan("implementer", 1);
-      assert.equal((await store.readMarks()).implementer, 2);
-      await store.endTyping("implementer");
-    } finally {
-      done(store);
-    }
+  storeTest("a reservation's paste begins for the message reserved only: another id leaves it queued", async (store) => {
+    await store.append({ from: "tester", to: "implementer", commit: null, text: "one", delivered: false });
+    await store.append({ from: "tester", to: "implementer", commit: null, text: "two", delivered: false });
+    assert.equal(await store.beginTyping("implementer", 2), true);
+    await store.typingBegan("implementer", 1);
+    assert.equal((await store.readMarks()).implementer, 2);
+    await store.endTyping("implementer");
   });
 
-  test("a message this process is pasting shows as typed, not as left by a crash", async () => {
-    const store = fresh();
-    try {
-      await store.append({ from: "tester", to: "implementer", commit: null, text: "one", delivered: false });
-      await store.beginTyping("implementer", 1);
-      await store.typingBegan("implementer", 1);
-      const [m] = await store.annotatedLog();
-      assert.equal(m.held, undefined);
-      assert.equal(m.delivered, true);
-      await store.endTyping("implementer");
-    } finally {
-      done(store);
-    }
+  storeTest("a message this process is pasting shows as typed, not as left by a crash", async (store) => {
+    await store.append({ from: "tester", to: "implementer", commit: null, text: "one", delivered: false });
+    await store.beginTyping("implementer", 1);
+    await store.typingBegan("implementer", 1);
+    const [m] = await store.annotatedLog();
+    assert.equal(m.held, undefined);
+    assert.equal(m.delivered, true);
+    await store.endTyping("implementer");
   });
 
   test("removing a team a second store already removed is no error", async () => {

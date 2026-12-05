@@ -145,7 +145,9 @@ export class TeamStore {
     });
   }
 
-  readonly assignments = () => readJson<Record<string, string>>(this.file(TEAM_FILES.assignments), {});
+  assignments(): Promise<Record<string, string>> {
+    return readJson(this.file(TEAM_FILES.assignments), {});
+  }
 
   /** One pane per role and one role per pane; taking one gives up the other. A pane given a role later has its own
    *  launch note (pane-brief.ts), so an older-role mark from a Save before does not carry over. */
@@ -185,7 +187,9 @@ export class TeamStore {
     return entry ? entry[0] : null;
   }
 
-  private readonly readState = () => readJson<StateFile>(this.file(TEAM_FILES.state), {});
+  private readState(): Promise<StateFile> {
+    return readJson<StateFile>(this.file(TEAM_FILES.state), {});
+  }
 
   private updateState(change: (state: StateFile) => StateFile): Promise<void> {
     return this.serial(async () => {
@@ -480,11 +484,15 @@ export class TeamStore {
     return read;
   }
 
-  private readonly rawReadMarks = () => readJson<Record<string, number>>(this.file(TEAM_FILES.read), {});
+  private rawReadMarks(): Promise<Record<string, number>> {
+    return readJson<Record<string, number>>(this.file(TEAM_FILES.read), {});
+  }
 
   private readonly writeReadMarks = (read: Record<string, number>) => writeFileAtomic(this.file(TEAM_FILES.read), JSON.stringify(read, null, 2));
 
-  private readonly typingMarks = () => readJson<Record<string, TypingMark>>(this.file(TEAM_FILES.typing), {});
+  private typingMarks(): Promise<Record<string, TypingMark>> {
+    return readJson<Record<string, TypingMark>>(this.file(TEAM_FILES.typing), {});
+  }
 
   private readonly writeTyping = (typing: Record<string, TypingMark>) => writeFileAtomic(this.file(TEAM_FILES.typing), JSON.stringify(typing));
 
@@ -541,7 +549,8 @@ export class TeamStore {
       const giveBack = async () => {
         const read = await this.rawReadMarks();
         if (read[role] !== last) return;
-        await this.writeReadMarks({ ...read, [role]: markBefore ?? 0 });
+        read[role] = markBefore ?? 0;
+        await this.writeReadMarks(read);
         const notes = await this.deliveryNotes();
         const mine = { ...notes[role] };
         for (const { id } of unread) {
@@ -574,7 +583,9 @@ export class TeamStore {
     await this.writeDeliveryNotes(notes);
   }
 
-  private readonly deliveryNotes = () => readJson<Record<string, Record<string, DeliveryNote>>>(this.file(TEAM_FILES.deliveryNotes), {});
+  private deliveryNotes(): Promise<Record<string, Record<string, DeliveryNote>>> {
+    return readJson(this.file(TEAM_FILES.deliveryNotes), {});
+  }
 
   private readonly writeDeliveryNotes = (notes: Record<string, Record<string, DeliveryNote>>) => writeFileAtomic(this.file(TEAM_FILES.deliveryNotes), JSON.stringify(notes));
 
