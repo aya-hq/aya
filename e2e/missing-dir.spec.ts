@@ -1,5 +1,6 @@
 import { test, expect } from "./fixtures";
-import { existsSync } from "node:fs";
+import { chmodSync, existsSync, statSync } from "node:fs";
+import { dirname } from "node:path";
 import type { Page } from "@playwright/test";
 
 // MissingDirModal: an open project whose directory does not exist queues a modal
@@ -46,6 +47,23 @@ test("'Use home for now' dismisses the modal WITHOUT creating the directory", as
   await expect(modal(window)).toBeHidden();
   // The fallback must NOT have created the folder (the user chose to skip it).
   expect(existsSync(seeded.missingDirPath!)).toBe(false);
+});
+
+test("a folder Aya may not create gets a plain reason; the raw IPC error goes to the console", async ({ window, seeded }) => {
+  const parent = dirname(seeded.missingDirPath!);
+  const mode = statSync(parent).mode;
+  const consoleErrors: string[] = [];
+  window.on("console", (message) => { if (message.type() === "error") consoleErrors.push(message.text()); });
+  chmodSync(parent, 0o555);
+  try {
+    await modal(window).locator(".aya-modal-btn--primary", { hasText: "Create folder" }).click();
+    await expect(modal(window).locator(".aya-settings-errors")).toHaveText(
+      "Aya could not create this folder: permission denied. Use home for now, or create it yourself and try again.",
+    );
+  } finally {
+    chmodSync(parent, mode);
+  }
+  expect(consoleErrors.join("\n")).toContain("EACCES: permission denied, mkdir");
 });
 
 // NOTE: MissingDirModal is an App-root overlay, rendered identically regardless

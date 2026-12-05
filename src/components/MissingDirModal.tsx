@@ -31,7 +31,10 @@ export function MissingDirModal({
     try {
       await onCreate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      // The raw IPC error goes to the console; the dialog names only the reason (the path is shown above it).
+      console.error("Aya could not create the project folder:", err);
+      const reason = /\bE[A-Z]+: ([^,]+)/.exec(String(err))?.[1];
+      setError(`Aya could not create this folder${reason ? `: ${reason}` : ""}. Use home for now, or create it yourself and try again.`);
       setCreating(false);
     }
   };
@@ -58,7 +61,7 @@ export function MissingDirModal({
 
         {error && (
           <div className="aya-settings-errors" style={{ marginTop: 12 }}>
-            Couldn't create: {error}
+            {error}
           </div>
         )}
 
