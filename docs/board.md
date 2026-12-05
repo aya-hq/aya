@@ -24,10 +24,8 @@ without an explicit column go into the current first column.
 
 ## Withdrawing an agent's task
 
-Returning a claimed card to Todo or Backlog removes its claim and queues a message
-to its pane to stop working on that task. Releasing, deleting or reassigning
-a claimed card also informs the previous pane. These rules apply to GUI and CLI
-changes. Normal moves to In Progress, Review or Done keep the claim.
+`aya board columns` lists when a pane is told to stop work on its card. These
+rules apply to GUI and CLI changes. Moves to In Progress, Review or Done keep the claim.
 
 Pending messages are saved under Aya's user configuration and survive an app
 restart. A pane waiting for approval does not block board edits: Aya retries
@@ -86,12 +84,25 @@ A card added without a column (`aya board add`) lands in the board's first colum
 ## Terminology
 
 The board is also called the Kanban board in the UI. The CLI command is `aya board`.
+What each column means and the rules Aya enforces: `aya board columns`. A claim is the pane that took the card.
 
-- Todo: the card is not assigned to work.
-- In Progress: the card has a claim (a pane took it) and work is running.
-- Review: the work is finished and waits for a check.
-- Done: the work is accepted.
-- Claim: the pane that took the card. Returning the card to Todo or Backlog removes the claim (see "Withdrawing an agent's task").
+## Card conventions
+
+Decided 2026-12-05, for people and agents writing cards; Aya does not check them, and no default changes.
+
+Verdicts, given after checking a card's claim on origin/main: confirmed (the problem exists there), partly (it exists, but not as described: narrow the description to what still exists), stale (it no longer exists: remove the card, or move it to Done with a note), rejected (it does not reproduce).
+
+Done: a card goes to Done only when its Acceptance criterion holds and the card shows the evidence (a test, a commit or a PR). A card can split its work into Required, Nice to have and an Acceptance criterion; the aya-control skill tells agents how to read them.
+
+Audit cards: the title is `[P1]`, `[P2]` or `[P3]` and the problem in one sentence, matching the priority (`high`, `medium`, `low`). Labels: `audit` and a topic. The description is readable without opening a link, with these fields in this order:
+- Verdict: one of the verdicts above, how and on which commit it was checked, and when.
+- Location: file:line, only the ones checked.
+- Problem: one or two sentences on what happens.
+- Reachability: when it happens, or "unknown".
+- Minimum: the smallest change, with the test that proves it.
+- Architecture: the target owner, boundary and contract, in one or two sentences.
+- Migration: yes or no, and why.
+- Worktree: the path and branch of the fix, filled in once it exists.
 
 ## Project rules for agents
 
@@ -104,22 +115,13 @@ Write rules that add to or narrow the text above them, never rules that
 contradict it. The task prompt suggests `aya board move <id> review` or `done`
 when finished, so "Move a card to Done only after its PR is merged" narrows it.
 
-Two rules hold on every board, and no project rule changes them, so do not write
-rules against them: moving a claimed card back to Todo or Backlog removes its
-claim and asks its pane to stop, and starting a card from Todo or Backlog moves
-it to In Progress (see "Withdrawing an agent's task" above).
+The fixed rules `aya board columns` prints hold on every board, and no project
+rule changes them, so do not write rules against them.
 
 Keep the file short: it goes out with every task, and a file over 16 KiB is
 refused. Aya does not follow a symlinked `board.md`. When the file cannot be
 read, the task is not sent and the card is not taken; fix the file and send the
 task again. A file with only blank lines adds nothing.
-
-## Planned changes (not implemented)
-
-These items are tracked on the board, not in this file:
-- Short definitions shown on the four default column headers.
-- A glossary of states in one place, and an opt-in card template with Required, Nice to have and Acceptance criterion fields. Default behaviour stays unchanged.
-- A harness that validates card fields.
 
 ## Default values (current main)
 

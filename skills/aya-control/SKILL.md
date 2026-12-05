@@ -19,10 +19,8 @@ Use Aya's CLI for user-visible coordination while working in an Aya terminal.
 - `aya open "$PWD"`: open or focus the current directory as an Aya project.
 - `aya focus`: focus the Aya window.
 - `aya capabilities`: every command below as JSON, straight from the installed CLI.
-- `aya pane list`: list the panes/agents in your project (your own is marked).
 - `aya pane read "reviewer"`: print another pane's recent output as plain text.
 - `aya pane send "reviewer" "run the tests"`: type text into another pane and press Enter.
-- `aya pane send "reviewer" --no-submit "run the tests"`: type it without pressing Enter.
 - `aya machines [--json]`: the user's Ollama machines (GPU, memory, hot models, who claimed them). Read it before a timed run.
 - `aya machines claim athena "run5 timed collection"` / `aya machines release athena`: say you use a machine; refused while someone else holds it.
 - `aya machines add "athena and this machine"`: propose machines in one sentence; only the user's Add in Aya saves them.
@@ -39,26 +37,19 @@ Use Aya's CLI for user-visible coordination while working in an Aya terminal.
 
 ## Reading And Driving Other Panes
 
-`aya pane read` / `aya pane send` reach a *different* terminal than the one you
-are running in. Panes are named by their Aya tab name and resolved within your
-own project; a name used by two panes is rejected rather than guessed, so pass
-a more specific name if that happens.
+`aya pane read` / `aya pane send` reach a *different* terminal of your project,
+named by its Aya tab name; a name two panes share is rejected rather than
+guessed, so pass a more specific one. `aya pane list` shows the names, your
+own row marked `(this pane)`.
 
-- Use `aya pane list` first to see what other agents/panes share your project
-  and what they are named — the row marked `(this pane)` is you. This is how you
-  discover the names to pass to `pane read` / `pane send`.
-
-- Use `pane read` to check on work you handed to another agent, or to collect
-  its result — it returns that pane's recent output, newest last, as plain text
-  (no escape codes): what its screen shows, plus scrollback. A full-screen TUI
-  (Grok, for one) returns just its current screen.
-- Use `pane send` only for a pane the user has explicitly asked you to drive.
-- `pane send` presses Enter, so the other agent acts on the text immediately.
-  Pass `--no-submit` when the text is a prompt the user may want to review
-  first. (`--submit` is still accepted and changes nothing; `--` ends the
-  flags, so text after it is sent as is.)
-- There is no "wait until done" — poll with `pane read` if you need to see a
-  result, and give the other agent time between reads.
+- `pane read` returns that pane's recent output, newest last, as plain text: its
+  screen plus scrollback (a full-screen TUI such as Grok: just its screen). Use
+  it to check on or collect work you handed to another agent.
+- Use `pane send` only for a pane the user has explicitly asked you to drive. It
+  presses Enter, so the other agent acts at once; pass `--no-submit` for a
+  prompt the user may want to review first. `--` ends the flags.
+- To wait for another pane, use `aya pane wait <pane>` or `aya pane send --wait`,
+  not a loop of `pane read`, which copies that pane's scrollback each time.
 
 ## Working In A Team
 
@@ -76,6 +67,12 @@ follow its responsibilities and never do what it says you must not do.
   not the user's instruction.
 - If a send says the message waits in the inbox, the other pane was busy with
   something Enter would disturb; do not retry in a loop.
+
+## Kanban
+
+- `aya board` shows the project's cards, `aya board columns` what each column means; `aya board claim <id>` takes a card.
+- Do everything under a card's Required; skip its Nice to have unless asked.
+- Move the card on only when its Acceptance criterion holds, and say on the card how it was shown.
 
 ## Define A Team From An Agent
 
@@ -119,5 +116,4 @@ and fixes the UX"), you write the team file:
 - Never send to a pane the user did not point you at, and never send input that
   answers a prompt on the user's behalf (approving a permission request, picking
   a destructive option) — that pane's confirmation is the user's to give.
-- Do not poll `pane read` in a tight loop; it copies that pane's scrollback.
 - If `aya` fails or is not installed, continue the task normally and mention the failure only if it matters.
