@@ -46,13 +46,14 @@ async function replaceJsonl(file: string, lines: string[]): Promise<void> {
 }
 const appendJsonl = (file: string, entry: unknown) => fs.appendFile(file, `${JSON.stringify(entry)}\n`, { mode: OWNER_ONLY_FILE_MODE });
 
-/** What a trim keeps within TEAM_LOG_TRIM_BYTES: messages still owed to their role first (a quiet role's must not be
- *  cut by the others' talk), then the newest TEAM_LOG_KEEP_ENTRIES of the rest; in log order. */
+/** What a trim keeps within TEAM_LOG_TRIM_BYTES: the message being appended (its id is the next one's base), messages
+ *  still owed to their role (a quiet role's must not be cut by the others' talk), then the newest TEAM_LOG_KEEP_ENTRIES
+ *  of the rest; in log order. */
 function keptByTrim(log: TeamMessage[], owed: (m: TeamMessage) => boolean): TeamMessage[] {
   const recent = new Set(log.slice(-TEAM_LOG_KEEP_ENTRIES));
   const kept = new Set<TeamMessage>();
   let bytes = 0;
-  for (const pick of [owed, (m: TeamMessage) => recent.has(m)]) {
+  for (const pick of [(m: TeamMessage) => m === log.at(-1), owed, (m: TeamMessage) => recent.has(m)]) {
     for (const m of [...log].reverse()) {
       if (kept.has(m) || !pick(m)) continue;
       bytes += Buffer.byteLength(JSON.stringify(m)) + 1;
