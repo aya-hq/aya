@@ -90,12 +90,6 @@ export function notifyIsOurs(toml: string, scriptPath: string): boolean {
   return line !== null && namesOurScript(line, scriptPath);
 }
 
-export interface CodexNotifyMerge {
-  toml: string;
-  /** Our notify line is there (written now or before); false when a different notify program is set, left untouched. */
-  installed: boolean;
-}
-
 /** Add our notify line when there is no top-level notify at all. Idempotent
  *  (ours already there -> installed). A different notify -> conflict, untouched.
  *  We prepend, since a bare key at the top of the file is unambiguously
@@ -103,7 +97,7 @@ export interface CodexNotifyMerge {
 export function withCodexNotify(
   toml: string,
   scriptPath: string,
-): CodexNotifyMerge {
+): { toml: string; installed: boolean } {
   const existing = findTopLevelNotify(toml);
   if (existing !== null) return { toml, installed: namesOurScript(existing, scriptPath) };
   return { toml: `${codexNotifyLine(scriptPath)}\n${toml}`, installed: true };
@@ -151,6 +145,9 @@ async function readConfigToml(): Promise<{ file: string; toml: string | null }> 
   return { file, toml };
 }
 
+/** Whether a config.toml save went through; one Aya cannot write (linked into a read-only dir) stays, never an error. */
+const saved = (file: string, toml: string) => writeFileAtomic(file, toml).then(() => true, () => false);
+
 export async function statusCodexHookStatus(): Promise<CodexStatusHookStatus> {
   const scriptPath = STATUS_HOOK_CODEX_SCRIPT_FILE;
   const toml = (await readConfigToml()).toml ?? "";
@@ -169,8 +166,7 @@ export const installStatusCodexHook = (): Promise<CodexStatusHookStatus> => seri
   const scriptPath = STATUS_HOOK_CODEX_SCRIPT_FILE;
   const { file, toml } = await readConfigToml();
   const merge = withCodexNotify(toml ?? "", scriptPath);
-  if (toml !== null && merge.installed) {
-    await writeFileAtomic(file, merge.toml); // creates a missing Codex home
+  if (toml !== null && merge.installed && (await saved(file, merge.toml))) {
     await writeFileAtomic(scriptPath, codexNotifyScriptSource(bundledAyaCliPath(__dirname)));
     await fs.chmod(scriptPath, EXECUTABLE_FILE_MODE);
   }
@@ -180,10 +176,11 @@ export const installStatusCodexHook = (): Promise<CodexStatusHookStatus> => seri
 export const uninstallStatusCodexHook = (): Promise<CodexStatusHookStatus> => serially(async () => {
   const scriptPath = STATUS_HOOK_CODEX_SCRIPT_FILE;
   const { file, toml } = await readConfigToml();
-  if (toml !== null && notifyIsOurs(toml, scriptPath)) {
-    await writeFileAtomic(file, withoutCodexNotify(toml, scriptPath));
+  const ours = toml !== null && notifyIsOurs(toml, scriptPath);
+  // Our line in a config.toml Aya cannot write keeps its script, so Codex never runs a program that is gone.
+  if (!ours || (await saved(file, withoutCodexNotify(toml, scriptPath)))) {
+    await fs.rm(scriptPath, { force: true });
   }
-  await fs.rm(scriptPath, { force: true });
   return statusCodexHookStatus();
 });
 

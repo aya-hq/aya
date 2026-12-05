@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { isolateHome } from "./helpers/isolate-home.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "aya-status-codex-"));
@@ -89,8 +89,9 @@ test("install leaves a config.toml it cannot read as it was and answers not conf
   assert.equal(existsSync(SCRIPT), false);
 });
 
-test("install and uninstall write through a linked config.toml and leave a link to nothing as it was", async () => {
+test("install and uninstall write through a linked config.toml and leave a link to nothing as it was", async (t) => {
   const target = join(root, "dotfiles", "config.toml");
+  t.after(() => chmodSync(dirname(target), 0o700)); // a failed step still leaves a dir test.after can delete
   const start = `model = "gpt-5"\n`;
   reset();
   mkdirSync(codexHome, { recursive: true });
@@ -101,8 +102,14 @@ test("install and uninstall write through a linked config.toml and leave a link 
   writeFileSync(target, start);
   assert.equal((await codex.installStatusCodexHook()).configured, true);
   assert.equal(readFileSync(target, "utf8"), `${OURS}\n${start}`);
+  chmodSync(dirname(target), 0o500); // a read-only dotfiles dir or Nix store: nothing rejects, our line keeps its script
+  assert.equal((await codex.uninstallStatusCodexHook()).configured, true);
+  chmodSync(dirname(target), 0o700);
   await codex.uninstallStatusCodexHook();
   assert.equal(readlinkSync(CONFIG), target);
+  assert.equal(readFileSync(target, "utf8"), start);
+  chmodSync(dirname(target), 0o500);
+  assert.equal((await codex.installStatusCodexHook()).configured, false);
   assert.equal(readFileSync(target, "utf8"), start);
 });
 
