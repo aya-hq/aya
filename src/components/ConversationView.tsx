@@ -1000,10 +1000,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     {guiHeader}
     <div className="aya-sr-only" aria-live="polite" aria-atomic="true" data-testid="gui-announcer">{announcement}</div>
     {restored && <div className="aya-gui-save-state" data-state={saveStatus}><span role="status" aria-label="Conversation save status">{saveStatus === 'saved' ? 'Saved locally' : saveStatus === 'error' ? 'Not saved' : 'Saving…'}</span>{saveError && <><span>{saveError}</span><button type="button" disabled={saveStatus === 'saving'} onClick={() => void persistLatest()}>Retry save</button></>}</div>}
-    {history !== null && <div ref={historyDialog} className="aya-session-picker" role="dialog" aria-modal="true" aria-label="Resume conversation" onKeyDown={e => {
-      if (e.key === 'Escape') { e.preventDefault(); setHistory(null); composer.current?.focus(); }
-      if (e.key === 'Tab') { const nodes = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input')); const first = nodes[0], last = nodes[nodes.length - 1]; if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); } }
-    }}>
+    {history !== null && <div ref={historyDialog} className="aya-session-picker" role="dialog" aria-modal="true" aria-label="Resume conversation">
       <div><strong>Resume conversation</strong><button aria-label="Close conversation picker" onClick={() => { setHistory(null); composer.current?.focus(); }}>×</button></div>
       <input autoFocus aria-label="Search conversations" placeholder="Search saved conversations…" value={historyQuery} onChange={e => setHistoryQuery(e.target.value)} />
       <small>This project and account · Aya history{guiAgent === 'codex' ? ' and Codex history' : ''}. Drafts and artifacts saved in Aya are kept.</small>
@@ -1062,7 +1059,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     {quote && <button type="button" className="aya-gui-quote" style={{ left: quote.left, top: quote.top }} onMouseDown={e => e.preventDefault()} onClick={() => { recall.current = null; setPrompt(old => withQuote(old, quote.text)); setQuote(null); window.getSelection()?.removeAllRanges(); composer.current?.focus(); }}>Quote in composer</button>}
     <form onSubmit={e => { e.preventDefault(); void send(prompt); }}>
       {usageLimit && !busy && <LimitedCard limit={usageLimit} ready={ready} onResumeNow={() => { setQueueHeld(false); void dispatch(RESUME_PROMPT); }} onChange={change => setUsageLimit(old => old && { ...old, ...change })} onDismiss={() => setUsageLimit(null)} />}
-      {requests.map((request, index) => <GuiRequest key={request.id} request={request} agentLabel={agentLabel} codex={guiAgent === 'codex'} active={index === 0 && isActive} promptEmpty={!prompt} respond={value => invoke('respond', { id: request.id, value }).catch(fail)} declineNote={request === noteTarget ? prompt.trim() : ''} declineWithNote={note => declineWithNote(request, note).catch(fail)} />)}
+      {requests.map((request, index) => <GuiRequest key={request.id} request={request} agentLabel={agentLabel} codex={guiAgent === 'codex'} active={index === 0 && isActive && !historyOpen && !findOpen} promptEmpty={!prompt} respond={value => invoke('respond', { id: request.id, value }).catch(fail)} declineNote={request === noteTarget ? prompt.trim() : ''} declineWithNote={note => declineWithNote(request, note).catch(fail)} />)}
       {messages.filter(m => m.progress?.status === 'running').slice(-3).map(m => <TaskProgress key={m.id} progress={m.progress!} compact />)}
       {plan.length > 0 && <details className="aya-gui-plan"><summary>Plan <small>{plan.filter(p => p.status === 'completed').length}/{plan.length}</small></summary><ol>{plan.map((step, i) => <li key={i} data-state={step.status}>{step.status === 'completed' ? '✓' : step.status === 'inProgress' ? '◌' : '○'} {step.step}</li>)}</ol></details>}
       {queue.length > 0 && <div className="aya-gui-queue">
@@ -1459,7 +1456,7 @@ function LimitedCard({ limit, ready, onResumeNow, onChange, onDismiss }: { limit
     </div>
   </section>;
 }
-function GuiRequest({ request, agentLabel, codex, active, promptEmpty, respond, declineNote = '', declineWithNote }: { request: GuiEvent; agentLabel: string; codex: boolean; /** The first pending request of the active pane answers the keyboard shortcuts. */ active: boolean; /** Cmd+Backspace declines only when it cannot be deleting text. */ promptEmpty: boolean; respond: (value: unknown) => Promise<unknown>; /** The composer's text, when Enter would decline this request with it. */ declineNote?: string; declineWithNote?: (note: string) => Promise<unknown> }) {
+function GuiRequest({ request, agentLabel, codex, active, promptEmpty, respond, declineNote = '', declineWithNote }: { request: GuiEvent; agentLabel: string; codex: boolean; /** The first pending request of the active pane, with none of its overlays open, answers the keyboard shortcuts. */ active: boolean; /** Cmd+Backspace declines only when it cannot be deleting text. */ promptEmpty: boolean; respond: (value: unknown) => Promise<unknown>; /** The composer's text, when Enter would decline this request with it. */ declineNote?: string; declineWithNote?: (note: string) => Promise<unknown> }) {
   const decisions: GuiApprovalDecision[] = codex && Array.isArray(request.params.availableDecisions)
     ? request.params.availableDecisions as GuiApprovalDecision[]
     : ['accept', ...(codex ? ['acceptForSession' as const] : []), ...(codex && Array.isArray(request.params.proposedExecpolicyAmendment) ? [{ acceptWithExecpolicyAmendment: { execpolicy_amendment: request.params.proposedExecpolicyAmendment as string[] } }] : []), 'decline'];
@@ -1474,10 +1471,9 @@ function GuiRequest({ request, agentLabel, codex, active, promptEmpty, respond, 
   const questions = normalizeQuestions(request.params.questions);
   const [sending, setSending] = useState(false);
   const submit = async (value: unknown) => { setSending(true); try { await respond(value); } finally { setSending(false); } };
-  const isApproval = questions.length === 0;
   const canAllow = decisions.includes('accept'), canDecline = decisions.includes('decline');
   useEffect(() => {
-    if (!active || !isApproval) return;
+    if (!active || questions.length > 0) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.isComposing || sending) return;
       if (e.key === 'Enter' && canAllow) { e.preventDefault(); void submit({ decision: 'accept' }); }
@@ -1487,5 +1483,5 @@ function GuiRequest({ request, agentLabel, codex, active, promptEmpty, respond, 
     return () => window.removeEventListener('keydown', onKey);
   });
   if (questions.length > 0) return <GuiQuestionCard questions={questions} agentLabel={agentLabel} isRequest onSubmit={answers => submit({ answers })} />;
-  return <section className="aya-gui-request" role="group" aria-label="Approval required"><strong>Approval required</strong>{str(request.params.subagent) && <small className="aya-gui-request-origin">Requested by {str(request.params.subagent)}</small>}<pre>{approvalSummary(request.params)}</pre><div className="aya-gui-request-actions">{decisions.map((decision, index) => <button key={index} disabled={sending} data-primary={decision === 'accept' || undefined} aria-keyshortcuts={decision === 'accept' ? 'Control+Enter Meta+Enter' : decision === 'decline' && promptEmpty ? 'Control+Backspace Meta+Backspace' : undefined} onClick={() => void submit({ decision })}>{decisionLabel(decision)}</button>)}{declineNote && declineWithNote && <button type="button" disabled={sending} title={`Decline, telling ${agentLabel}: ${declineNote}`} onClick={() => { setSending(true); void declineWithNote(declineNote).finally(() => setSending(false)); }}>Decline with note</button>}</div>{active && (canAllow || canDecline) && <small className="aya-gui-request-hint">{canAllow ? '⌘↵ allow once' : ''}{canAllow && canDecline && (promptEmpty || declineNote) ? ' · ' : ''}{canDecline && promptEmpty ? '⌘⌫ decline' : ''}{declineNote ? '↵ decline with your note' : ''}</small>}</section>;
+  return <section className="aya-gui-request" role="group" aria-label="Approval required"><strong>Approval required</strong>{str(request.params.subagent) && <small className="aya-gui-request-origin">Requested by {str(request.params.subagent)}</small>}<pre>{approvalSummary(request.params)}</pre><div className="aya-gui-request-actions">{decisions.map((decision, index) => <button key={index} disabled={sending} data-primary={decision === 'accept' || undefined} aria-keyshortcuts={!active ? undefined : decision === 'accept' ? 'Control+Enter Meta+Enter' : decision === 'decline' && promptEmpty ? 'Control+Backspace Meta+Backspace' : undefined} onClick={() => void submit({ decision })}>{decisionLabel(decision)}</button>)}{declineNote && declineWithNote && <button type="button" disabled={sending} title={`Decline, telling ${agentLabel}: ${declineNote}`} onClick={() => { setSending(true); void declineWithNote(declineNote).finally(() => setSending(false)); }}>Decline with note</button>}</div>{active && (canAllow || canDecline) && <small className="aya-gui-request-hint">{canAllow ? '⌘↵ allow once' : ''}{canAllow && canDecline && (promptEmpty || declineNote) ? ' · ' : ''}{canDecline && promptEmpty ? '⌘⌫ decline' : ''}{declineNote ? '↵ decline with your note' : ''}</small>}</section>;
 }
