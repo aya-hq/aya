@@ -78,6 +78,7 @@ export function useOpenQueueDrain({
     const dir = openQueue[0];
     void openProjectRef.current(dir).catch((err) => {
       console.warn(`[aya] could not open ${dir}:`, err);
+      window.aya.openProjectFailed(dir);
     }).finally(() => {
       unsavedOpensRef.current.push(dir);
       setUnsavedOpensTick((tick) => tick + 1);

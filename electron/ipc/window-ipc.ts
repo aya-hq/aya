@@ -19,6 +19,8 @@ export interface WindowIpcDeps {
   openProjectIn: (win: BrowserWindow, directory: string) => Promise<void>;
   /** The renderer finished an open-project request. */
   confirmOpen: (sender: WebContents, directory: string) => void;
+  /** The renderer could not open it. */
+  failOpen: (sender: WebContents, directory: string) => void;
   isFullScreen: (win: BrowserWindow) => boolean;
   setFullScreen: (win: BrowserWindow, value: boolean) => void;
 }
@@ -83,6 +85,9 @@ export function registerWindowIpc(deps: WindowIpcDeps): void {
   );
   ipcMain.on("open-project:done", (event, dir: unknown) => {
     if (typeof dir === "string") deps.confirmOpen(event.sender, dir);
+  });
+  ipcMain.on("open-project:failed", (event, dir: unknown) => {
+    if (typeof dir === "string") deps.failOpen(event.sender, dir);
   });
 
   ipcMain.handle("app:is-fullscreen", async (e) => {

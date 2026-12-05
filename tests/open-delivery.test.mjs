@@ -199,6 +199,29 @@ test("a move rejects when the page goes or crashed, and is not replayed into it 
   assert.match(refusal.message, /page has crashed/);
 });
 
+test("a page that could not open the directory fails the move, which is then not replayed", async () => {
+  const { deliverConfirmedOpen, failOpen, replayOpensOnLoad } = await import("../dist-electron/open-delivery.js");
+  const w = fakeWindow();
+  replayOpensOnLoad(w.win);
+  const move = deliverConfirmedOpen(w.win, "/m");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  failOpen(w.win.webContents, "/m");
+  await assert.rejects(move, /could not open the project/);
+  w.sent.length = 0;
+  w.finishLoad();
+  assert.deepEqual(w.sent, []);
+});
+
+test("a second move of a directory to the same page is refused while the first waits, which still gets its answer", async () => {
+  const { confirmOpen, deliverConfirmedOpen } = await import("../dist-electron/open-delivery.js");
+  const w = fakeWindow();
+  const first = deliverConfirmedOpen(w.win, "/m");
+  await assert.rejects(deliverConfirmedOpen(w.win, "/m"), /already moving/);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  confirmOpen(w.win.webContents, "/m");
+  await first;
+});
+
 test("argv opening skips the executable, flags, Electron paths, files and missing paths, then takes the first directory", (t) => {
   const root = mkdtempSync(join(tmpdir(), "aya-open-argv-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

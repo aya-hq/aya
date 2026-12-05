@@ -2,6 +2,7 @@ import { releaseSpawn } from "../spawnSession";
 import { PRESET_ID_BOARD } from "../preset-ids";
 import {
   useCallback,
+  useRef,
   type Dispatch,
   type RefObject,
   type SetStateAction,
@@ -259,10 +260,13 @@ export function useProjectActions({
    *  project's directory lives on the remote host, so the adopt-by-directory
    *  flow can't resolve it there. The project stays here until the target
    *  window has saved it, so a failed move loses nothing. */
+  const movingSlugs = useRef(new Set<string>());
   const moveProjectToWindow = useCallback(
     (slug: string, target: number | "new", at?: { x: number; y: number }) => {
       const project = projectsRef.current.find((p) => p.slug === slug);
-      if (!project || project.remote) return;
+      // A project already on its way waits for that move to finish.
+      if (!project || project.remote || movingSlugs.current.has(slug)) return;
+      movingSlugs.current.add(slug);
       void window.aya.adoptProjectInWindow(project.directory, target, at).then(
         () => {
           // Chrome semantics: a window that loses its last tab closes itself.
@@ -273,7 +277,7 @@ export function useProjectActions({
           if (emptiesThisWindow) void window.aya.closeWindow();
         },
         (error) => window.alert(`Aya could not move ${project.name} to the other window, so it stays here.\n\n${errorDetails(error)}`),
-      );
+      ).finally(() => movingSlugs.current.delete(slug));
     },
     [releaseProject, projectsRef],
   );

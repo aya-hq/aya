@@ -130,3 +130,40 @@ for (const gone of ["closed before the move", "crashed before confirming it"] as
     await expect(window.locator('[data-testid="terminal-pane"][data-terminal-name="shell 1"]')).toBeVisible();
   });
 }
+
+test("a move to a window that cannot open the project keeps it here", async ({ window, app, seeded }) => {
+  const dialogs = await handleRendererDialogs(window, seeded, { "renderer.alert": { messagePrefix: "Aya could not move e2e ", response: undefined } });
+  expectHeadlessUiEvents(seeded, [{ kind: "window.focus", allowAny: true }]);
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.find((i) => i.label === "File")?.submenu?.items.find((i) => i.label === "New Window")?.click());
+  await expect.poll(() => app.windows().length).toBe(2);
+  // The target's open of this project fails where it checks the directory.
+  await app.evaluate(({ ipcMain }, dirTail) => {
+    const handlers = ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> };
+    const exists = handlers._invokeHandlers.get("env:dir-exists")!;
+    ipcMain.removeHandler("env:dir-exists");
+    ipcMain.handle("env:dir-exists", (event, p) => { if (String(p).endsWith(dirTail)) throw new Error("planted open failure"); return exists(event, p); });
+  }, seeded.projectDir.split("/").slice(-2).join("/"));
+  await window.locator(".aya-tab").first().click({ button: "right" });
+  await window.getByRole("menuitem", { name: "Move to Window: (empty)" }).click();
+  await expect.poll(async () => (await dialogs.read()).map((d) => d.message)).toEqual([expect.stringMatching(/could not open the project/)]);
+  await expect(window.locator('[data-testid="terminal-pane"][data-terminal-name="shell 1"]')).toBeVisible();
+});
+
+test("a second move of a project still on its way is ignored", async ({ window, app, seeded }) => {
+  const dialogs = await handleRendererDialogs(window, seeded, { "renderer.alert": { messagePrefix: "Aya could not move e2e ", response: undefined } });
+  expectHeadlessUiEvents(seeded, [{ kind: "window.focus", allowAny: true }, { kind: "dialog.showMessageBox", allowAny: true }]);
+  const winPromise = app.waitForEvent("window");
+  await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.find((i) => i.label === "File")?.submenu?.items.find((i) => i.label === "New Window")?.click());
+  const win2 = await winPromise;
+  // The target never confirms, so the first move stays on its way.
+  await app.evaluate(({ ipcMain }) => ipcMain.removeAllListeners("open-project:done"));
+  await window.locator(".aya-tab").first().click({ button: "right" });
+  await window.getByRole("menuitem", { name: "Move to Window: (empty)" }).click();
+  await expect(win2.locator(".aya-tab")).toHaveCount(1);
+  await window.locator(".aya-tab").first().click({ button: "right" });
+  await window.getByRole("menuitem", { name: /^Move to Window: / }).click();
+  // Ending the target fails the first move: one alert, none from the second.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().reduce((a, b) => (a.id > b.id ? a : b)).webContents.forcefullyCrashRenderer());
+  await expect.poll(async () => (await dialogs.read()).map((d) => d.message)).toEqual([expect.stringMatching(/went away before it took the project/)]);
+  await expect(window.locator(".aya-tab")).toHaveCount(1);
+});

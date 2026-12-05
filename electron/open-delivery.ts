@@ -24,8 +24,8 @@ function sendOpen(webContents: OpenTarget["webContents"], dir: string): void {
   webContents.send("open-project", dir);
 }
 
-/** Moves waiting for their page to confirm a directory (deliverConfirmedOpen). */
-const confirmWaiters = new WeakMap<object, Map<string, () => void>>();
+/** Moves waiting for their page to confirm a directory (deliverConfirmedOpen): settled by its done or failed answer. */
+const confirmWaiters = new WeakMap<object, Map<string, { resolve: () => void; reject: (err: Error) => void }>>();
 
 function forgetOpen(webContents: object, dir: string): void {
   const list = unconfirmed.get(webContents) ?? [];
@@ -36,7 +36,12 @@ function forgetOpen(webContents: object, dir: string): void {
 /** The page finished creating (or refused) the project `dir`; it need not be sent again. */
 export function confirmOpen(webContents: object, dir: string): void {
   forgetOpen(webContents, dir);
-  confirmWaiters.get(webContents)?.get(dir)?.();
+  confirmWaiters.get(webContents)?.get(dir)?.resolve();
+}
+
+/** The page could not open `dir`. */
+export function failOpen(webContents: object, dir: string): void {
+  confirmWaiters.get(webContents)?.get(dir)?.reject(new Error("the other window could not open the project"));
 }
 
 /** Hands `dir` to a page and resolves only once the page confirms it saved the project (a project moving between
@@ -44,11 +49,13 @@ export function confirmOpen(webContents: object, dir: string): void {
  *  open is dropped from the replay list, so it cannot land there later while the source still shows it. */
 export async function deliverConfirmedOpen(win: OpenTarget, dir: string): Promise<void> {
   const { webContents } = win;
-  const waiters = confirmWaiters.get(webContents) ?? new Map<string, () => void>();
+  const waiters = confirmWaiters.get(webContents) ?? new Map<string, { resolve: () => void; reject: (err: Error) => void }>();
   confirmWaiters.set(webContents, waiters);
+  // One move per directory and page: a second would take the first one's answer.
+  if (waiters.has(dir)) throw new Error("the project is already moving to that window");
   let onGone = () => {};
   const confirmed = new Promise<void>((resolve, reject) => {
-    waiters.set(dir, resolve);
+    waiters.set(dir, { resolve, reject });
     onGone = () => reject(new Error("the other window went away before it took the project"));
   });
   confirmed.catch(() => {});
