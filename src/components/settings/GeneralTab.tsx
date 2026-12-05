@@ -6,6 +6,7 @@ import { type TerminalSoundCue } from "../../terminal-sound-prefs";
 import { OnOffSwitch, Segmented, SettingsHeader, SettingsRow } from "./parts";
 import { AyaWebRow } from "./AyaWebRow";
 import { CliRow, MicrophoneRow, NotificationsRow } from "./SystemRows";
+import { statusHookText } from "../../status-hook-text";
 
 const MAC_OPTION_KEY_OPTIONS: ReadonlyArray<readonly [MacOptionKeyMode, string]> = [
   ["right-option-compose", "Right Option composes"],
@@ -61,6 +62,15 @@ interface GeneralTabProps {
   presets: Preset[];
   terminalSoundOverrides: Record<string, boolean>;
   onTerminalSoundOverridesChange: (overrides: Record<string, boolean>) => void;
+}
+
+/** An agent hook row's Enable/Disable button; Enable hands the button over so the consent dialog can return focus. */
+function HookButton({ installed, busy, ready, onDisable, onEnable }: { installed?: boolean; busy: boolean; ready: boolean; onDisable: () => void; onEnable: (button: HTMLButtonElement) => void }) {
+  return (
+    <button className="aya-modal-btn" onClick={(event) => (installed ? onDisable() : onEnable(event.currentTarget))} disabled={busy || !ready}>
+      {busy ? "Working..." : installed ? "Disable" : "Enable"}
+    </button>
+  );
 }
 
 export function GeneralTab({
@@ -310,24 +320,7 @@ export function GeneralTab({
     control={isWeb ? (
     <span className="aya-modal-hint">Available in the desktop app.</span>
     ) : (
-    <button
-    className="aya-modal-btn"
-    onClick={
-      usageHook?.installed
-        ? disableUsageHook
-        : (event) => {
-            consentOpenerRef.current = event.currentTarget;
-            setShowUsageConsent(true);
-          }
-    }
-    disabled={usageHookBusy || !usageHook}
-    >
-    {usageHookBusy
-      ? "Working..."
-      : usageHook?.installed
-        ? "Disable"
-        : "Enable"}
-    </button>
+    <HookButton installed={usageHook?.installed} busy={usageHookBusy} ready={!!usageHook} onDisable={disableUsageHook} onEnable={(button) => { consentOpenerRef.current = button; setShowUsageConsent(true); }} />
     )}
     >
     {usageHook?.installed
@@ -340,31 +333,10 @@ export function GeneralTab({
     control={isWeb ? (
     <span className="aya-modal-hint">Available in the desktop app.</span>
     ) : (
-    <button
-    className="aya-modal-btn"
-    onClick={
-      statusHook?.installed
-        ? disableStatusHook
-        : (event) => {
-            consentOpenerRef.current = event.currentTarget;
-            setShowStatusConsent(true);
-          }
-    }
-    disabled={statusHookBusy || !statusHook}
-    >
-    {statusHookBusy
-      ? "Working..."
-      : statusHook?.installed
-        ? "Disable"
-        : "Enable"}
-    </button>
+    <HookButton installed={statusHook?.installed} busy={statusHookBusy} ready={!!statusHook} onDisable={disableStatusHook} onEnable={(button) => { consentOpenerRef.current = button; setShowStatusConsent(true); }} />
     )}
     >
-    {statusHook?.installed
-    ? statusHook.codex?.conflict
-      ? "On for Claude Code (waiting / active / done). Codex has its own notify, left untouched."
-      : "On. Claude Code and Codex report their turn state into each pane."
-    : "Off. Claude Code + Codex report each pane's status automatically."}
+    {statusHookText(statusHook)}
     </SettingsRow>
     <NotificationsRow />
     <SettingsRow

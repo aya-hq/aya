@@ -113,9 +113,7 @@ export function withCodexNotify(
       ? { toml, installed: true, conflict: false }
       : { toml, installed: false, conflict: true };
   }
-  const line = codexNotifyLine(scriptPath);
-  const next = toml.length === 0 ? `${line}\n` : `${line}\n${toml}`;
-  return { toml: next, installed: true, conflict: false };
+  return { toml: `${codexNotifyLine(scriptPath)}\n${toml}`, installed: true, conflict: false };
 }
 
 /** Remove ONLY a top-level notify line that points at our script; leave a
@@ -166,18 +164,19 @@ exit 0
 
 // ---- fs-bound install / uninstall / status ----------------------------------
 
-async function readConfigToml(): Promise<string> {
+/** "" for a missing config.toml, null for one that cannot be read: install must never rewrite a file it could not read. */
+async function readConfigToml(): Promise<string | null> {
   try {
     return await fs.readFile(codexConfigPath(), "utf8");
-  } catch {
-    return "";
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOENT" ? "" : null;
   }
 }
 
 export async function statusCodexHookStatus(): Promise<CodexStatusHookStatus> {
   const scriptPath = STATUS_HOOK_CODEX_SCRIPT_FILE;
   const configPath = codexConfigPath();
-  const toml = await readConfigToml();
+  const toml = (await readConfigToml()) ?? "";
   const topNotify = findTopLevelNotify(toml);
   const ours = topNotify !== null && namesOurScript(topNotify, scriptPath);
   const scriptExists = await pathExists(scriptPath);
@@ -194,15 +193,11 @@ export async function statusCodexHookStatus(): Promise<CodexStatusHookStatus> {
  *  doesn't exist yet is created so status still lights up once Codex runs. */
 export async function installStatusCodexHook(): Promise<CodexStatusHookStatus> {
   const scriptPath = STATUS_HOOK_CODEX_SCRIPT_FILE;
-  const configPath = codexConfigPath();
-  const merge = withCodexNotify(await readConfigToml(), scriptPath);
-  if (merge.installed) {
-    await fs.mkdir(path.dirname(configPath), { recursive: true });
-    await writeFileAtomic(configPath, merge.toml);
-    await writeFileAtomic(
-      scriptPath,
-      codexNotifyScriptSource(bundledAyaCliPath(__dirname)),
-    );
+  const toml = await readConfigToml();
+  const merge = withCodexNotify(toml ?? "", scriptPath);
+  if (toml !== null && merge.installed) {
+    await writeFileAtomic(codexConfigPath(), merge.toml); // creates a missing Codex home
+    await writeFileAtomic(scriptPath, codexNotifyScriptSource(bundledAyaCliPath(__dirname)));
     await fs.chmod(scriptPath, EXECUTABLE_FILE_MODE);
   }
   return statusCodexHookStatus();
@@ -211,7 +206,7 @@ export async function installStatusCodexHook(): Promise<CodexStatusHookStatus> {
 export async function uninstallStatusCodexHook(): Promise<CodexStatusHookStatus> {
   const scriptPath = STATUS_HOOK_CODEX_SCRIPT_FILE;
   const configPath = codexConfigPath();
-  const toml = await readConfigToml();
+  const toml = (await readConfigToml()) ?? "";
   if (notifyIsOurs(toml, scriptPath)) {
     await writeFileAtomic(configPath, withoutCodexNotify(toml, scriptPath));
   }
