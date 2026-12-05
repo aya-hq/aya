@@ -66,7 +66,11 @@ function tempDir(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
-const aged = (lock, ageMs = STALE_LOCK_MS + 2_000) => { const then = (Date.now() - ageMs) / 1000; utimesSync(lock, then, then); return then * 1000; };
+const aged = (lock, ageMs = STALE_LOCK_MS + 2_000) => {
+  const then = (Date.now() - ageMs) / 1000;
+  utimesSync(lock, then, then);
+  return then * 1000;
+};
 const withinTwoSeconds = (p) => Promise.race([p, tick(2000).then(() => assert.fail("the lock was never taken"))]);
 
 for (const [name, content, ageMs] of [
@@ -129,30 +133,48 @@ test("file lock | a lock in a dir not made yet is taken, not skipped", async (t)
 
 
 test("file lock | a late holder whose stale lock another process took over leaves that process's lock in place", async (t) => {
-  const lock = join(tempDir(t), "x.lock"), [inside, go] = [latch(), latch()], late = withFileLock(lock, () => (inside.open(), go.opened));
-  await inside.opened; aged(lock);
+  const lock = join(tempDir(t), "x.lock");
+  const [inside, go] = [latch(), latch()];
+  const late = withFileLock(lock, () => (inside.open(), go.opened));
+  await inside.opened;
+  aged(lock);
   const other = spawn(process.execPath, ["--input-type=module", "-e", `const { withFileLock } = await import(${JSON.stringify(new URL("../dist-electron/keyed-queue.js", import.meta.url).href)});
     await withFileLock(${JSON.stringify(lock)}, async () => { console.log("in"); await new Promise((r) => process.stdin.once("data", r)); });`]);
   await new Promise((resolve) => other.stdout.once("data", resolve));
-  go.open(); await late; const kept = existsSync(lock);
-  other.stdin.end("done\n"); await new Promise((resolve) => other.on("exit", resolve));
+  go.open();
+  await late;
+  const kept = existsSync(lock);
+  other.stdin.end("done\n");
+  await new Promise((resolve) => other.on("exit", resolve));
   assert.deepEqual([kept, existsSync(lock)], [true, false]);
 });
 
 test("file lock | a holder touches its lock while the work runs, so a long work is not taken for stale", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
-  const lock = join(tempDir(t), "x.lock"), [inside, go] = [latch(), latch()], work = withFileLock(lock, () => (inside.open(), go.opened));
-  await inside.opened; const old = aged(lock);
+  const lock = join(tempDir(t), "x.lock");
+  const [inside, go] = [latch(), latch()];
+  const work = withFileLock(lock, () => (inside.open(), go.opened));
+  await inside.opened;
+  const old = aged(lock);
   t.mock.timers.tick(LOCK_TOUCH_MS);
   await withinTwoSeconds((async () => { while (statSync(lock).mtimeMs <= old) await tick(LOCK_RETRY_MIN_MS); })());
-  go.open(); await work;
+  go.open();
+  await work;
 });
 
 test("file lock | a waiter that saw a lock stale does not take the fresh lock another waiter put there since", async (t) => {
-  const lock = join(tempDir(t), "x.lock"), rename = fsPromises.rename;
+  const lock = join(tempDir(t), "x.lock");
+  const rename = fsPromises.rename;
   writeFileSync(lock, String(spawnSync(process.execPath, ["-e", ""]).pid));
-  t.mock.method(fsPromises, "rename", async (...args) => { writeFileSync(lock, "a fresh lock"); t.mock.restoreAll(); return rename(...args); });
-  let ran = false; const work = withFileLock(lock, async () => (ran = true));
-  await tick(150); assert.deepEqual([ran, readFileSync(lock, "utf8")], [false, "a fresh lock"]);
-  rmSync(lock); await withinTwoSeconds(work);
+  t.mock.method(fsPromises, "rename", async (...args) => {
+    writeFileSync(lock, "a fresh lock");
+    t.mock.restoreAll();
+    return rename(...args);
+  });
+  let ran = false;
+  const work = withFileLock(lock, async () => (ran = true));
+  await tick(150);
+  assert.deepEqual([ran, readFileSync(lock, "utf8")], [false, "a fresh lock"]);
+  rmSync(lock);
+  await withinTwoSeconds(work);
 });

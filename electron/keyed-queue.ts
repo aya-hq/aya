@@ -29,20 +29,31 @@ export const LOCK_RETRY_JITTER_MS = 20;
 export async function withFileLock<T>(lockFile: string, work: () => Promise<T>): Promise<T> {
   // Outside the loop: mkdir under a file says EEXIST, which there would read as a lock held by another process.
   await fs.mkdir(path.dirname(lockFile), { recursive: true }).catch(() => {});
-  const token = `${process.pid} ${randomUUID()}`, read = (file: string) => fs.readFile(file, "utf8").catch(() => null);
-  for (let stale: string | null; ; ) {
-    try { await fs.writeFile(lockFile, token, { flag: "wx" }); break; }
-    catch (err) { if ((err as NodeJS.ErrnoException).code !== "EEXIST") return work(); }
-    if ((stale = await staleLock(lockFile)) === null) await new Promise((r) => setTimeout(r, LOCK_RETRY_MIN_MS + Math.random() * LOCK_RETRY_JITTER_MS));
+  const token = `${process.pid} ${randomUUID()}`;
+  const aside = `${lockFile}.${token}`;
+  const read = (file: string) => fs.readFile(file, "utf8").catch(() => null);
+  for (;;) {
+    try {
+      await fs.writeFile(lockFile, token, { flag: "wx" });
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") return work();
+    }
+    const stale = await staleLock(lockFile);
+    if (stale === null) await new Promise((r) => setTimeout(r, LOCK_RETRY_MIN_MS + Math.random() * LOCK_RETRY_JITTER_MS));
     // Moved aside, not removed: of two waiters that saw it stale one moves it; one that moved a lock taken since puts it back.
-    else if (await fs.rename(lockFile, `${lockFile}.${token}`).then(() => true, () => false)) {
-      if ((await read(`${lockFile}.${token}`)) !== stale) await fs.link(`${lockFile}.${token}`, lockFile).catch(() => {});
-      await fs.rm(`${lockFile}.${token}`, { force: true });
+    else if (await fs.rename(lockFile, aside).then(() => true, () => false)) {
+      if ((await read(aside)) !== stale) await fs.link(aside, lockFile).catch(() => {});
+      await fs.rm(aside, { force: true });
     }
   }
   const touch = setInterval(() => void fs.utimes(lockFile, new Date(), new Date()).catch(() => {}), LOCK_TOUCH_MS).unref();
-  try { return await work(); }
-  finally { clearInterval(touch); if ((await read(lockFile)) === token) await fs.rm(lockFile, { force: true }); }
+  try {
+    return await work();
+  } finally {
+    clearInterval(touch);
+    if ((await read(lockFile)) === token) await fs.rm(lockFile, { force: true });
+  }
 }
 
 /** The stale lock's text, or null while it is held. */
@@ -51,6 +62,10 @@ async function staleLock(lockFile: string): Promise<string | null> {
   if (text === null || Date.now() - stat.mtimeMs > STALE_LOCK_MS) return text;
   const pid = Number(text.split(" ")[0]);
   if (!Number.isInteger(pid) || pid <= 0) return null; // written but its pid not yet
-  try { process.kill(pid, 0); return null; }
-  catch (err) { return (err as NodeJS.ErrnoException).code === "ESRCH" ? text : null; }
+  try {
+    process.kill(pid, 0);
+    return null;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ESRCH" ? text : null;
+  }
 }
