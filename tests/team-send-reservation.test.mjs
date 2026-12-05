@@ -107,17 +107,17 @@ test("a send whose log entry cannot be written types nothing", async () => {
 });
 
 // A record after the paste that cannot be written frees the role's reservation: a pasted message counts as typed (as a
-// crash mid-paste does), a held one stays owed, and the role's next message goes in.
+// crash mid-paste does), a held one stays owed, and the role's next message goes in. The sender learns which it was.
 const RECORD_FAILS = {
-  "the read mark after a paste": ["markRead", null],
-  "the note of a held paste": ["noteDelivery", new PaneHeldError("the pane closed", false)],
+  "the read mark after a paste": ["markRead", null, /^Error: implementer: the message was typed into its pane, but Aya could not log it$/],
+  "the note of a held paste": ["noteDelivery", new PaneHeldError("the pane closed", false), /^Error: disk full$/],
 };
-for (const [what, [method, deliverError]] of Object.entries(RECORD_FAILS)) {
+for (const [what, [method, deliverError, told]] of Object.entries(RECORD_FAILS)) {
   test(`${what} cannot be written | the send fails, the role's messages still go in, each once`, async () => {
     const t = await setup();
     const real = patch(TeamStore.prototype, method, () => ((TeamStore.prototype[method] = real), Promise.reject(new Error("disk full"))));
     const deliver = deliverError && patch(t.deps, "deliver", () => ((t.deps.deliver = deliver), Promise.reject(deliverError)));
-    await assert.rejects(handleTeamRequest({ type: "team-send", role: "implementer", text: "first" }, "pane-t", t.deps), /disk full|could not log/);
+    await assert.rejects(handleTeamRequest({ type: "team-send", role: "implementer", text: "first" }, "pane-t", t.deps), told);
     await new TeamRunner(t.deps, () => () => {}).redeliverWaiting();
     await handleTeamRequest({ type: "team-send", role: "implementer", text: "second" }, "pane-t", t.deps);
     assert.deepEqual(t.typed.map((x) => x.text.split("] ").at(-1)), ["first", "second"]);
