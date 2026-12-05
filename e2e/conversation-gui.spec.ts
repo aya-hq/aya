@@ -876,11 +876,15 @@ for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.
 });
 
 test('a history that failed to load offers the terminal view from its alert', async () => {
-  const { seed, app, window, gui } = await failedHistory(h => h.replace('{', '{"storageVersion":99,'));
+  const { seed, file, broken, app, window, gui } = await failedHistory(h => h.replace('{', '{"storageVersion":99,'));
   try {
     await gui.getByRole('alert').getByRole('button', { name: 'Switch to terminal view' }).click();
     await expect(gui).toHaveCount(0);
     await expect(window.locator('[data-testid="terminal-pane"]:visible').first()).toBeVisible();
+    // Back in the Conversation the history still fails to load, and the file it could not read is left as it was.
+    await window.locator('header.aya-pane-header[data-pane-mode="terminal"]').getByRole('button', { name: 'Show as conversation' }).click();
+    await expect(gui.locator('header').getByRole('status')).toHaveText("Couldn't load");
+    expect(readFileSync(file, 'utf8')).toBe(broken);
   } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
 });
 

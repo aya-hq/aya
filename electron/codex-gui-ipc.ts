@@ -211,7 +211,8 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       panels.forget(key);
       const params = value as AdoptTerminalRequest;
       if (typeof params?.cwd !== 'string') throw Error('Invalid switch');
-      const saved = await loadConversation(id, { lazyArtifacts: true }).catch(() => null);
+      // Only a missing file is no history (null); one that fails to load throws here, so it is never saved over.
+      const saved = await loadConversation(id, { lazyArtifacts: true });
       // What the terminal presented with `aya present` shows in the Conversation's artifact drawer.
       const snapshot = withTerminalArtifacts(
         await adoptTerminalSession({ cwd: params.cwd, configDir: params.configDir, agent: normalizeGuiAgent(params.agent), sessionId: typeof params.sessionId === 'string' ? params.sessionId : undefined, command: typeof params.command === 'string' ? params.command : undefined }, saved),
