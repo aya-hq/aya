@@ -102,10 +102,13 @@ interface OutputBuffer {
   replayModesKnown: boolean;
 }
 const outputBuffers = new Map<string, OutputBuffer>();
+const emptyOutputBuffer = (): OutputBuffer => ({chunks: [], total: 0, byteEnd: 0, version: 0, end: 0, replayModes: initialReplayModeTracker(), replayModesKnown: true});
+const outputDto = ({chunks, total, version, end, byteEnd, replayModes}: OutputBuffer, modes: boolean): PaneCoreCheckpoint["output"] =>
+  ({chunks: [...chunks], total, version, end, byteEnd, ...(modes ? {replayModes: structuredClone(replayModes)} : {})});
 function restoreOutputBuffer(value: PaneCoreCheckpoint["output"], legacyCurrentModes?: ReplayModeState): OutputBuffer {
   const legacyModes = value.replayModes ? undefined : legacyCurrentModes
     ? legacyReplayModeTracker(legacyCurrentModes, value.chunks.join("")) : undefined;
-  return { chunks: [...value.chunks], total: value.total, byteEnd: Buffer.byteLength(value.chunks.join(""), "utf8"), version: value.version, end: value.end,
+  return { chunks: [...value.chunks], total: value.total, byteEnd: value.byteEnd ?? Buffer.byteLength(value.chunks.join(""), "utf8"), version: value.version, end: value.end,
     replayModes: value.replayModes ? validateReplayModeTracker(value.replayModes) :
       legacyModes ?? initialReplayModeTracker(),
     replayModesKnown: value.replayModes !== undefined || (legacyCurrentModes !== undefined && legacyModes !== null) };
@@ -217,30 +220,33 @@ export async function freezePtyCore(timeoutMs = 1000, maxBytes = MAX_CHECKPOINT_
   if (handoverGated || handoverFreezing || shuttingDown) throw new Error("A terminal handover is already in progress");
   handoverGated = true; handoverFreezing = true;
   const epoch = ++handoverEpoch;
+  const current = (): void => { if (!handoverGated || epoch !== handoverEpoch) throw new Error("Terminal handover was cancelled"); };
+  const ineligible = (id: string, child: OwnerPty, error: unknown): void => {
+    child.resumeAfterHandoverAbort();
+    if (handoverGated && epoch === handoverEpoch && ptys.get(id) === child) ineligiblePanes.set(id, error instanceof Error ? error.message : "The pane cannot move at this moment");
+  };
   try {
     await bounded(Promise.all([...spawning.values()].map(flight => flight.done).concat([...killing])), timeoutMs);
-    if (!handoverGated || epoch !== handoverEpoch) throw new Error("Terminal handover was cancelled");
+    current();
     if (pendingWrites.size || pendingKills.size) throw new Error("Pending terminal operations have not settled");
     let endedBytes=0;
     for(const [id,pane] of restoredPanes){
       if(pane.exitCode===undefined||ptys.has(id))continue;
-      const output=outputBuffers.get(id)??{chunks:[],total:0,byteEnd:0,version:0,end:0,replayModes:initialReplayModeTracker(),replayModesKnown:true};
+      const output=outputBuffers.get(id)??emptyOutputBuffer();
       const nativeExit=pendingOwnerExits.get(id);
-      const outputDto={chunks:output.chunks,total:output.total,version:output.version,end:output.end,...(output.replayModesKnown?{replayModes:structuredClone(output.replayModes)}:{})};
-      const dto:EndedCoreCheckpoint={format:1,kind:"ended",id,generation:pane.generation,exitCode:pane.exitCode,...(nativeExit?{ownerExit:{generation:nativeExit.generation,event:nativeExit.event}}:{}),output:outputDto};
+      const dto:EndedCoreCheckpoint={format:1,kind:"ended",id,generation:pane.generation,exitCode:pane.exitCode,...(nativeExit?{ownerExit:{generation:nativeExit.generation,event:nativeExit.event}}:{}),output:outputDto(output,output.replayModesKnown)};
       await validateCoreHandoverPart(dto);
-      if(!handoverGated||epoch!==handoverEpoch)throw Error("Terminal handover was cancelled");
+      current();
       endedBytes+=Buffer.byteLength(JSON.stringify(dto));
       if(endedBytes>maxBytes)throw Error("Retained terminal exits exceed the aggregate core checkpoint budget");
       frozenEndedPanes.set(id,dto);
     }
     if(frozenEndedPanes.size+ptys.size>MAX_PTY_PANES)throw Error("Too many terminal checkpoint records");
-    if(!handoverGated||epoch!==handoverEpoch)throw Error("Terminal handover was cancelled");
+    current();
     const candidates=await Promise.all([...ptys].map(async([id,child])=>{
       try{return {id,child,adapter:await child.freezeForHandover(timeoutMs)};}
       catch(error){
-        child.resumeAfterHandoverAbort();
-        if(handoverGated&&epoch===handoverEpoch&&ptys.get(id)===child)ineligiblePanes.set(id,error instanceof Error?error.message:"The pane cannot move at this moment");
+        ineligible(id,child,error);
         return null;
       }
     }));
@@ -251,26 +257,24 @@ export async function freezePtyCore(timeoutMs = 1000, maxBytes = MAX_CHECKPOINT_
       if(!candidate)continue;
       const {id,child,adapter}=candidate;
       try {
-        if(!handoverGated||epoch!==handoverEpoch)throw new Error("Terminal handover was cancelled");
+        current();
         const vt: VtCheckpoint = await checkpointVtPane(id);
         if (ptys.get(id) !== child || !spawnRequests.has(id) || !launches.has(id)) throw new Error("The pane changed during handover");
-        const output = outputBuffers.get(id) ?? {chunks: [], total: 0, byteEnd:0, version: 0, end: 0, replayModes: initialReplayModeTracker(), replayModesKnown:true};
         const dto: PaneCoreCheckpoint = {
           format: 1, id, adapter, request: spawnRequests.get(id)!, launch: launches.get(id)!, spawnedAt: spawnTimes.get(id)!,
-          output: {chunks: [...output.chunks], total: output.total, version: output.version, end: output.end, replayModes: structuredClone(output.replayModes)},
+          output: outputDto(outputBuffers.get(id) ?? emptyOutputBuffer(), true),
           oscCarry: oscCarryBuffers.get(id) ?? "", vt,
         };
         const json=JSON.stringify(dto),bytes=Buffer.byteLength(json);
         if(bytes>MAX_VT_SNAPSHOT_BYTES||bytes>maxBytes-retained)throw new Error("The pane exceeds the aggregate core checkpoint budget");
         const checked = await validatePaneCoreCheckpoint(JSON.parse(json));
-        if (!handoverGated || epoch !== handoverEpoch) throw new Error("Terminal handover was cancelled");
+        current();
         retained+=bytes;frozenPanes.set(id, checked);
       } catch (error) {
-        child.resumeAfterHandoverAbort();
-        if (handoverGated && epoch === handoverEpoch && ptys.get(id) === child) ineligiblePanes.set(id, error instanceof Error ? error.message : "The pane cannot move at this moment");
+        ineligible(id, child, error);
       }
     }
-    if (!handoverGated || epoch !== handoverEpoch) throw new Error("Terminal handover was cancelled");
+    current();
     const owner = currentOwnerRuntime();
     for (const id of owner?.disconnected.keys() ?? []) if (!ptys.has(id)) ineligiblePanes.set(id, "The pane's owner connection is unavailable");
     return {
@@ -365,7 +369,6 @@ export async function restorePtyCorePane(value: unknown, sink: PtyEventSink): Pr
     }
     outputBuffers.set(pane.id,restoreOutputBuffer(pane.output));holdEndedPane(pane.id,pane.generation,pane.exitCode);return;
   }
-  if (ptys.has(pane.id) || spawning.size || shuttingDown) throw new Error("PTY restore target is not empty");
   await restoreVtPane(pane.id, pane.vt, (waiting, dialog) => {
     if (!sink.isDestroyed()) sink.sendPtyEvent(vtStatusEvent(pane.id, waiting, dialog));
   });
@@ -395,7 +398,7 @@ export async function recoverPtyCorePane(pane:RecoveryPane,sink:PtyEventSink):Pr
   try{child=await OwnerPty.attach({pane:actual,process:pane.launch.command,readBytes:0,decoderCarry:""});}
   catch(error){closeVtPane(pane.id);throw error;}
   ptys.set(pane.id,child);launches.set(pane.id,pane.launch);spawnRequests.set(pane.id,pane.request);spawnTimes.set(pane.id,pane.spawnedAt);
-  outputBuffers.set(pane.id,{chunks:[],total:0,byteEnd:0,version:0,end:0,replayModes:initialReplayModeTracker(),replayModesKnown:true});
+  outputBuffers.set(pane.id,emptyOutputBuffer());
   restoredPanes.set(pane.id,{generation:snapshotOf(mirror).generation,attached:false});
   if(!actual.exited){child.resize(Math.max(2,actual.cols-1),actual.rows);child.resize(actual.cols,actual.rows);}
   installChildObservers(pane.request,child,sink,()=>{});
@@ -426,7 +429,7 @@ export interface PtyEventSink {
 function appendToOutputBuffer(ptyId: string, chunk: string): number {
   let buffer = outputBuffers.get(ptyId);
   if (!buffer) {
-    buffer = { chunks: [], total: 0, byteEnd: 0, version: 0, end: 0, replayModes: initialReplayModeTracker(), replayModesKnown:true };
+    buffer = emptyOutputBuffer();
     outputBuffers.set(ptyId, buffer);
   }
   const streamOffset = buffer.byteEnd;
