@@ -197,6 +197,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   const pendingSnapshot = useRef<Record<string, unknown> | null>(null);
   const lastSnapshotSave = useRef(Date.now());
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelPersist = () => { if (persistTimer.current) clearTimeout(persistTimer.current); persistTimer.current = null; };
   const flushTextDeltas = useRef<() => void>(() => {});
   const eventSequence = useRef(0);
   const receivedEventSequence = useRef(0);
@@ -267,6 +268,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   const sessionPermissionMode = (result: unknown) => parseGuiPermissionMode(obj(result).permissionMode) ?? initialGuiPermissionMode(guiAgent, obj(result).unsafeMode === true);
   const sessionUnsafe = permissionMode === 'full-access';
   const [restored, setRestored] = useState(false);
+  // A failed history read leaves restored false, so nothing is saved over the file; Reconnect then reads it again.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [connecting, setConnecting] = useState(true);
   const [saveStatus, setSaveStatus] = useState<'loading' | 'saving' | 'saved' | 'error'>('loading');
   const [saveError, setSaveError] = useState('');
@@ -323,8 +326,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   const switchConversation = async (conversationId?: string) => {
     if (busy || requests.length || dispatching.current) throw Error('Stop the current turn and resolve approvals before switching conversations');
     setSwitching(true); setReady(false); setRestored(false);
-    if (persistTimer.current) clearTimeout(persistTimer.current);
-    persistTimer.current = null;
+    cancelPersist();
     try { await invoke('switch-conversation', { conversationId, view: pendingSnapshot.current }); pendingSnapshot.current = null; onSwitch(); }
     catch (error) { setSwitching(false); setReady(false); setRestored(true); throw error; }
   };
@@ -391,8 +393,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     setConnecting(true); setError(''); setQueueHeld(true);
     // The old process's events are dropped, so no aya/disconnected will clear what it left waiting or running.
     if (restart) { setReady(false); setRequests([]); setActivities(interruptActivities); }
-    if (persistTimer.current) clearTimeout(persistTimer.current);
-    persistTimer.current = null;
+    cancelPersist();
     const revision = snapshotRevision.current;
     try {
       const result = await invoke('reconnect', { view: pendingSnapshot.current, unsafeMode: preset.unsafeMode === true, permissionMode: permissionModeRef.current, promptSuggestions: assist.suggestionsOn });
@@ -497,7 +498,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       }
     });
     void (async () => {
-      const saved = obj(await api.invoke(terminal.id, 'load', { cwd: terminal.cwd, configDir: preset.configDir, agent: guiAgent }));
+      const saved = obj(await api.invoke(terminal.id, 'load', { cwd: terminal.cwd, configDir: preset.configDir, agent: guiAgent }).catch(error => { if (mounted) setLoadFailed(true); throw error; }));
       if (!mounted) return;
       eventSequence.current = Number(saved.eventSequence || 0); receivedEventSequence.current = eventSequence.current;
       setImportNotice(str(saved.importNotice));
@@ -528,7 +529,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       const result = await api.invoke(terminal.id, 'connect', { cwd: terminal.cwd, configDir: preset.configDir, agent: guiAgent, unsafeMode: preset.unsafeMode === true, permissionMode: savedMode, promptSuggestions: assist.suggestionsOn });
       if (mounted) { setAvailableAttachmentIds(new Set(Array.isArray(obj(result).attachmentIds) ? obj(result).attachmentIds as string[] : [])); setPermissionModeValue(sessionPermissionMode(result)); setReady(obj(result).connected !== false); setModel(str(obj(result).model)); setRestored(true); void api.invoke(terminal.id, 'models').then(result => { if (mounted && Array.isArray(obj(result).data)) setModels(obj(result).data as ModelOption[]); }).catch(() => {}); }
     })().catch(e => { if (mounted) fail(e); }).finally(() => { if (mounted) setConnecting(false); });
-    return () => { textDeltas.flush(); mounted = false; viewMounted.current = false; off(); if (persistTimer.current) clearTimeout(persistTimer.current); persistTimer.current = null; void api.invoke(terminal.id, guiRendererRecoveryInProgress() ? 'retain-for-recovery' : takeGuiPaneRecovery(terminal.id) ? 'retain-pane' : 'close', pendingSnapshot.current || undefined).catch(() => {}); };
+    return () => { textDeltas.flush(); mounted = false; viewMounted.current = false; off(); cancelPersist(); void api.invoke(terminal.id, guiRendererRecoveryInProgress() ? 'retain-for-recovery' : takeGuiPaneRecovery(terminal.id) ? 'retain-pane' : 'close', pendingSnapshot.current || undefined).catch(() => {}); };
     // A conversation belongs to a panel; editing its preset affects new panels.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [terminal.id]);
@@ -542,9 +543,9 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     persistTimer.current = setTimeout(() => { persistTimer.current = null; void persistLatest(); }, delay);
   }, [restored, api, terminal.id, persistLatest, importNotice, messages, activities, artifacts, artifactHistory, seenArtifactRevisions, prompt, selected, drawer, goal, goalDetails, busy, turnOutcome, usageLimit, queue, attachments, selectedModel, effort, plan, permissionMode]);
   useEffect(() => {
-    const flush = () => { flushTextDeltas.current(); if (persistTimer.current) clearTimeout(persistTimer.current); persistTimer.current = null; if (pendingSnapshot.current && api) void api.invoke(terminal.id, 'close', pendingSnapshot.current).catch(() => {}); };
+    const flush = () => { flushTextDeltas.current(); cancelPersist(); if (pendingSnapshot.current && api) void api.invoke(terminal.id, 'close', pendingSnapshot.current).catch(() => {}); };
     window.addEventListener('pagehide', flush);
-    return () => { window.removeEventListener('pagehide', flush); if (persistTimer.current) clearTimeout(persistTimer.current); persistTimer.current = null; };
+    return () => { window.removeEventListener('pagehide', flush); cancelPersist(); };
   }, [api, terminal.id]);
   const scrollToLatest = useCallback(() => {
     const viewport = scrollViewport.current;
@@ -906,8 +907,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     // Whether it resumes is known once the agent hands its session over (completeSwitchToTerminal).
     await beginPaneModeSwitch(terminal.id, 'terminal');
     flushTextDeltas.current();
-    if (persistTimer.current) clearTimeout(persistTimer.current);
-    persistTimer.current = null;
+    cancelPersist();
     let result: Record<string, unknown>;
     try { result = obj(await api.invoke(terminal.id, 'detach-for-terminal', pendingSnapshot.current || undefined)); }
     catch (error) { cancelPaneModeSwitch(terminal.id); return `Could not switch to the terminal: ${ipcMessage(error)}`; }
@@ -942,7 +942,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           <button type="button" role="menuitemcheckbox" aria-checked={view.zen} aria-keyshortcuts="Control+Alt+Z Meta+Alt+Z" title="Only your messages and the final reply of each turn" onClick={() => setGuiViewPrefs({ zen: !view.zen })}>Zen mode <kbd>⌘⌥Z</kbd></button>
         </div>}
       </span>
-      {!ready && restored && <button type="button" disabled={connecting} onClick={() => void reconnect()}>{connecting ? 'Connecting…' : 'Reconnect'}</button>}
+      {!ready && (restored || loadFailed) && <button type="button" disabled={connecting} onClick={() => restored ? void reconnect() : onSwitch()}>{connecting ? 'Connecting…' : 'Reconnect'}</button>}
       <ContextMeter usage={assist.usage} />
       {ready && <button className="aya-gui-icon-button" disabled={busy || switching} aria-label="Restart agent session" title="Restart agent session: reload skills and MCP servers and resume this conversation (/restart)" onClick={() => void reconnect(true)}><span className="aya-gui-icon" aria-hidden="true">restart_alt</span></button>}
       <button className="aya-gui-icon-button" disabled={!ready || switching} aria-label="Resume a saved conversation" title="Resume a saved conversation" onClick={() => void openHistory().catch(fail)}><span className="aya-gui-icon" aria-hidden="true">history</span></button>
@@ -1084,7 +1084,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       {attachments.some(needsReattachment) && <div className="aya-gui-attachment-notice" role="status">Remove and reattach the marked files before sending.</div>}
       {edit.editing && <EditFromHereBar state={edit.editing} agentLabel={agentLabel} busy={busy} onRevertFiles={edit.setRevertFiles} onCancel={() => { edit.cancel(); composer.current?.focus(); }} />}
       <textarea
-        ref={composer}
+        ref={composer} disabled={loadFailed}
         {...assist.inputProps}
         aria-label={`Message ${agentLabel}`}
         placeholder={declinableApproval(requests, guiAgent) ? 'Type why to decline the request above, then press Enter…' : assist.placeholder(`Message ${agentLabel}… (/ for commands${assist.supported ? ', $ for skills' : ''})`)}

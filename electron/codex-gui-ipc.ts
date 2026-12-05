@@ -129,7 +129,6 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       const params = value as { cwd: string; configDir?: string; agent?: GuiAgentKind };
       const saved = await loadConversation(id, { lazyArtifacts: true });
       if (!matchesGuiBinding(saved, params)) return null;
-      snapshots.set(key, saved);
       const view = saved.view || {};
       view.eventSequence = 0;
       if (Array.isArray(view.messages)) view.messages = view.messages.map((message: { progress?: { status: string }; delivery?: string }) => ({ ...message, ...(message.progress?.status === 'running' ? { progress: { ...message.progress, status: 'paused' } } : {}), ...(message.delivery === 'sending' ? { delivery: 'unconfirmed' } : {}) }));
@@ -145,6 +144,8 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
           let owned = artifactVersions.get(key); if (!owned) { owned = new Map(); artifactVersions.set(key, owned); } owned.set(artifactId, prepared);
         }
       }
+      // Cached only once prepared: a cached snapshot is what 'close' saves back over the file.
+      snapshots.set(key, saved);
       return view;
     }
     if (action === 'history') {
