@@ -1,5 +1,6 @@
 import { test, expect, launchApp, closeAndWait } from './fixtures';
 import type { Locator } from '@playwright/test';
+import { APP_THEME_STORAGE_KEY } from '../src/storage-keys';
 import { fireShortcut } from './helpers/shortcut';
 import { seedEnv } from './helpers/seed';
 import { installFakeCodexGui, readyCodexGui, seedCodexGui } from './helpers/codex-gui';
@@ -805,41 +806,74 @@ test('a resumed turn stays controllable when subagent events arrive before resum
 });
 
 // Main refuses the first file before it caches the snapshot, the second only while preparing it.
-/** How a text box looks: cursor, border style, and the WCAG contrast of its placeholder against its fill and of its border
- *  against what surrounds it. */
-const boxLook = (box: Locator) => box.evaluate(el => {
+/** How an element looks: cursor, own background, and the WCAG contrast of its text (or of its placeholder) against its fill. */
+const look = (el: Locator, pseudo?: '::placeholder') => el.evaluate((node, pseudo) => {
   const channels = (color: string) => (color.match(/[\d.]+/g) ?? []).map(Number);
   const luminance = (color: string) => { const [r, g, b] = channels(color).slice(0, 3).map(v => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   const contrast = (a: string, b: string) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
-  const fill = (node: Element | null): string => { for (; node; node = node.parentElement) { const color = getComputedStyle(node).backgroundColor; if (channels(color)[3] !== 0) return color; } return 'rgb(255, 255, 255)'; };
-  const style = getComputedStyle(el);
-  return { cursor: style.cursor, border: style.borderTopStyle, text: contrast(getComputedStyle(el, '::placeholder').color, fill(el)), outline: contrast(style.borderTopColor, fill(el.parentElement)) };
-});
+  const fill = (from: Element | null): string => { for (; from; from = from.parentElement) { const color = getComputedStyle(from).backgroundColor; if (channels(color)[3] !== 0) return color; } return 'rgb(255, 255, 255)'; };
+  const style = getComputedStyle(node);
+  return { cursor: style.cursor, background: style.backgroundColor, contrast: contrast(getComputedStyle(node, pseudo).color, fill(node)) };
+}, pseudo);
+const HISTORY_LOAD_FAILED = "Couldn't load this conversation's history. Switch to the terminal view to keep working.";
 
-for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.replace('{', '{"storageVersion":99,')], ['a null artifact', (h: string) => h.replace(/]}}$/, '],"artifacts":[null]}}')]] as const) test(`a history that failed to load (${fault}) is read again on Reconnect and never saved over`, async () => {
+/** A conversation whose saved history has `fault`, in a launched app; `history` is the same file intact. */
+async function failedHistory(fault: (history: string) => string) {
   const seed = seedCodexGui();
   const snapshots = join(seed.ayaHome, 'conversations'), file = join(snapshots, createHash('sha256').update(seed.tabIds.left).digest('hex') + '.json');
-  const history = JSON.stringify({ cwd: seed.projectDir, agent: 'codex', view: { messages: [{ id: 'old', type: 'user', text: 'Previous task' }] } }), broken = breakIt(history);
+  const history = JSON.stringify({ cwd: seed.projectDir, agent: 'codex', view: { messages: [{ id: 'old', type: 'user', text: 'Previous task' }] } }), broken = fault(history);
   mkdirSync(snapshots, { recursive: true }); writeFileSync(file, broken);
-  const app = await launchApp(seed);
+  const app = await launchApp(seed), window = await app.firstWindow();
+  return { seed, file, history, broken, app, window, gui: window.locator('.aya-conversation') };
+}
+
+for (const [fault, breakIt] of [['an unknown storage version', (h: string) => h.replace('{', '{"storageVersion":99,')], ['a null artifact', (h: string) => h.replace(/]}}$/, '],"artifacts":[null]}}')]] as const) test(`a history that failed to load (${fault}) is read again on Reconnect and never saved over`, async () => {
+  const { seed, file, history, broken, app, window, gui } = await failedHistory(breakIt);
   try {
-    const gui = (await app.firstWindow()).locator('.aya-conversation');
-    await expect(gui.getByRole('alert')).toBeVisible();
-    const composer = gui.getByRole('textbox', { name: 'Message Codex' });
-    await expect(composer).toBeDisabled();
-    // It must look disabled and say why (WCAG 2.2 AA: 4.5:1 text, 3:1 outline), not pass for an empty box.
-    await expect(composer).toHaveAccessibleDescription(/history did not load\. Press Reconnect/);
-    await expect(composer).toHaveAttribute('placeholder', /history did not load/);
-    const locked = await boxLook(composer);
-    expect(locked).toMatchObject({ cursor: 'not-allowed', border: 'dashed' });
-    expect(locked.text).toBeGreaterThanOrEqual(4.5); expect(locked.outline).toBeGreaterThanOrEqual(3);
+    const alert = gui.getByRole('alert'), composer = gui.getByRole('textbox', { name: 'Message Codex' }), context = gui.getByRole('button', { name: '@ Context' });
+    const reconnect = gui.getByRole('button', { name: 'Reconnect', exact: true });
+    // Everything says the load failed and what to do, in plain words and readable contrast (WCAG 2.2 AA 1.4.3).
+    const failedState = async () => {
+      await expect(alert.locator('span')).toHaveText(HISTORY_LOAD_FAILED);
+      await expect(alert.getByRole('button', { name: 'Switch to terminal view' })).toBeVisible();
+      expect((await look(alert.locator('span'))).contrast).toBeGreaterThanOrEqual(4.5);
+      await expect(gui.locator('header').getByRole('status')).toHaveText("Couldn't load");
+      await expect(gui.locator('.aya-gui-heading small')).toContainText("Couldn't load");
+      await expect(gui.locator('.aya-composer-options-trigger')).toContainText("Couldn't load");
+      await expect(gui.getByRole('heading', { name: "This conversation's history didn't load." })).toBeVisible();
+      await expect(composer).toBeDisabled(); await expect(context).toBeDisabled();
+      await expect(composer).toHaveAccessibleDescription(/history couldn't be loaded\. Switch to the terminal view/);
+      await expect(composer).toHaveAttribute('placeholder', /history couldn't be loaded/);
+      const locked = await look(composer, '::placeholder');
+      expect(locked.cursor).toBe('not-allowed'); expect(locked.contrast).toBeGreaterThanOrEqual(4.5);
+      return locked;
+    };
+    const locked = await failedState();
+    // Reconnect reads the file again; while it is unchanged, the load fails the same way.
+    await alert.getByRole('button', { name: 'Dismiss error' }).click(); await expect(alert).toHaveCount(0);
+    await reconnect.click();
+    await failedState();
+    // The same in the dark theme of Aya's own setting.
+    await window.evaluate(key => localStorage.setItem(key, 'dark'), APP_THEME_STORAGE_KEY); await window.reload();
+    await expect(window.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await failedState();
     expect(readFileSync(file, 'utf8')).toBe(broken); writeFileSync(file, history);
-    await gui.getByRole('button', { name: 'Reconnect', exact: true }).click();
+    await reconnect.click();
     await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
-    await expect(composer).toBeEnabled();
-    await expect(composer).not.toHaveAccessibleDescription(/did not load/);
-    expect(await boxLook(composer)).toMatchObject({ cursor: 'text', border: 'solid' });
+    await expect(composer).toBeEnabled(); await expect(context).toBeEnabled();
+    await expect(composer).not.toHaveAccessibleDescription(/couldn't be loaded/);
+    const open = await look(composer);
+    expect(open.cursor).toBe('text'); expect(open.background).not.toBe(locked.background);
     await expect(gui.locator('article.user')).toContainText('Previous task');
+  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+});
+
+test('a history that failed to load offers the terminal view from its alert', async () => {
+  const { seed, app, window, gui } = await failedHistory(h => h.replace('{', '{"storageVersion":99,'));
+  try {
+    await gui.getByRole('alert').getByRole('button', { name: 'Switch to terminal view' }).click();
+    await expect(gui).toHaveCount(0);
+    await expect(window.locator('[data-testid="terminal-pane"]:visible').first()).toBeVisible();
   } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
 });
 
