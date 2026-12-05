@@ -14,8 +14,7 @@ export type { Snippet } from '../shared/ipc-types';
 // immediately; `false` means it only types the text and the user presses Enter
 // themselves (useful for long agent prompts you want to review or extend).
 
-import { promises as fs } from "node:fs";
-import { writeFileAtomic } from "./atomic-write";
+import { readConfigJson, replaceConfigJson } from "./atomic-write";
 import { SNIPPETS_FILE } from "./paths";
 
 /** The one snippet-count rule: saves above it are refused, reads are capped. */
@@ -110,27 +109,17 @@ export function normalizeSnippets(raw: unknown, cap = SNIPPETS_MAX): Snippet[] {
 }
 
 export async function listSnippets(): Promise<Snippet[]> {
-  try {
-    const raw = await fs.readFile(SNIPPETS_FILE, "utf-8");
-    const data = JSON.parse(raw);
-    return normalizeSnippets(data?.snippets);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      // First launch — seed the shipped defaults and persist so the user has
-      // a starting set they can edit (mirrors how presets are seeded).
-      const seeded = [...DEFAULT_SNIPPETS];
-      await saveSnippets(seeded);
-      return seeded;
-    }
-    throw err;
-  }
+  const data = (await readConfigJson(SNIPPETS_FILE)) as { snippets?: unknown } | null | undefined;
+  if (data !== undefined) return normalizeSnippets(data?.snippets);
+  // First launch — seed the shipped defaults and persist so the user has
+  // a starting set they can edit (mirrors how presets are seeded).
+  const seeded = [...DEFAULT_SNIPPETS];
+  await saveSnippets(seeded);
+  return seeded;
 }
 
 export async function saveSnippets(snippets: Snippet[]): Promise<void> {
   assertSnippetCount(snippets.length);
   const sanitized = normalizeSnippets(snippets);
-  await writeFileAtomic(
-    SNIPPETS_FILE,
-    JSON.stringify({ snippets: sanitized }, null, 2) + "\n",
-  );
+  await replaceConfigJson(SNIPPETS_FILE, "snippets", { snippets: sanitized });
 }

@@ -99,6 +99,7 @@ test("an external snippets.json edit is not clobbered when Settings is open and 
 
 test("an invalid hand-edit is handled gracefully and keeps the last good state", async ({
   window,
+  app,
   seeded,
 }) => {
   await expect(window.locator(".aya-pane")).toHaveCount(2);
@@ -131,4 +132,14 @@ test("an invalid hand-edit is handled gracefully and keeps the last good state",
   await window.reload();
   await expect(window.locator(".aya-pane")).toHaveCount(2);
   await expect(window.locator(".aya-crash")).toHaveCount(0);
+
+  // ...and a save from it cannot replace the snippets Aya failed to read.
+  await fireShortcut(app, "open-settings");
+  const settings = window.locator(".aya-modal--settings");
+  await settings.getByTestId("settings-tab").filter({ hasText: "Snippets" }).click();
+  await settings.locator(".aya-settings-add").click();
+  await settings.locator(".aya-settings-snippet-row").last().locator(".aya-settings-snippet-text").fill("echo new");
+  await settings.locator(".aya-modal-btn--primary", { hasText: "Save" }).click();
+  await expect(settings).toContainText("Aya could not read your saved snippets, so it did not save over them");
+  expect(readFileSync(join(seeded.ayaHome, "snippets.json"), "utf8")).toBe("{ this is not json");
 });

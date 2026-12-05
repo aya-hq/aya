@@ -181,6 +181,13 @@ test("a file that is not JSON rejects and is left byte for byte, so a half-edit 
   assert.equal(await readDisk(), content);
 });
 
+test("saveThemes will not replace a themes.json it cannot read, so the themes in it are not lost", async () => {
+  const content = '{"themes":[' + JSON.stringify(custom("a")) + ",], // trailing comma\n";
+  await writeThemes(content);
+  await assert.rejects(saveThemes({ themes: [custom("b")], activeId: "b" }), /could not read your saved themes/);
+  assert.equal(await readDisk(), content);
+});
+
 test("an empty file rejects instead of being reset", async () => {
   await writeThemes("");
   await assert.rejects(loadThemes(), SyntaxError);

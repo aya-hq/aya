@@ -11,9 +11,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, existsSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 test("listSnippets seeds DEFAULT_SNIPPETS on a fresh install and persists them", async () => {
   const home = mkdtempSync(join(tmpdir(), "aya-snip-seed-"));
@@ -84,4 +84,15 @@ test("saveSnippets refuses more than the cap and leaves the file as it was", asy
     rmSync(home, { recursive: true, force: true });
     delete process.env.AYA_HOME;
   }
+});
+
+test("saveSnippets will not replace a snippets file it cannot read, so the snippets in it are not lost", async () => {
+  const { saveSnippets } = await import("../dist-electron/snippets.js");
+  const { SNIPPETS_FILE } = await import("../dist-electron/paths.js");
+  const content = '{"snippets":[{"id":"a","name":"a","text":"echo a"},]}';
+  mkdirSync(dirname(SNIPPETS_FILE), { recursive: true });
+  writeFileSync(SNIPPETS_FILE, content);
+  await assert.rejects(saveSnippets([{ id: "b", name: "b", text: "echo b", autoRun: false }]), /could not read your saved snippets/);
+  assert.equal(readFileSync(SNIPPETS_FILE, "utf8"), content);
+  rmSync(dirname(SNIPPETS_FILE), { recursive: true, force: true });
 });

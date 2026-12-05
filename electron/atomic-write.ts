@@ -41,3 +41,22 @@ export async function writeFileAtomic(
     throw err;
   }
 }
+
+/** A JSON config as parsed, or undefined when there is none yet; any other read or parse error is thrown. */
+export async function readConfigJson(filePath: string): Promise<unknown> {
+  try {
+    return JSON.parse(await fs.readFile(filePath, "utf-8"));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
+}
+
+/** Writes a JSON config only over a missing file or one that still parses: what Aya could not read may hold the
+ *  user's entries, and a save made from the state without them would drop them for good. */
+export async function replaceConfigJson(filePath: string, what: string, value: unknown): Promise<void> {
+  await readConfigJson(filePath).catch((err: Error) => {
+    throw new Error(`Aya could not read your saved ${what}, so it did not save over them: ${err.message}. Fix them by hand first.`);
+  });
+  await writeFileAtomic(filePath, JSON.stringify(value, null, 2) + "\n");
+}
