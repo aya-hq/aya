@@ -4,6 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import {
   applyPtyEvent,
   applyReportedStatus,
@@ -774,4 +775,22 @@ test('unavailable recovery metadata shows a warning without stopping serving inp
  const before={pane:termState('pane',{recoveryNotice:undefined,disconnected:undefined,status:'waiting',screenDialog:true})};
  const after=applyPtyEvent(before,{type:'recovery-unavailable',ptyId:'pane',reason:'Automatic terminal host recovery is off'});
  assert.equal(after.pane.recoveryNotice,'Automatic terminal host recovery is off');assert.equal(after.pane.disconnected,undefined);assert.equal(after.pane.status,'waiting');assert.equal(after.pane.screenDialog,true);
+});
+
+test("the router: remote control on, then off, before a render leaves the rendered state off", async () => {
+  // usePtyEventRouter with a stub useEffect, and a bus over a stub preload bridge.
+  const hook = `${process.cwd()}/dist-test/hooks/usePtyEventRouter.js`, require = createRequire(hook), reactId = require.resolve("react");
+  const savedReact = require.cache[reactId];
+  require.cache[reactId] = { id: reactId, filename: reactId, loaded: true, exports: { useEffect: (effect) => effect() } };
+  const { usePtyEventRouter } = await import(hook);
+  if (savedReact) require.cache[reactId] = savedReact;
+  else delete require.cache[reactId];
+  let emit;
+  globalThis.window = { aya: { onPtyEvent: (handler) => ((emit = handler), () => {}) } };
+  const terminalsRef = { current: { p1: { remoteControlled: false, remoteReadOnly: false } } };
+  const queued = [];
+  usePtyEventRouter({ currentTerminalsRef: terminalsRef, lastActivityRef: { current: {} }, setTerminals: (update) => queued.push(update) });
+  emit({ type: "remote-control", ptyId: "p1", controlled: true, readOnly: true });
+  emit({ type: "remote-control", ptyId: "p1", controlled: false, readOnly: false });
+  assert.deepEqual(queued.reduce((state, update) => update(state), terminalsRef.current).p1, { remoteControlled: false, remoteReadOnly: false });
 });

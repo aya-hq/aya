@@ -56,6 +56,7 @@
     "src/harness-search-coverage.ts",
     "src/harness-search-sequence.ts",
     "src/hooks/usePersistentPreference.ts",
+    "src/hooks/usePtyEventRouter.ts",
     "src/hooks/useTeams.ts",
     "src/machines-view.ts",
     "src/local-summaries.ts",
