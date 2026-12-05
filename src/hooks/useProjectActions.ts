@@ -279,6 +279,25 @@ export function useProjectActions({
     [releaseProject, projectsRef],
   );
 
+  /** Puts `project` among this window's open projects (replacing an entry with its slug) and makes it the active one. */
+  const showProject = useCallback(
+    (project: ProjectConfig) => {
+      const nextProjects = [
+        ...projectsRef.current.filter((p) => p.slug !== project.slug),
+        project,
+      ];
+      setProjects(nextProjects);
+      setActiveProjectId(project.slug);
+      updateProjectCollection({
+        ...projectStateRef.current,
+        order: dedupeSlugs([...projectStateRef.current.order, project.slug]),
+        open: nextProjects.map((p) => p.slug),
+        recent: dedupeSlugs([project.slug, ...projectStateRef.current.recent]),
+      });
+    },
+    [updateProjectCollection, projectStateRef, projectsRef, setActiveProjectId, setProjects],
+  );
+
   const openKnownProject = useCallback(
     async (project: ProjectConfig) => {
       const alreadyOpen = projectsRef.current.find(
@@ -288,15 +307,7 @@ export function useProjectActions({
         setActiveProjectId(alreadyOpen.slug);
         return;
       }
-      const nextProjects = [...projectsRef.current, project];
-      setProjects(nextProjects);
-      setActiveProjectId(project.slug);
-      updateProjectCollection({
-        ...projectStateRef.current,
-        order: dedupeSlugs([...projectStateRef.current.order, project.slug]),
-        open: nextProjects.map((p) => p.slug),
-        recent: dedupeSlugs([project.slug, ...projectStateRef.current.recent]),
-      });
+      showProject(project);
 
       if (project.remote) {
         // No git entry for remotes: activeGitDirectory is null for them, so the
@@ -332,13 +343,11 @@ export function useProjectActions({
     },
     [
       hydrateProjectTerminals,
-      updateProjectCollection,
+      showProject,
       setGit,
-      projectStateRef,
       projectsRef,
       setActiveProjectId,
       setMissingDirQueue,
-      setProjects,
       setRemotePresetsByProject,
     ],
   );
@@ -356,14 +365,6 @@ export function useProjectActions({
         const withTabs: ProjectConfig = { ...project, tabs: [shellTab] };
         void window.aya.updateProject(withTabs);
         setAllProjects((prev) => [...prev, withTabs]);
-        const nextProjects = [...projectsRef.current, withTabs];
-        setProjects(nextProjects);
-        updateProjectCollection({
-          ...projectStateRef.current,
-          order: dedupeSlugs([...projectStateRef.current.order, withTabs.slug]),
-          open: nextProjects.map((p) => p.slug),
-          recent: dedupeSlugs([withTabs.slug, ...projectStateRef.current.recent]),
-        });
         setTerminals((prev) => ({
           ...prev,
           [shellTab.id]: {
@@ -381,29 +382,35 @@ export function useProjectActions({
           ...prev,
           [withTabs.slug]: shellTab.id,
         }));
-        setActiveProjectId(withTabs.slug);
+        showProject(withTabs);
         void window.aya.getGitInfo(withTabs.directory).then((info) =>
           setGit((g) => mergeGitInfo(g, withTabs.directory, info)),
         );
         setNewProjectModal(null);
         return true;
       } catch (err) {
+        // A replayed aya open after a reload: the old page's create of this directory can reach main after this page
+        // read the project list, so the name is taken by the very project to open.
+        const existing = (await window.aya.listProjects()).find((p) => !p.remote && p.directory === directory);
+        if (existing) {
+          setAllProjects((prev) => (prev.some((p) => p.slug === existing.slug) ? prev : [...prev, existing]));
+          await openKnownProject(existing);
+          setNewProjectModal(null);
+          return true;
+        }
         console.error(err);
         alert(err instanceof Error ? err.message : String(err));
         return false;
       }
     },
     [
-      updateProjectCollection,
+      openKnownProject,
+      showProject,
       setGit,
       presetsRef,
-      projectStateRef,
-      projectsRef,
-      setActiveProjectId,
       setActiveTabByProject,
       setAllProjects,
       setNewProjectModal,
-      setProjects,
       setTerminals,
     ],
   );
@@ -426,28 +433,11 @@ export function useProjectActions({
           ...prev.filter((p) => p.slug !== localProject.slug),
           localProject,
         ]);
-        const nextProjects = [
-          ...projectsRef.current.filter((p) => p.slug !== localProject.slug),
-          localProject,
-        ];
-        setProjects(nextProjects);
-        updateProjectCollection({
-          ...projectStateRef.current,
-          order: dedupeSlugs([
-            ...projectStateRef.current.order,
-            localProject.slug,
-          ]),
-          open: nextProjects.map((p) => p.slug),
-          recent: dedupeSlugs([
-            localProject.slug,
-            ...projectStateRef.current.recent,
-          ]),
-        });
         setRemotePresetsByProject((prev) => ({
           ...prev,
           [localProject.slug]: result.presets,
         }));
-        setActiveProjectId(localProject.slug);
+        showProject(localProject);
         setNewProjectModal(null);
       } catch (err) {
         console.error(err);
@@ -455,13 +445,9 @@ export function useProjectActions({
       }
     },
     [
-      updateProjectCollection,
-      projectStateRef,
-      projectsRef,
-      setActiveProjectId,
+      showProject,
       setAllProjects,
       setNewProjectModal,
-      setProjects,
       setRemotePresetsByProject,
     ],
   );
@@ -511,42 +497,37 @@ export function useProjectActions({
     });
   }, [setNewProjectModal]);
 
+  /** Opens the project for `absDir`, or else creates one named after the directory (with a numeric suffix if that
+   *  name is taken; it can be renamed later), silently. "known" when the project was already known, else whether
+   *  it was created (a failure was shown already). */
+  const openOrCreate = useCallback(
+    async (absDir: string): Promise<"known" | boolean> => {
+      const existing = allProjectsRef.current.find((p) => p.directory === absDir);
+      if (existing) {
+        await openKnownProject(existing);
+        return "known";
+      }
+      return onCreateProject(uniqueProjectName(allProjectsRef.current, absDir), absDir);
+    },
+    [onCreateProject, openKnownProject, allProjectsRef],
+  );
+
   const submitProjectFromModal = useCallback(
     async (directory: string) => {
       const exists = await window.aya.dirExists(directory);
       if (!exists) {
         throw new Error("Directory does not exist.");
       }
-      const absDir = await window.aya.expandPath(directory);
-      const existing = allProjectsRef.current.find(
-        (p) => p.directory === absDir,
-      );
-      if (existing) {
-        await openKnownProject(existing);
-        setNewProjectModal(null);
-        return;
-      }
-      await onCreateProject(
-        uniqueProjectName(allProjectsRef.current, absDir),
-        absDir,
-      );
+      // onCreateProject closes the modal itself once the project is made.
+      if ((await openOrCreate(await window.aya.expandPath(directory))) === "known") setNewProjectModal(null);
     },
-    [onCreateProject, openKnownProject, allProjectsRef, setNewProjectModal],
+    [openOrCreate, setNewProjectModal],
   );
 
   const openProject = async (rawDir: string) => {
     const absDir = await window.aya.expandPath(rawDir);
-    // 1. Exact directory match: just switch (no-op if already active).
-    const existing = allProjectsRef.current.find((p) => p.directory === absDir);
-    if (existing) {
-      await openKnownProject(existing);
-      return;
-    }
-    // 2. Auto-create silently from basename. If the slug would collide with
-    //    another project, append a numeric suffix. The top tab can be renamed
-    //    later, so no modal is needed for the common path.
-    // Its failure was shown already; it still has to fail the open, so the open stays unconfirmed.
-    if (!(await onCreateProject(uniqueProjectName(allProjectsRef.current, absDir), absDir))) throw new Error(`no project for ${absDir}`);
+    // A failed create was shown already; it still has to fail the open, so the open stays unconfirmed.
+    if (!(await openOrCreate(absDir))) throw new Error(`no project for ${absDir}`);
   };
 
   return {
