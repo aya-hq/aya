@@ -28,7 +28,8 @@ export interface ProjectsIpcDeps {
 /** `mine` saved by a client that last read or saved `base`, over the state now on `disk`: what the client changed since
  *  `base` wins, and what changed on disk since then stays (a project another window closed is not reopened). */
 function mergeOverBase(base: ProjectCollectionState, mine: ProjectCollectionState, disk: ProjectCollectionState): ProjectCollectionState {
-  const list = (key: "order" | "open" | "recent") => [
+  // A list the client left as it was is the disk's, so it keeps a reorder made elsewhere.
+  const list = (key: "order" | "open" | "recent") => JSON.stringify(mine[key]) === JSON.stringify(base[key]) ? disk[key] : [
     ...mine[key].filter((slug) => disk[key].includes(slug) || !base[key].includes(slug)),
     ...disk[key].filter((slug) => !base[key].includes(slug) && !mine[key].includes(slug)),
   ];
