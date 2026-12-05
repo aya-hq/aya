@@ -184,21 +184,16 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
     assert.deepEqual((await store.unread("implementer")).map((m) => m.text), ["one", "two"]);
   });
 
-  test("the log keeps its newest messages once it grows past the cap; ids go on", async () => {
+  storeTest("the log keeps its newest messages once it grows past the cap; ids go on", async (store) => {
     const { TEAM_LOG_MAX_ENTRIES, TEAM_LOG_KEEP_ENTRIES } = await import("../dist-electron/team-store.js");
-    const store = fresh();
-    try {
-      writeLog(store, Array.from({ length: TEAM_LOG_MAX_ENTRIES }, (_, i) => logLine(i + 1, { delivered: true })));
-      const entry = await store.append({ from: "a", to: "b", commit: null, text: "new", delivered: false });
-      assert.equal(entry.id, TEAM_LOG_MAX_ENTRIES + 1);
-      const log = await store.log();
-      assert.equal(log.length, TEAM_LOG_KEEP_ENTRIES);
-      assert.equal(log.at(-1).id, entry.id);
-      assert.equal(statSync(join(store.dir, "log.jsonl")).mode & 0o777, 0o600);
-      assert.deepEqual((await store.unread("b")).map((m) => m.text), ["new"]);
-    } finally {
-      done(store);
-    }
+    writeLog(store, Array.from({ length: TEAM_LOG_MAX_ENTRIES }, (_, i) => logLine(i + 1, { delivered: true })));
+    const entry = await store.append({ from: "a", to: "b", commit: null, text: "new", delivered: false });
+    assert.equal(entry.id, TEAM_LOG_MAX_ENTRIES + 1);
+    const log = await store.log();
+    assert.equal(log.length, TEAM_LOG_KEEP_ENTRIES);
+    assert.equal(log.at(-1).id, entry.id);
+    assert.equal(statSync(join(store.dir, "log.jsonl")).mode & 0o777, 0o600);
+    assert.deepEqual((await store.unread("b")).map((m) => m.text), ["new"]);
   });
 
   storeTest("the round clock is a finite number; anything else in state.json counts as no clock", async (store) => {
@@ -249,39 +244,42 @@ describe("stores in independent directories", { concurrency: 16 }, () => {
     assert.equal((await store.state()).running, true);
   });
 
-  test("delivery notes keep the newest 500 per role; the oldest is dropped", async () => {
+  storeTest("delivery notes keep the newest 500 per role; the oldest is dropped", async (store) => {
     const { DELIVERY_NOTES_KEEP } = await import("../dist-electron/team-store.js");
     assert.equal(DELIVERY_NOTES_KEEP, 500);
-    const store = fresh();
-    try {
-      for (let id = 1; id <= DELIVERY_NOTES_KEEP + 1; id += 1) await store.noteDelivery("b", id, { kind: "inbox" });
-      const ids = Object.keys(JSON.parse(readFileSync(join(store.dir, "delivery-notes.json"), "utf8")).b).map(Number);
-      assert.equal(ids.length, DELIVERY_NOTES_KEEP);
-      assert.deepEqual([Math.min(...ids), Math.max(...ids)], [2, DELIVERY_NOTES_KEEP + 1]);
-    } finally {
-      done(store);
-    }
+    for (let id = 1; id <= DELIVERY_NOTES_KEEP + 1; id += 1) await store.noteDelivery("b", id, { kind: "inbox" });
+    const ids = Object.keys(JSON.parse(readFileSync(join(store.dir, "delivery-notes.json"), "utf8")).b).map(Number);
+    assert.equal(ids.length, DELIVERY_NOTES_KEEP);
+    assert.deepEqual([Math.min(...ids), Math.max(...ids)], [2, DELIVERY_NOTES_KEEP + 1]);
   });
 
-  test("the log is read from its tail: a huge file costs a bounded read, the newest messages and ids stay right", async () => {
+  storeTest("the log is read from its tail: a huge file costs a bounded read, the newest messages and ids stay right", async (store) => {
     const { TEAM_LOG_READ_BYTES, TEAM_LOG_TRIM_BYTES } = await import("../dist-electron/team-store.js");
     assert.equal(TEAM_LOG_TRIM_BYTES, TEAM_LOG_READ_BYTES / 2);
-    const store = fresh();
-    try {
-      const text = "y".repeat(8000);
-      const total = Math.ceil((TEAM_LOG_READ_BYTES * 3) / 8100);
-      writeLog(store, Array.from({ length: total }, (_, i) => logLine(i + 1, { text, delivered: false })));
-      const log = await store.log();
-      assert.ok(log.length < total / 2, `read ${log.length} of ${total}`);
-      assert.equal(log.at(-1).id, total);
-      assert.ok(log.every((m) => m.text === text), "no torn first line");
-      const entry = await store.append({ from: "a", to: "b", commit: null, text: "new", delivered: false });
-      assert.equal(entry.id, total + 1);
-      assert.equal((await store.unread("b")).at(-1).text, "new");
-      assert.ok(statSync(join(store.dir, "log.jsonl")).size <= TEAM_LOG_TRIM_BYTES + 8100, "the append shrank the file to about half the read window");
-    } finally {
-      done(store);
-    }
+    const text = "y".repeat(8000);
+    const total = Math.ceil((TEAM_LOG_READ_BYTES * 3) / 8100);
+    writeLog(store, Array.from({ length: total }, (_, i) => logLine(i + 1, { text, delivered: false })));
+    const log = await store.log();
+    assert.ok(log.length < total / 2, `read ${log.length} of ${total}`);
+    assert.equal(log.at(-1).id, total);
+    assert.ok(log.every((m) => m.text === text), "no torn first line");
+    const entry = await store.append({ from: "a", to: "b", commit: null, text: "new", delivered: false });
+    assert.equal(entry.id, total + 1);
+    assert.equal((await store.unread("b")).at(-1).text, "new");
+    assert.ok(statSync(join(store.dir, "log.jsonl")).size <= TEAM_LOG_TRIM_BYTES + 8100, "the append shrank the file to about half the read window");
+  });
+
+  // Owed talk alone past the trim's budget: the message being appended still stays, so the next id cannot repeat it.
+  storeTest("a trim keeps the message it appends even when owed messages alone fill its budget; ids go on", async (store) => {
+    const { TEAM_LOG_READ_BYTES } = await import("../dist-electron/team-store.js");
+    const text = "y".repeat(8000);
+    // each line is longer than its text: the log is past the read window, so the append trims
+    const count = Math.ceil(TEAM_LOG_READ_BYTES / text.length);
+    writeLog(store, Array.from({ length: count }, (_, i) => logLine(i + 1, { from: "lead", to: "quiet", text, delivered: false })));
+    const round = await store.append({ from: "aya", to: "lead", commit: null, text, delivered: false });
+    const next = await store.append({ from: "lead", to: "quiet", commit: null, text: "next", delivered: false });
+    assert.deepEqual([round.id, next.id], [count + 1, count + 2]);
+    assert.deepEqual((await store.log()).slice(-2).map((m) => m.text), [text, "next"], "the appended round is in the log");
   });
 
   storeTest("a log that exists but cannot be read is no empty history: the append fails, its id does not restart at 1", async (store) => {
