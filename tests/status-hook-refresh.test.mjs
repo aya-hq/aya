@@ -29,11 +29,11 @@ test("hook scripts are executable and tag their aya calls via=hook", () => {
 test("the generated status-hook scripts are unchanged", () => {
   assert.equal(
     sha(claude.statusHookScriptSource("/opt/aya/bin/aya")),
-    "fe84973e298190bdae61530b19f695275e77842be880f216638358dac8fadbef",
+    "b39d1cc707bb6d10e2ea4e1e5fb056f259998fcb8f369c07c968af7acbd478fc",
   );
   assert.equal(
     sha(codex.codexNotifyScriptSource("/opt/aya/bin/aya")),
-    "00a93616672adea70d16166957d7ca804e43449e3f8c481668fd01164d626c6d",
+    "818a1f44c3585cc342f906d43a69a1ebe84ee42b25a52f8d435d194d5f113e6b",
   );
 });
 
