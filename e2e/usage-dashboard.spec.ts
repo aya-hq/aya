@@ -4,9 +4,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 test('usage shows local token trends, model filters and separate account limits', async () => {
   const seed = seedEnv({ singleTab: { presetId: 'shell', name: 'Shell' }, codexRateLimits: { primary: { used_percent: 38, resets_at: Math.floor(Date.now() / 1000) + 3600, window_minutes: 300 }, secondary: { used_percent: 72, resets_at: Math.floor(Date.now() / 1000) + 86400, window_minutes: 10080 } } });
-  const home = join(seed.root, 'codex-home'); mkdirSync(join(home, 'sessions'), { recursive: true });
   const now = new Date().toISOString();
-  writeFileSync(join(home, 'sessions', 'token-history.jsonl'), [
+  writeFileSync(join(seed.root, 'codex-home', 'sessions', 'token-history.jsonl'), [
     { type: 'turn_context', payload: { model: 'test-codex-model' } },
     { timestamp: now, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 10000, cached_input_tokens: 4000, output_tokens: 2000, reasoning_output_tokens: 500 } } } },
   ].map(row => JSON.stringify(row)).join('\n'));
@@ -22,10 +21,10 @@ test('usage shows local token trends, model filters and separate account limits'
     await expect(usage.getByRole('heading', { name: 'Tokens over time' })).toBeVisible();
     await expect(usage.getByRole('table')).toContainText('test-codex-model');
     await expect(usage.getByRole('table')).toContainText('test-claude-model');
-    await expect(usage.locator('.aya-usage-metrics article').first()).toContainText('15.5K');
+    await expect(usage.locator('.aya-usage-metrics article').first()).toContainText(/15\.5K/i);
     await usage.getByRole('combobox', { name: 'Usage provider' }).selectOption('codex');
     await expect(usage.getByRole('table')).not.toContainText('test-claude-model');
-    await expect(usage.locator('.aya-usage-metrics article').first()).toContainText('12K');
+    await expect(usage.locator('.aya-usage-metrics article').first()).toContainText(/12K/i);
     const bar = usage.locator('.aya-usage-bars button').last();
     await bar.focus();
     await expect(usage.locator('.aya-usage-chart-readout')).toContainText('12,000 tokens');
