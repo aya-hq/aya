@@ -9,6 +9,9 @@ import { test, expect, expectHeadlessUiEvents, handleRendererDialogs } from "./f
 
 test.use({ seedOptions: { split: false } });
 
+/** The whole alert for a failed move: plain words, no reason from main (that goes to the log). */
+const MOVE_FAILED = "Aya could not move e2e to the other window, so it stays here.";
+
 /** The pid of the seeded shell, from the PTY owner's record. */
 function shellPid(ayaHome: string): number {
   try { return JSON.parse(readFileSync(join(ayaHome, "pty-owner/record.json"), "utf8")).panes.find((p: { id: string }) => p.id === "tab-left")?.pid ?? 0; } catch { return 0; }
@@ -125,7 +128,7 @@ for (const gone of ["closed before the move", "crashed before confirming it"] as
       await expect(win2.locator(".aya-tab")).toHaveCount(1);
       await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().reduce((a, b) => (a.id > b.id ? a : b)).webContents.forcefullyCrashRenderer());
     }
-    await expect.poll(async () => (await dialogs.read()).length).toBe(1);
+    await expect.poll(async () => (await dialogs.read()).map((d) => d.message)).toEqual([MOVE_FAILED]);
     await expect(window.locator(".aya-tab")).toHaveCount(1);
     await expect(window.locator('[data-testid="terminal-pane"][data-terminal-name="shell 1"]')).toBeVisible();
   });
@@ -145,7 +148,7 @@ test("a move to a window that cannot open the project keeps it here", async ({ w
   }, seeded.projectDir.split("/").slice(-2).join("/"));
   await window.locator(".aya-tab").first().click({ button: "right" });
   await window.getByRole("menuitem", { name: "Move to Window: (empty)" }).click();
-  await expect.poll(async () => (await dialogs.read()).map((d) => d.message)).toEqual([expect.stringMatching(/could not open the project/)]);
+  await expect.poll(async () => (await dialogs.read()).map((d) => d.message)).toEqual([MOVE_FAILED]);
   await expect(window.locator('[data-testid="terminal-pane"][data-terminal-name="shell 1"]')).toBeVisible();
 });
 
@@ -164,6 +167,6 @@ test("a second move of a project still on its way is ignored", async ({ window, 
   await window.getByRole("menuitem", { name: /^Move to Window: / }).click();
   // Ending the target fails the first move: one alert, none from the second.
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().reduce((a, b) => (a.id > b.id ? a : b)).webContents.forcefullyCrashRenderer());
-  await expect.poll(async () => (await dialogs.read()).map((d) => d.message)).toEqual([expect.stringMatching(/went away before it took the project/)]);
+  await expect.poll(async () => (await dialogs.read()).map((d) => d.message)).toEqual([MOVE_FAILED]);
   await expect(window.locator(".aya-tab")).toHaveCount(1);
 });

@@ -28,7 +28,6 @@ import {
   type WorkingTab,
 } from "../types";
 import { uuid } from "../uuid";
-import { errorDetails } from "../error-details";
 import { terminalKillRefusal } from "../terminal-kill-refusal";
 
 interface ProjectActionsOptions {
@@ -276,7 +275,10 @@ export function useProjectActions({
           releaseProject(slug);
           if (emptiesThisWindow) void window.aya.closeWindow();
         },
-        (error) => window.alert(`Aya could not move ${project.name} to the other window, so it stays here.\n\n${errorDetails(error)}`),
+        (error) => {
+          console.warn(`[aya] could not move ${project.directory} to another window:`, error);
+          window.alert(`Aya could not move ${project.name} to the other window, so it stays here.`);
+        },
       ).finally(() => movingSlugs.current.delete(slug));
     },
     [releaseProject, projectsRef],
