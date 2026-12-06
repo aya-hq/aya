@@ -28,7 +28,8 @@ const electron = {
 const load = Module._load;
 Module._load = function (request, ...rest) { return request === "electron" ? electron : load.call(this, request, ...rest); };
 const opened = [];
-require("../dist-electron/codex-gui-ipc.js").registerCodexGuiIpc(async (url) => void opened.push(url), () => null);
+const { isGuiSessionBusy, registerCodexGuiIpc } = require("../dist-electron/codex-gui-ipc.js");
+registerCodexGuiIpc(async (url) => void opened.push(url), () => null);
 Module._load = load;
 // The fake agents stop as on a quit.
 test.after(() => quit.forEach((fn) => fn({ defaultPrevented: false })));
@@ -141,6 +142,16 @@ test("a connected pane: what each action answers", async () => {
   assert.deepEqual(await answer(id, "models"), { error: "Panel is disconnected" });
 });
 
+test("a steer sent right after a send goes into the turn that send starts, not before it", async () => {
+  const id = "steer-early";
+  await call(id, "connect", { cwd, configDir: undefined, agent: "codex", unsafeMode: false, permissionMode: undefined, promptSuggestions: false });
+  const sending = call(id, "send", { text: "wait", attachmentIds: [] });
+  assert.equal(isGuiSessionBusy(id), true, "busy for Quit while the send's snapshots are taken");
+  assert.deepEqual(await answer(id, "steer", "more"), { result: { turnId: "turn" } });
+  await sending;
+  await call(id, "interrupt");
+});
+
 test("a connected pane switched to another conversation is closed; close and retain keep their answers", async () => {
   await call("switch", "connect", { cwd, agent: "codex" });
   assert.deepEqual(await answer("switch", "switch-conversation", { conversationId: undefined, view: { prompt: "draft" } }), { result: undefined });
@@ -201,4 +212,15 @@ test("every action of the shared map is one main answers, and each is pinned abo
   called.delete("nope");
   called.delete(7);
   assert.deepEqual([...called].sort(), [...GUI_ACTIONS].sort());
+});
+
+test("a Stop sent with a message still on its way reaches the turn it starts: Pi sees the prompt before the abort", async () => {
+  process.env.AYA_E2E_PI_BIN = resolve("tests/helpers/fake-pi-gui.cjs");
+  await call("stop-while-sending", "connect", { cwd, agent: "pi" });
+  // Pi is sent the model first, so the prompt goes out only after an awaited reply.
+  await Promise.all([call("stop-while-sending", "send", { text: "wait", attachmentIds: [], model: "fake-pro" }), call("stop-while-sending", "interrupt")]);
+  const ended = () => events.some((event) => event.id === "stop-while-sending" && event.method === "turn/completed");
+  for (let tries = 0; tries < 300 && !ended(); tries++) await new Promise((wake) => setTimeout(wake, 10));
+  const order = events.filter((event) => event.id === "stop-while-sending" && ["fixture/turn", "turn/completed"].includes(event.method)).map((event) => event.method);
+  assert.deepEqual(order, ["fixture/turn", "turn/completed"]);
 });

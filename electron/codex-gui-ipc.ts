@@ -38,28 +38,19 @@ let prepareRecovery: (ownerId: number) => void = () => {};
 export function prepareGuiRendererRecovery(ownerId: number) { prepareRecovery(ownerId); }
 let activeGuiSessions = new Map<string, { session: GuiSessionInstance; cwd: string; agent: GuiAgentKind }>();
 
-/** Sends still on their way to the agent, by pane key. The renderer shows the turn as running as soon as it sends, but
- *  the session only reports `running` once the workspace snapshots are taken and the agent is called. */
-const startingSends = new Map<string, number>();
-const sessionBusy = (key: string, entry: { session: GuiSessionInstance }) => entry.session.running || (startingSends.get(key) ?? 0) > 0;
+/** Sends still on their way to the agent, by pane key, each settled once the agent has the message. The renderer shows the
+ *  turn as running as soon as it sends, but the session only reports `running` once the snapshots are taken and the agent is called. */
+const startingSends = new Map<string, Set<Promise<void>>>();
+const sessionBusy = (key: string, entry: { session: GuiSessionInstance }) => entry.session.running || Boolean(startingSends.get(key)?.size);
 /** Panes whose Edit from here is under way: a send then would reach a Claude that is being restarted. */
 const editingPanels = new Set<string>();
 
 export function busyGuiSessionCount(): number {
-  let count = 0;
-  for (const [key, entry] of activeGuiSessions) {
-    if (sessionBusy(key, entry)) count++;
-  }
-  return count;
+  return [...activeGuiSessions].filter(([key, entry]) => sessionBusy(key, entry)).length;
 }
 
 export function isGuiSessionBusy(id: string): boolean {
-  for (const [key, entry] of activeGuiSessions) {
-    if (key.endsWith(`:${id}`) && sessionBusy(key, entry)) {
-      return true;
-    }
-  }
-  return false;
+  return [...activeGuiSessions].some(([key, entry]) => key.endsWith(`:${id}`) && sessionBusy(key, entry));
 }
 
 export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>, createWindow: (options: Electron.BrowserWindowConstructorOptions) => Electron.BrowserWindow) {
@@ -375,7 +366,8 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     if (action === 'models') return entry.session.models();
     if (action === 'skills') return entry.session.skills ? entry.session.skills() : [];
     if (action === 'prompt-suggestions') { entry.session.setPromptSuggestions?.(value); return; }
-    if (action === 'steer') return entry.session.steer(value);
+    // A steer sent while a send's snapshots are still being taken goes into the turn that send starts.
+    if (action === 'steer') { await Promise.all(startingSends.get(key) ?? []); return entry.session.steer(value); }
     if (action === 'set-permission-mode') {
       const mode = parseGuiPermissionMode(value);
       if (!mode || !entry.session.setPermissionMode || !guiPermissionModes(entry.agent).length) throw Error('This agent cannot change its permission mode in the conversation');
@@ -433,21 +425,24 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     if (action === 'send') {
       if (editingPanels.has(key)) throw Error('Wait for the earlier message to be edited before sending');
       // Counted as busy from now on, so Quit asks even while the snapshots before the turn are still being taken.
-      startingSends.set(key, (startingSends.get(key) ?? 0) + 1);
+      let sent!: () => void;
+      const sends = startingSends.get(key) ?? new Set<Promise<void>>(), sending = new Promise<void>(resolve => { sent = resolve; });
+      startingSends.set(key, sends.add(sending));
       try {
         // One snapshot serves as the turn diff's start and as the message's edit-from-here checkpoint.
         const running = entry.session.running, start = running ? null : await turnDiffs.beginTurn(key, entry.cwd);
         const files = (value.attachmentIds || []).map(id => { const file = attachments.get(key)?.get(id); if (!file) throw Error('Please reattach this file after reconnecting'); return file; });
         const text = value.text + (files.filter(f => !f.image).length ? '\n\nAttached files (selected by the user):\n' + files.filter(f => !f.image).map(f => JSON.stringify(f.path)).join('\n') : '');
         return await sendWithSnapshot(entry, async () => running ? turnDiffs.snapshotNow(entry.cwd) : start, () => entry.session.send(text, { model: value.model, effort: value.effort, ...(typeof value.plan === 'boolean' ? { plan: value.plan } : {}), images: files.filter(f => f.image).map(f => f.path) }));
-      } finally { const left = (startingSends.get(key) ?? 1) - 1; if (left > 0) startingSends.set(key, left); else startingSends.delete(key); }
+      } finally { sent(); sends.delete(sending); if (!sends.size) startingSends.delete(key); }
     }
     if (action === 'edit-from-here') {
       if (sessionBusy(key, entry)) throw Error('Stop the current turn before editing an earlier message');
       editingPanels.add(key);
       try { return await editFromHere(entry, value, snapshots.get(key)); } finally { editingPanels.delete(key); }
     }
-    if (action === 'interrupt') return entry.session.interrupt();
+    // A Stop waits until every send of the pane, one sent while a turn runs too, has reached the agent, so it stops the turn they start.
+    if (action === 'interrupt') { await Promise.all(startingSends.get(key) ?? []); return entry.session.interrupt(); }
     if (action === 'stop-subagent') { if (!entry.session.stopSubagent) throw Error('This agent cannot stop a single subagent'); return entry.session.stopSubagent(value); }
     if (action === 'read-linked-file') return readWorkspaceFile(entry.cwd, value);
     if (action === 'image') return workspaceImage(entry.cwd, value, { allowTemporary: true });
