@@ -19,7 +19,7 @@ const MAX_BYTES = 512 * 1024 * 1024;
 const MAX_LINE = 1024 * 1024;
 const MAX_FILES = 6000;
 export const MAX_USAGE_EVENTS = 200000;
-const cache = new Map<string, { mtime: number; size: number; partial: boolean; events: Event[] }>();
+const cache = new Map<string, { ino: number; mtime: number; size: number; offset: number; partial: boolean; parser: UsageLogParser }>();
 const scans = new Map<string, Promise<UsageHistory>>(); // one running scan per sources-and-range key
 let previous: { key: string; at: number; value: UsageHistory } | null = null;
 export class UsageLogParser {
@@ -49,7 +49,7 @@ export class UsageLogParser {
       if (!Object.keys(total).length) return;
       const keys = ['input_tokens', 'output_tokens', 'cached_input_tokens', 'reasoning_output_tokens'];
       const prior = this.previous;
-      this.previous = total;
+      this.previous = Object.fromEntries(keys.map(key => [key, num(total[key])])); // only the counters stay with a cached parser
       const reset = prior && (num(total.input_tokens) < num(prior.input_tokens) || num(total.output_tokens) < num(prior.output_tokens));
       const last = obj(info.last_token_usage);
       const delta = Object.fromEntries(keys.map(key => [key, reset ? num((Object.keys(last).length ? last : total)[key]) : Math.max(0, num(total[key]) - num(prior?.[key]))]));
@@ -90,10 +90,8 @@ export async function scanUsageHistory(sources: Source[], days: number, now = Da
     const files: string[] = [];
     try {
       await filesUnder(historyRoot, files);
-      if (source.provider === 'codex') {
-        const archived = await realpath(path.join(home, 'archived_sessions')).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
-        if (archived && archived !== historyRoot) await filesUnder(archived, files);
-      }
+      const archived = source.provider === 'codex' && await realpath(path.join(home, 'archived_sessions')).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+      if (archived && archived !== historyRoot) await filesUnder(archived, files);
     } catch { result.partial = true; result.warnings.push(`Some ${source.label} history could not be listed.`); }
     if (files.length >= MAX_FILES) result.partial = true;
     const inspected: ({ file: string; info: Stats } | null)[] = [];
@@ -103,14 +101,16 @@ export async function scanUsageHistory(sources: Source[], days: number, now = Da
     for (const { file, info } of candidates) {
       if (result.files >= MAX_FILES || bytes >= MAX_BYTES || eventCount >= 200000) { result.partial = true; break; }
       result.files++;
-      let events = cache.get(file);
-      if (!events || events.mtime !== info.mtimeMs || events.size !== info.size) {
-        const parser = new UsageLogParser(source.provider);
-        const stream = createReadStream(file, { highWaterMark: 65536 }); stream.setEncoding('utf8');
-        let buffer = '', dropping = false, complete = true, partial = false;
+      let entry = cache.get(file);
+      if (entry?.mtime !== info.mtimeMs || entry.size !== info.size) {
+        // A grown log goes on after its last whole line with its parser (uncached meanwhile); any other change rereads it.
+        if (entry?.ino !== info.ino || entry.size >= info.size) entry = { ino: info.ino, mtime: 0, size: 0, offset: 0, partial: false, parser: new UsageLogParser(source.provider) };
+        const { parser } = entry; let read = entry.offset; cache.delete(file);
+        const stream = createReadStream(file, { start: read, highWaterMark: 65536 }); stream.setEncoding('utf8');
+        let buffer = '', dropping = false, complete = true, partial = entry.partial;
         try {
           for await (const chunk of stream) {
-            const data = String(chunk); bytes += Buffer.byteLength(data);
+            const data = String(chunk), size = Buffer.byteLength(data); bytes += size; read += size;
             if (bytes > MAX_BYTES) { complete = false; result.partial = true; break; }
             const lines = data.split('\n');
             for (let index = 0; index < lines.length; index++) {
@@ -127,16 +127,14 @@ export async function scanUsageHistory(sources: Source[], days: number, now = Da
           }
           if (buffer && !dropping && complete) parser.line(buffer);
         } catch { result.partial = true; complete = false; } finally { stream.destroy(); }
-        events = { mtime: info.mtimeMs, size: info.size, partial: partial || parser.truncated, events: [...parser.events.values()] };
-        if (complete) {
-          cache.delete(file); cache.set(file, events);
-          let retained = 0; for (const entry of cache.values()) retained += entry.events.length;
-          while (cache.size > 256 || retained > 200000) { const key = cache.keys().next().value!; retained -= cache.get(key)!.events.length; cache.delete(key); }
-        }
+        entry = { ino: info.ino, mtime: info.mtimeMs, size: info.size, offset: read - (dropping ? 0 : Buffer.byteLength(buffer)), partial: partial || parser.truncated, parser };
+        if (complete) cache.set(file, entry);
+        let retained = 0; for (const cached of cache.values()) retained += cached.parser.events.size;
+        while (cache.size > 256 || retained > 200000) { const key = cache.keys().next().value!; retained -= cache.get(key)!.parser.events.size; cache.delete(key); }
       }
-      result.partial ||= events.partial;
-      eventCount += events.events.length;
-      for (const event of events.events) {
+      result.partial ||= entry.partial;
+      eventCount += entry.parser.events.size;
+      for (const event of entry.parser.events.values()) {
         if (event.timestamp < since || event.timestamp > now) continue;
         const old = seen.get(event.id);
         if (!old || event.input + event.output + event.cacheRead + event.cacheWrite > old.input + old.output + old.cacheRead + old.cacheWrite) seen.set(event.id, event);
