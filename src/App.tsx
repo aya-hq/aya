@@ -51,7 +51,7 @@ import { usePtyEventRouter } from "./hooks/usePtyEventRouter";
 import { useStable } from "./hooks/useStableIdentity";
 import { sameArrayItems } from "./stable-identity";
 import { useProjectActions } from "./hooks/useProjectActions";
-import { useOpenQueue, useOpenQueueDrain } from "./hooks/useOpenQueue";
+import { useOpenQueue } from "./hooks/useOpenQueue";
 import { useAppTheme } from "./hooks/useAppTheme";
 import { useConfigReload } from "./hooks/useConfigReload";
 import { EMPTY_SUMMARIES } from "./local-summaries";
@@ -334,12 +334,9 @@ export function App() {
   const { usageAccounts, codexUsageAccounts, antigravityUsageAccounts, grokUsage, monitoredSessions } =
     useUsagePolling(samePollPayload);
 
-  const { openProjectRef, unsavedOpensRef, unsavedOpensTick, drain: openQueueDrain } =
-    useOpenQueue();
+  const { openProjectRef, unsavedOpensRef, unsavedOpensTick } = useOpenQueue(didBootstrap);
 
   const { foundHarnessCount, harnessScanDone } = useHarnessScan();
-
-  useOpenQueueDrain({ didBootstrap, ...openQueueDrain });
 
   const {
     isFullScreen,
