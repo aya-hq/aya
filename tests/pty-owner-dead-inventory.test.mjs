@@ -7,12 +7,12 @@ import { promisify } from "node:util";
 import { once } from "node:events";
 import { cleanupNativeOwner } from "./helpers/pty-host.mjs";
 import { recoverOwnerProcessGroup, ownerRecoverySupported, ownerProcessStartIdentity } from "../dist-electron/pty-owner-client.js";
+import { shortTmp } from "./helpers/isolate-home.mjs";
 const run = promisify(execFile), sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
-fs.mkdirSync("test-results", { recursive: true });
 
 test("a dead owner's real HUP-ignoring survivor stays inventoried through Cancel, rejects reused identity, and stops on supported confirmed recovery", { timeout: 30000 }, async (t) => {
-  const home = fs.mkdtempSync(path.resolve("test-results/dead-owner-"));
+  const home = shortTmp("dead-owner-");
   const env = { ...process.env, AYA_HOME: home, HOME: home, SHELL: "/bin/sh", CODEX_HOME: path.join(home, "codex") };
   const host = spawn(process.execPath, ["tests/helpers/pty-owner-survivor-host.cjs"], { env, stdio: ["ignore", "pipe", "pipe"] });
   let saved;

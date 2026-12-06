@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import net from 'node:net';
 import {once} from 'node:events';
+import { shortTmp } from './helpers/isolate-home.mjs';
 
-fs.mkdirSync('test-results',{recursive:true});
-const home=fs.mkdtempSync(path.resolve('test-results/auth-real-host-'));
+const home=shortTmp('auth-real-host-');
 process.env.AYA_HOME=home;process.env.HOME=home;process.env.SHELL='/bin/sh';
 const {PtyHostClient}=await import('../dist-electron/pty-host-client.js');
 const {waitFor,fakeWebContents,ptyEventsFor}=await import('./helpers/pty-host.mjs');
