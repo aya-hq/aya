@@ -280,7 +280,8 @@ export const PS_ENV = { ...process.env, LC_ALL: "C", LANG: "C", TZ: "UTC" };
 
 /** A failed/empty ps is not an absence proof. Only independent kernel ESRCH
  * permits dead; signalable or inaccessible PIDs retain unknown identity. */
-export function readProcInfo(pid: number, timeoutMs?:number): ProcInfo {
+export function readProcInfo(pid: number, timeoutMs?:number, attempts=PROC_PROBE_ATTEMPTS): ProcInfo {
+  const started = Date.now();
   try {
     const out = execFileSync("ps", procInfoArgs(pid), {
       encoding: "utf8",
@@ -288,20 +289,40 @@ export function readProcInfo(pid: number, timeoutMs?:number): ProcInfo {
       ...(timeoutMs===undefined?{}:{timeout:timeoutMs,killSignal:"SIGKILL" as const}),
     });
     return procInfoFromPs(pid, out);
-  } catch {return procAbsentOrUnknown(pid);}
+  } catch (error) {
+    const info=procAbsentOrUnknown(pid),left=repeatBudget(error,info,attempts,started,timeoutMs);
+    return left===null?info:readProcInfo(pid,left,attempts-1);
+  }
 }
 
 /** readProcInfo without blocking the event loop: same ps, same environment, same fail-closed answers. */
-export async function readProcInfoAsync(pid: number, timeoutMs?:number): Promise<ProcInfo> {
+export async function readProcInfoAsync(pid: number, timeoutMs?:number, attempts=PROC_PROBE_ATTEMPTS): Promise<ProcInfo> {
+  const started = Date.now();
   let out: string;
   try {
     out = await execPs(procInfoArgs(pid), timeoutMs===undefined?{}:{timeout:timeoutMs,killSignal:"SIGKILL"});
-  } catch {return procAbsentOrUnknown(pid);}
+  } catch (error) {
+    const info=procAbsentOrUnknown(pid),left=repeatBudget(error,info,attempts,started,timeoutMs);
+    return left===null?info:readProcInfoAsync(pid,left,attempts-1);
+  }
   // Decided after ps returned, with no further await: the kernel check below is as fresh as in readProcInfo.
   return procInfoFromPs(pid, out);
 }
 
 const procInfoArgs = (pid: number): string[] => ["-p", String(pid), "-o", "lstart=,command="];
+/** A process that is exiting can be gone from ps (exit 1, no row) while the kernel still signals it; a few ms later
+ *  it is a zombie ps lists or gone (ESRCH). So such a miss is observed again, PROC_PROBE_ATTEMPTS times in all,
+ *  before it stays unknown. A ps that failed any other way (spawn error, timeout) is not repeated. */
+const PROC_PROBE_ATTEMPTS = 3;
+/** The bound for the next observation: what is left of the first one's timeoutMs (undefined: unbounded), or null
+ *  when the miss must not be observed again (another failure, no attempts or no time left). */
+function repeatBudget(error: unknown, info: ProcInfo, attempts: number, started: number, timeoutMs?: number): number | undefined | null {
+  const failure = error as { status?: unknown; code?: unknown };
+  if (!info.probeFailed || !info.alive || attempts <= 1 || (failure.status !== 1 && failure.code !== 1)) return null;
+  if (timeoutMs === undefined) return undefined;
+  const left = timeoutMs - (Date.now() - started);
+  return left > 0 ? left : null;
+}
 
 function procAbsentOrUnknown(pid: number): ProcInfo {
   try{process.kill(pid,0);return {alive:true,probeFailed:true,startTime:null,command:null};}

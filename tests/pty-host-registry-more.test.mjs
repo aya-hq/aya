@@ -640,7 +640,7 @@ test('failed ps requires independent ESRCH; denied or undecidable kernel presenc
  try {for(const code of ['ESRCH','EPERM','EAGAIN']){
   process.kill=(pid,signal)=>{calls.push([pid,signal]);throw Object.assign(Error('injected kernel result'),{code});};
   assert.deepEqual(readProcInfo(4242),{alive:code==='EPERM',probeFailed:code!=='ESRCH',startTime:null,command:null});
- }assert.deepEqual(calls,[[4242,0],[4242,0],[4242,0]]);}finally{process.kill=kill;}
+ }assert.deepEqual(calls,[[4242,0],[4242,0],[4242,0],[4242,0],[4242,0]],'a miss on a pid the kernel still has (EPERM) is observed three times');}finally{process.kill=kill;}
 });
 
 // --- the async readers the startup reap uses -------------------------------------
