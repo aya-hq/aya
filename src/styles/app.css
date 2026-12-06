@@ -18,7 +18,8 @@ body {
    theme-skin.ts sets inline on <html>, so an Omarchy skin's accent does not
    reach app descendants. Left as-is on purpose - changing that is a behavior
    change, not decruft. */
-[data-accent="green"] { --accent: #40c463; --accent-hover: #34a853; }
+/* --accent-ink: text on the accent fill in a light theme, Light's own text colour (5.5:1 on the green), under a light skin too. */
+[data-accent="green"] { --accent: #40c463; --accent-hover: #34a853; --accent-ink: #31333f; }
 [data-accent="green"] { --accent-soft: #56d364; }
 
 /* App-specific theme tokens. The base is light; the media query below
