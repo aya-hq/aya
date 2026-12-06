@@ -20,7 +20,7 @@ test.describe("saved SSH environments", () => {
     const clientId = "a".repeat(16);
     writeFileSync(join(seeded.ayaHome, "remote-connections.json"), JSON.stringify({ version: 1, clientId, connections: [{ sshTarget: "me@fakehost", label: "Work devbox", mode: "managed", clientId, build: "b".repeat(64) }] }));
     const settings = await openSettings(window, app);
-    await settingsTab(settings, "Machines").click();
+    await settingsTab(settings, "Compute").click();
     const environments = settings.getByTestId("remote-connections");
     await expect(environments.getByText("Work devbox", { exact: true })).toBeVisible();
     await environments.getByLabel("SSH alias or user@host").fill("me@fakehost");

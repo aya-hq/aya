@@ -8,7 +8,7 @@ connection.
 
 ## Managed SSH environments
 
-Open **Settings > Machines > SSH environments**, or **Open project > Remote**.
+Open **Settings > Compute > SSH environments**, or **Open project > Remote**.
 Use a normal SSH alias or `user@host`. Previously connected hosts are saved;
 choosing one in the project picker connects and opens its directory browser.
 Opening a saved project reattaches its host-owned terminal IDs.
