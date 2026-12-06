@@ -165,8 +165,7 @@ export const installStatusCodexHook = (): Promise<CodexStatusHookStatus> => seri
   const merge = withCodexNotify(toml ?? "", scriptPath);
   // A config.toml Aya cannot write (linked into a read-only dir) stays as it is: Enable never fails on it, Codex is off.
   if (toml !== null && merge.installed && (await writeFileAtomic(file, merge.toml).then(() => true, () => false))) {
-    await writeFileAtomic(scriptPath, codexNotifyScriptSource(bundledAyaCliPath(__dirname)));
-    await fs.chmod(scriptPath, EXECUTABLE_FILE_MODE);
+    await writeFileAtomic(scriptPath, codexNotifyScriptSource(bundledAyaCliPath(__dirname)), EXECUTABLE_FILE_MODE);
   }
   return statusCodexHookStatus();
 });

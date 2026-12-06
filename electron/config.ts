@@ -413,7 +413,6 @@ export function updateProjectFromLatest(
 }
 
 async function writeProjectFile(project: ProjectConfig): Promise<void> {
-  await ensureDir();
   const filePath = path.join(PROJECTS_DIR, `${project.slug}.json`);
   await writeFileAtomic(filePath, JSON.stringify(toDisk(project), null, 2) + "\n");
   projectListCache.delete(filePath);
