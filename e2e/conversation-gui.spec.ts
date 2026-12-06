@@ -1,4 +1,4 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, closeAndWait, cleanUpSeeded } from './fixtures';
 import type { Locator } from '@playwright/test';
 import { APP_THEME_STORAGE_KEY } from '../src/storage-keys';
 import { fireShortcut } from './helpers/shortcut';
@@ -51,7 +51,7 @@ test('artifact picker searches without marking results seen and unread counts su
     await window.reload();
     await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
     await expect(gui.getByRole('button', { name: 'Artifacts', exact: true })).toBeVisible();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a failed widget load offers retry and reloads after the preview service recovers', async () => {
@@ -74,7 +74,7 @@ test('a failed widget load offers retry and reloads after the preview service re
     await gui.getByRole('button', { name: 'Reload preview', exact: true }).click();
     await expect(gui.frameLocator('iframe[title="Capacity planner"]').getByRole('heading', { name: 'Team capacity' })).toBeVisible();
     await expect(gui.getByRole('alert')).toHaveCount(0);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('large widget libraries persist outside the snapshot and old previews reload after cache eviction', async () => {
@@ -100,7 +100,7 @@ test('large widget libraries persist outside the snapshot and old previews reloa
     await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
     await expect(gui.frameLocator('iframe[title="Bulk widget 0"]').getByRole('heading', { name: 'Widget 0', exact: true })).toBeVisible();
     await expect(gui.getByRole('status', { name: 'Artifact position' })).toHaveText('1 of 20');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('failed autosave stays visible after dismissing other errors and can be retried', async () => {
@@ -129,7 +129,7 @@ test('failed autosave stays visible after dismissing other errors and can be ret
     await expect(prompt).toHaveValue('/unknown');
   } finally {
     if (backupFile && blockedFile && existsSync(backupFile)) { rmSync(blockedFile, { recursive: true, force: true }); renameSync(backupFile, blockedFile); }
-    await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true });
+    await cleanUpSeeded(seed, app);
   }
 });
 
@@ -445,7 +445,7 @@ test('experimental GUI lives inside Aya with closed artifacts, approvals and exp
     await gui.getByRole('searchbox', { name: 'Search artifacts' }).fill('Aya mark');
     await gui.getByRole('listbox', { name: 'Artifacts' }).getByRole('option').click();
     await expect(gui.getByRole('img', { name: 'Aya mark' })).toBeVisible();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 for (const agentSpec of [
@@ -549,8 +549,7 @@ for (const agentSpec of [
       if (agentSpec.agent === 'pi' || agentSpec.agent === 'antigravity') await expect(gui.getByRole('alert')).toContainText(`${agentSpec.label} does not support side questions`);
       else await expect(gui.locator('.aya-gui-side')).toContainText(agentSpec.sideAnswer);
     } finally {
-      await closeAndWait(app);
-      rmSync(seed.root, { recursive: true, force: true });
+      await cleanUpSeeded(seed, app);
     }
   });
 }
@@ -613,7 +612,7 @@ test('resume picker preserves drafts and artifacts, imports native history and s
     }, seed.projectDir);
     expect(bindingCheck).toEqual({ loaded: null, resumedPreviousAccount: false, latePersistRejected: true });
 
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('GUI keeps consistent controls and follows streaming only while reading the latest messages', async () => {
@@ -655,7 +654,7 @@ test('GUI keeps consistent controls and follows streaming only while reading the
     await expect(emptyPanel.locator('p')).toHaveCSS('font-size', '12px');
     await expect.poll(bottomGap).toBeLessThan(3);
     await gui.locator('header').getByRole('button', { name: 'Artifacts' }).click();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a queued message does not pull the reader away from earlier history', async () => {
@@ -678,7 +677,7 @@ test('a queued message does not pull the reader away from earlier history', asyn
     await expect(gui.getByRole('button', { name: 'Jump to latest' })).toBeVisible();
     await gui.getByRole('button', { name: 'Jump to latest' }).click();
     await expect(gui.locator('article.user').last()).toContainText('queued request');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a subagent turn does not interrupt the conversation or misdirect steering', async () => {
@@ -694,7 +693,7 @@ test('a subagent turn does not interrupt the conversation or misdirect steering'
     await expect(gui.locator('article.user').last()).toContainText('Stay on the main task');
     await gui.getByRole('button', { name: 'Stop', exact: true }).click();
     await expect(gui.getByRole('status', { name: 'Turn status' })).toHaveText('Interrupted');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a Claude background subagent stays visible past its turn, asks for approval and reports back in a new reply', async () => {
@@ -733,7 +732,7 @@ test('a Claude background subagent stays visible past its turn, asks for approva
     await activity.getByText('Subagent (Explore): Read a.txt').click();
     await expect(activity.locator('pre')).toContainText('Read: a.txt');
     await expect(activity.locator('pre')).toContainText('a.txt says hello (allow)');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a Codex subagent shows what it was asked, and its approval outlives the main turn', async () => {
@@ -750,7 +749,7 @@ test('a Codex subagent shows what it was asked, and its approval outlives the ma
     await approval.getByRole('button', { name: 'Allow once' }).click();
     await expect(approval).toHaveCount(0);
     await expect(gui.getByRole('status', { name: 'Turn status' })).toHaveText('Turn complete');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a queued message starts after a turn completes before its start acknowledgement', async () => {
@@ -769,7 +768,7 @@ test('a queued message starts after a turn completes before its start acknowledg
     await expect(gui.locator('article.user').nth(2)).toContainText('second queued message');
     await expect(gui.getByRole('textbox', { name: 'Queued message 1' })).toHaveCount(0);
     await expect(gui.getByRole('status', { name: 'Turn status' })).toHaveText('Turn complete');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a rejected message leaves a newly started automatic turn controllable', async () => {
@@ -786,7 +785,7 @@ test('a rejected message leaves a newly started automatic turn controllable', as
     await expect(gui.locator('article.user').last()).toContainText('Stay on this turn');
     await gui.getByRole('button', { name: 'Stop', exact: true }).click();
     await expect(gui.getByRole('status', { name: 'Turn status' })).toHaveText('Interrupted');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a resumed turn stays controllable when subagent events arrive before resume acknowledgement', async () => {
@@ -804,7 +803,7 @@ test('a resumed turn stays controllable when subagent events arrive before resum
     await expect(gui.locator('article.user').last()).toContainText('Continue the resumed task');
     await gui.getByRole('button', { name: 'Stop', exact: true }).click();
     await expect(gui.getByRole('status', { name: 'Turn status' })).toHaveText('Interrupted');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 // Main refuses the first file before it caches the snapshot, the second only while preparing it.
@@ -897,7 +896,7 @@ test('a history that failed to load offers the terminal view from its alert', as
     await window.locator('header.aya-pane-header[data-pane-mode="terminal"]').getByRole('button', { name: 'Show as conversation' }).click();
     await expect(gui.locator('header').getByRole('status')).toHaveText("Couldn't load");
     expect(readFileSync(file, 'utf8')).toBe(broken);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('sync and async harness questions support option selection, custom notes and reload persistence', async () => {
@@ -944,7 +943,7 @@ test('sync and async harness questions support option selection, custom notes an
     const reloadedQuestion = gui.locator('article.assistant .aya-gui-question-card').last();
     await expect(reloadedQuestion).toHaveAttribute('data-answered', 'true');
     await expect(reloadedQuestion).toContainText('Your answer: Keep distance 0 — preserve assembly parity');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('the composer recalls sent prompts, stashes drafts and quotes an assistant reply', async () => {
@@ -1044,7 +1043,7 @@ test('the composer recalls sent prompts, stashes drafts and quotes an assistant 
     expect((await prompt.inputValue()).startsWith('> ')).toBe(true);
     expect(await prompt.inputValue()).toContain(quoted.split('\n')[0]);
     await expect(gui.getByRole('button', { name: 'Quote in composer', exact: true })).toHaveCount(0);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('plan mode proposes a plan card that can be carried out', async () => {
@@ -1068,7 +1067,7 @@ test('plan mode proposes a plan card that can be carried out', async () => {
     await expect(gui.locator('.aya-gui-messages')).toContainText('Implement the plan.');
     await expect(turnStatus).toHaveText('Turn complete');
     await expect(card.getByRole('button', { name: 'Implement this plan' })).toHaveCount(0);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('Add context puts another terminal\'s output into the draft', async () => {
@@ -1084,7 +1083,7 @@ test('Add context puts another terminal\'s output into the draft', async () => {
     await expect(menu).toHaveCount(0);
     await expect(prompt).toHaveValue(/^Output of the terminal "shell \d":\n```\n/);
     await expect(prompt).toBeFocused();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('an async question preserves the draft and remains editable until its answer is delivered', async () => {
@@ -1142,7 +1141,7 @@ test('an async question preserves the draft and remains editable until its answe
     await expect(gui.getByRole('alert')).toHaveCount(0);
     await expect(prompt).toHaveValue('Another draft to keep');
     await gui.getByRole('button', { name: 'Stop', exact: true }).click();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('dropping files into a conversation gives a visible alternative', async () => {
@@ -1163,7 +1162,7 @@ test('dropping files into a conversation gives a visible alternative', async () 
     } finally { await cdp.detach(); }
     await expect(gui.getByRole('alert')).toContainText('Use + to attach files');
     await expect(gui.getByRole('button', { name: 'Attach files' })).toBeEnabled();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('an asynchronous secret question does not ask for a value in saved chat', async () => {
@@ -1188,7 +1187,7 @@ test('an asynchronous secret question does not ask for a value in saved chat', a
     await expect(gui.getByRole('status', { name: 'Conversation save status' })).toHaveText('Saved locally');
     const persisted = readdirSync(join(seed.ayaHome, 'conversations')).filter(name => name.endsWith('.json')).map(name => readFileSync(join(seed.ayaHome, 'conversations', name), 'utf8')).join('\n');
     expect(persisted).not.toContain('SECRET_MARKER_FOR_TEST');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('artifact tables explain when there are no rows or no matching rows', async () => {
@@ -1206,7 +1205,7 @@ test('artifact tables explain when there are no rows or no matching rows', async
     await expect(gui.getByRole('complementary', { name: 'Artifacts' }).getByRole('cell', { name: 'Aya' })).toBeVisible();
     await prompt.fill('empty-table'); await prompt.press('Enter');
     await expect(gui.getByText('No rows to display', { exact: true })).toBeVisible();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('artifacts do not squeeze a narrow conversation in a desktop split', async () => {
@@ -1226,7 +1225,7 @@ test('artifacts do not squeeze a narrow conversation in a desktop split', async 
     const artifacts = gui.getByRole('complementary', { name: 'Artifacts' });
     await expect(artifacts).toHaveCSS('position', 'absolute');
     expect(main!.width).toBeGreaterThan(pane!.width - 10);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('Ctrl+Enter answers only the approval of the active pane, and none behind an overlay', async () => {
@@ -1253,7 +1252,7 @@ test('Ctrl+Enter answers only the approval of the active pane, and none behind a
     await page.keyboard.press('Escape');
     await page.keyboard.press('Control+Enter');
     await expect(requests(1 - active)).toHaveCount(0);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('artifact save errors stay visible until the user retries', async () => {
@@ -1281,7 +1280,7 @@ test('artifact save errors stay visible until the user retries', async () => {
     await gui.getByRole('button', { name: 'Save ↓' }).click();
     await expect(feedback).toHaveText('Saved');
     expect(existsSync(file)).toBe(true);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 for (const unsafeMode of [false, true]) {
@@ -1294,7 +1293,7 @@ for (const unsafeMode of [false, true]) {
       await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
       await expect(gui.locator('header').getByText('Unsafe approvals', { exact: true })).toHaveCount(unsafeMode ? 1 : 0);
       if (unsafeMode) await expect(gui.locator('.aya-gui-unsafe-badge')).toHaveAttribute('title', /without the workspace sandbox/);
-    } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+    } finally { await cleanUpSeeded(seed, app); }
   });
 }
 
@@ -1336,7 +1335,7 @@ test('GUI attachments route to Codex and retain the draft if they must be reatta
     await expect(gui.getByRole('alert')).toContainText('Please reattach this file');
     await expect(prompt).toHaveValue('Draft with attachments');
     await expect(gui.locator('.aya-gui-attachments')).toContainText('image.png');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('restored queued attachments are marked for reattachment before resuming', async () => {
@@ -1362,7 +1361,7 @@ test('restored queued attachments are marked for reattachment before resuming', 
     await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
     await expect(gui.getByRole('textbox', { name: 'Queued message 1' })).toHaveValue('Queued with a file');
     await expect(gui.locator('.aya-gui-queued')).toContainText('notes.txt (reattach)');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('attachment limits explain rejected and partially added selections', async () => {
@@ -1385,7 +1384,7 @@ test('attachment limits explain rejected and partially added selections', async 
     await attach.click();
     await expect(gui.locator('.aya-gui-attachments > span')).toHaveCount(20);
     await expect(gui.getByRole('alert')).toContainText('Added 1 of 2 files');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('pasted images become attachments without replacing the message draft', async () => {
@@ -1421,7 +1420,7 @@ test('pasted images become attachments without replacing the message draft', asy
     expect(pasted).toBeTruthy();
     expect(pasted!.startsWith(join(seed.ayaHome, 'gui-attachments') + '/')).toBe(true);
     expect(existsSync(pasted!)).toBe(true);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('composer stays in one row in narrow panes and settings remain keyboard accessible', async () => {
@@ -1465,5 +1464,5 @@ test('composer stays in one row in narrow panes and settings remain keyboard acc
     await expect(prompt).toBeFocused();
     await gui.locator('main > form').screenshot({ path: 'test-results/composer-narrow.png' });
     await gui.getByRole('button', { name: 'Stop', exact: true }).click();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
