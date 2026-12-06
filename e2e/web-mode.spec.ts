@@ -225,6 +225,10 @@ test("a browser logs in, the bridge connects, and bridge-only data reaches the s
         return { order: saved.order, open: saved.open, recent: saved.recent };
       })
       .toEqual({ order: ["web-probe"], open: ["web-probe"], recent: ["web-probe"] });
+
+    // 6. A logout elsewhere closes this tab's socket: it then shows the sign-in form, not an endless reconnect.
+    await page.request.post(`${base}/api/logout`);
+    await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   } finally {
     await browser?.close();
     await stop();
