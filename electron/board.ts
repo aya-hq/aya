@@ -124,6 +124,13 @@ async function notifyTaskWithdrawal(ayaHome: string, projectSlug: string, card: 
   }
 }
 
+/** A copy of `card` that no pane holds, changed at `iso`, with `extra` over it. */
+function unclaimed(card: KanbanCard, iso: string, extra: Partial<KanbanCard> = {}): KanbanCard {
+  const copy = { ...card, updatedAt: iso, ...extra };
+  delete copy.claim;
+  return copy;
+}
+
 async function withdrawToPendingColumn(ayaHome: string, projectSlug: string, target: KanbanCard, updated: KanbanCard, column: KanbanColumn, actorPaneId?: string): Promise<void> {
   if (!target.claim || target.columnId === column.id || !isPendingColumn(column.id)) return;
   await notifyTaskWithdrawal(ayaHome, projectSlug, target, WITHDRAWAL_REASON.returnedTo(column.title), actorPaneId);
@@ -805,12 +812,7 @@ export function archiveBoardCard(
     const target = resolveCard(current.cards, cardId);
     await notifyTaskWithdrawal(ayaHome, project.slug, target, WITHDRAWAL_REASON.removed, actorPaneId);
     const nowIso = (now ?? new Date()).toISOString();
-    const archived: KanbanCard = {
-      ...target,
-      updatedAt: nowIso,
-      archivedAt: nowIso,
-    };
-    delete archived.claim;
+    const archived = unclaimed(target, nowIso, { archivedAt: nowIso });
     const cards = current.cards.filter((c) => c.id !== target.id);
     const existingArchived = (current.archivedCards ?? []).filter(
       (c) => c.id.toLowerCase() !== target.id.toLowerCase(),
@@ -841,13 +843,8 @@ export function unarchiveBoardCard(
       : current.columns.find((c) => c.id === target.columnId) ?? fallbackColumn(current.columns);
     if (!col) throw new Error("The board has no columns.");
     const nowIso = (now ?? new Date()).toISOString();
-    const restored: KanbanCard = {
-      ...target,
-      columnId: col.id,
-      updatedAt: nowIso,
-    };
+    const restored = unclaimed(target, nowIso, { columnId: col.id });
     delete restored.archivedAt;
-    delete restored.claim;
     const archivedCards = archivedList.filter((c) => c.id !== target.id);
     const cards = [...current.cards, restored];
     const board = await saveBoardUnlocked(ayaHome, project, current, { cards, archivedCards });
@@ -949,15 +946,7 @@ export function clearBoardColumn(
     let archivedCards = current.archivedCards ?? [];
     if (shouldArchive) {
       const nowIso = (options?.now ?? new Date()).toISOString();
-      const newlyArchived: KanbanCard[] = deleted.map((c) => {
-        const item: KanbanCard = {
-          ...c,
-          updatedAt: nowIso,
-          archivedAt: nowIso,
-        };
-        delete item.claim;
-        return item;
-      });
+      const newlyArchived = deleted.map((c) => unclaimed(c, nowIso, { archivedAt: nowIso }));
       const newlyIds = new Set(newlyArchived.map((c) => c.id.toLowerCase()));
       archivedCards = [
         ...newlyArchived,
@@ -1144,8 +1133,7 @@ export function cancelBoardCardStart(ayaHome: string, project: Pick<ProjectConfi
     const current = await loadBoardUnlocked(ayaHome, project);
     const target = current.cards.find(c => c.id === cardId);
     if (target?.claim?.paneId !== paneId || target.claim.since !== claimSince || target.claim.startup !== "reserved") return current;
-    const updated = { ...target, updatedAt: new Date().toISOString() };
-    delete updated.claim;
+    const updated = unclaimed(target, new Date().toISOString());
     if (previousAssignee) updated.assignee = previousAssignee;
     else delete updated.assignee;
     if (current.columns.some(c => c.id === previousColumn)) updated.columnId = previousColumn;
@@ -1187,11 +1175,7 @@ export function releaseBoardCard(
     if (!caller.paneId || caller.paneId !== previous.paneId) {
       await notifyTaskWithdrawal(ayaHome, project.slug, target, WITHDRAWAL_REASON.released);
     }
-    const updated: KanbanCard = {
-      ...target,
-      updatedAt: (caller.now ?? new Date()).toISOString(),
-    };
-    delete updated.claim;
+    const updated = unclaimed(target, (caller.now ?? new Date()).toISOString());
     const cards = current.cards.map((c) => (c.id === target.id ? updated : c));
     const board = await saveBoardUnlocked(ayaHome, project, current, { cards });
     notifyBoardChanged(project.slug);
@@ -1222,12 +1206,7 @@ export function releaseBoardClaimsForPane(
     const current = await loadBoardUnlocked(ayaHome, project);
     if (!current.cards.some((c) => c.claim?.paneId === paneId)) return current;
     const iso = new Date().toISOString();
-    const cards = current.cards.map((c) => {
-      if (c.claim?.paneId !== paneId) return c;
-      const updated: KanbanCard = { ...c, updatedAt: iso };
-      delete updated.claim;
-      return updated;
-    });
+    const cards = current.cards.map((c) => (c.claim?.paneId === paneId ? unclaimed(c, iso) : c));
     const board = await saveBoardUnlocked(ayaHome, project, current, { cards });
     notifyBoardChanged(project.slug);
     return board;
