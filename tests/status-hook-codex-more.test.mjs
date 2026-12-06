@@ -102,8 +102,9 @@ test("install and uninstall write through a linked config.toml and leave a link 
   writeFileSync(target, start);
   assert.equal((await codex.installStatusCodexHook()).configured, true);
   assert.equal(readFileSync(target, "utf8"), `${OURS}\n${start}`);
-  chmodSync(dirname(target), 0o500); // a read-only dotfiles dir or Nix store: nothing rejects, our line keeps its script
-  assert.equal((await codex.uninstallStatusCodexHook()).configured, true);
+  chmodSync(dirname(target), 0o500); // a read-only dotfiles dir or Nix store: Disable fails and our line keeps its script
+  await assert.rejects(codex.uninstallStatusCodexHook());
+  assert.equal((await codex.statusCodexHookStatus()).configured, true);
   chmodSync(dirname(target), 0o700);
   await codex.uninstallStatusCodexHook();
   assert.equal(readlinkSync(CONFIG), target);
