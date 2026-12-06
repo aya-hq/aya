@@ -176,6 +176,12 @@ controlTest("a pane that does not accept the text keeps the message for its inbo
   assert.equal((await t.store.unread("implementer")).length, 1);
 });
 
+controlTest("a paste of unknown outcome is not owed again, so no retry types it twice", { writePane: async () => { throw Object.assign(new Error("lost"), { code: "PTY_HOST_INPUT_UNCERTAIN" }); } }, async (t) => {
+  assert.match((await t.aya("pane-t", "send", "implementer", "hello")).stderr, /cut off while it was typed/);
+  assert.equal((await t.store.unread("implementer")).length, 0);
+  assert.equal((await t.store.annotatedLog()).at(-1).afterEnter, true, "the window shows the reason, not 'typed, Enter withheld'");
+});
+
 controlTest("the definition the user saved wins over later edits to the repo file", async (t) => {
   await t.store.saveDefinition(TEAM);
   writeFileSync(
