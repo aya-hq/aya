@@ -1,21 +1,4 @@
-/** A comment on one row of a local working-tree diff. The raw diff line and
- *  hunk are retained so it can be found again after the checkout changes. */
-export interface DiffComment {
-  id: string;
-  file: string;
-  hunk: string;
-  /** Includes the leading +, - or space that identifies the diff row. */
-  line: string;
-  newLine: number | null;
-  oldLine: number | null;
-  /** Occurrence of this exact row in its hunk; used if duplicates exist. */
-  occurrence: number;
-  checkout: string;
-  note: string;
-  createdAt: string;
-  sentAt: string | null;
-  sentTo: string | null;
-}
+import type { DiffComment } from "./types";
 
 export type DiffCommentDraft = Omit<DiffComment, "sentAt" | "sentTo"> & {
   sentAt?: null;

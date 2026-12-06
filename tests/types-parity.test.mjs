@@ -3,8 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import ts from 'typescript';
-import { readFileSync, existsSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { resolve, dirname, join } from 'node:path';
 const files = new Map();
 function source(file) {
   file = resolve(file);
@@ -63,4 +63,34 @@ test('core API, project, preset and team exports cannot drift back into copies',
     assert.ok(a.node === b.node, `${name} has distinct declarations`);
     assert.ok(a.file.includes('/shared/'), name);
   }
+});
+
+// Main's own machine shapes carry more than the bridge (probe internals); the type checker below
+// keeps each assignable to the shared type it crosses the bridge as.
+const BACKEND_PROJECTIONS = new Set(['electron/machines.ts: Machine', 'electron/machines.ts: MachineSetup', 'electron/machines.ts: MachineView', 'electron/machines-probe.ts: MachineStatus']);
+
+test('main machine projections stay assignable to their shared wire types', () => {
+  const config = ts.getParsedCommandLineOfConfigFile('electron/tsconfig.json', {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} });
+  const options = { ...config.options, composite: false, noEmit: true };
+  const check = resolve('electron/machine-wire-check.ts'), host = ts.createCompilerHost(options);
+  const text = `import type * as M from './machines'; import type * as P from './machines-probe'; import type * as W from '../shared/ipc-types';
+    export const wire: [W.Machine, W.MachineSetup, W.MachineView, W.MachineStatus] = [] as unknown as [M.Machine, M.MachineSetup, M.MachineView, P.MachineStatus];`;
+  const { getSourceFile, fileExists } = host;
+  host.getSourceFile = (file, ...rest) => resolve(file) === check ? ts.createSourceFile(file, text, ts.ScriptTarget.ES2022) : getSourceFile(file, ...rest);
+  host.fileExists = file => resolve(file) === check || fileExists(file);
+  const program = ts.createProgram([check], options, host);
+  const errors = ts.getPreEmitDiagnostics(program, program.getSourceFile(check)).map(d => ts.flattenDiagnosticMessageText(d.messageText, '\n'));
+  assert.deepEqual(errors, []);
+});
+
+test('no main or renderer module declares its own copy of a shared wire type', () => {
+  const names = new Set(shared.flatMap(file => source(file).statements
+    .filter(node => ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)).map(node => node.name.text)));
+  const copies = readdirSync('electron', { recursive: true }).map(file => join('electron', file))
+    .concat(readdirSync('src', { recursive: true }).map(file => join('src', file)))
+    .filter(file => /\.tsx?$/.test(file) && !file.endsWith('.d.ts'))
+    .flatMap(file => source(file).statements
+      .filter(node => (ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) && names.has(node.name.text))
+      .map(node => `${file}: ${node.name.text}`)).filter(copy => !BACKEND_PROJECTIONS.has(copy));
+  assert.deepEqual(copies, []);
 });

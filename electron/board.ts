@@ -1,5 +1,5 @@
-import type { KanbanCard,KanbanClaim,KanbanColumn,KanbanPriority } from '../shared/ipc-types';
-export type { KanbanCard,KanbanClaim,KanbanColumn,KanbanPriority } from '../shared/ipc-types';
+import type { BoardSnapshot,KanbanCard,KanbanClaim,KanbanColumn,KanbanPriority } from '../shared/ipc-types';
+export type { BoardSnapshot,KanbanCard,KanbanClaim,KanbanColumn,KanbanPriority } from '../shared/ipc-types';
 // Per-project Kanban board store and `aya board` CLI handler.
 //
 // Storage priority:
@@ -10,7 +10,7 @@ import { randomBytes } from "node:crypto";
 import { constants,promises as fs } from "node:fs";
 import * as path from "node:path";
 import { writeFileAtomic } from "./atomic-write";
-import { displayBoardNotices,type BoardNotice } from "./board-notices";
+import { displayBoardNotices } from "./board-notices";
 import { oneAtATime } from "./keyed-queue";
 import { inputMayHaveBeenWritten } from "./team-control";
 import { PROJECT_AYA_DIRNAME } from "./paths";
@@ -79,17 +79,6 @@ const serial = oneAtATime();
 
 /** The priorities a card accepts, lowest first; shared/board-priorities.cjs defines them. */
 export const VALID_KANBAN_PRIORITIES: readonly KanbanPriority[] = PRIORITY_VALUES;
-
-export interface BoardSnapshot {
-  version: 1;
-  projectSlug: string;
-  source: "repo" | "user";
-  filePath: string;
-  columns: KanbanColumn[];
-  cards: KanbanCard[];
-  notices?: BoardNotice[];
-  archivedCards?: KanbanCard[];
-}
 
 interface StoredBoard {
   version: 1;

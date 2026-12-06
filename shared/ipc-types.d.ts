@@ -40,9 +40,11 @@ export interface DiffComment {
   id: string;
   file: string;
   hunk: string;
+  /** Includes the leading +, - or space that identifies the diff row. */
   line: string;
   newLine: number | null;
   oldLine: number | null;
+  /** Occurrence of this exact row in its hunk; used if duplicates exist. */
   occurrence: number;
   checkout: string;
   note: string;
@@ -384,6 +386,7 @@ export type GitMutationResult =
 export interface GitChangedFile {
   status: string;
   path: string;
+  originalPath?: string;
 }
 
 
@@ -787,7 +790,9 @@ export interface HarnessSearchResult {
   hits: HarnessSearchHit[];
   coverage: {
     partial: boolean;
+    /** Oldest message timestamp examined, or the session's modified time. */
     searchedBackTo?: string;
+    /** Some messages exceeded the safe per-line search limit. */
     longMessagesSkipped?: boolean;
     cancelled?: boolean;
     /** The global hit cap stopped the search; value is the number returned. */
