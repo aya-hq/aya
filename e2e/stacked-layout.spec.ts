@@ -21,6 +21,7 @@ test("stacked layout: terminals under projects, header in the top bar, scrolling
   await expect(projects.getByTestId("railtab")).toHaveCount(1);
   const tabs = terminals.getByTestId("termtab");
   await expect(tabs).toHaveCount(2);
+  await expect(terminals.locator(".aya-stacked-boxtitle > span").first()).toHaveText("2 terminals");
   const [first, second, box1, box2] = await Promise.all([tabs.nth(0).boundingBox(), tabs.nth(1).boundingBox(), projects.boundingBox(), terminals.boundingBox()]);
   expect(second!.y).toBeGreaterThan(first!.y + first!.height - 1);
   expect(Math.abs(second!.x - first!.x)).toBeLessThan(2);
@@ -52,12 +53,14 @@ test("stacked layout: a conversation pane's header takes the top bar too", async
   try {
     const window = await app.firstWindow();
     await expect(window.locator(".aya-conversation header").getByRole("status")).toHaveText("Ready");
+    await expect(window.locator(".aya-sidebar-header > span").first()).toHaveText("1 terminal");
     await fireShortcut(app, "open-settings");
     const settings = window.locator(".aya-modal--settings");
     await expect(settings).toBeVisible();
     await settings.locator('.aya-settings-segmented[aria-label="Window layout"] button', { hasText: "Stacked" }).click();
     await window.keyboard.press("Escape");
     await expect(settings).toBeHidden();
+    await expect(window.locator(".aya-stacked-boxtitle > span").first()).toHaveText("1 terminal");
     const slotHeader = window.locator(".aya-topbar .aya-stacked-headerslot .aya-gui-header");
     await expect(slotHeader.getByText("Conversation")).toBeVisible();
     await expect(slotHeader.getByRole("button", { name: "Resume a saved conversation" })).toBeVisible();
