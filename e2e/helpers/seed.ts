@@ -79,7 +79,7 @@ export interface SeedOptions {
    *  for it: the "remote" agents keep their sessions under <root>/remote-home, out of Aya's sight. */
   remoteProject?: boolean;
   /** Start a local remote terminal host for the remote-project GUI contract. */
-  remoteTerminalHost?: "v1" | "v2";
+  remoteTerminalHost?: "v1" | "v2" | "never-ready";
   /** Files written under HOME (shell rc files, say). */
   homeFiles?: Record<string, string>;
   /** `ssh` on PATH is e2e/helpers/fake-ssh-machines.cjs: fixed probe answers per target, every call logged to
