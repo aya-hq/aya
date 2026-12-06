@@ -1,4 +1,4 @@
-import { readBufferAtMost } from "./bounded-file-read";
+import { scanJsonlTail } from "./bounded-file-read";
 // A team's per-machine state, kept out of the repo: pane ids exist on this
 // machine only, and messages may hold secrets.
 
@@ -377,42 +377,32 @@ export class TeamStore {
     return this.serial(() => fs.rm(this.file(TEAM_FILES.saved), { force: true }));
   }
 
-  /** The newest messages, from the last TEAM_LOG_READ_BYTES of the file.
-   *  A torn or hand-edited line is skipped, not fatal to the whole team. */
+  /** The newest messages, from the last TEAM_LOG_READ_BYTES of the file. A torn or hand-edited line is skipped, not
+   *  fatal to the whole team; only a missing file is an empty log: any other failure throws, as ids count on from it. */
   private async logTail(): Promise<{ entries: TeamMessage[]; size: number }> {
-    let text = "";
+    const file = this.file(TEAM_FILES.log);
+    const entries: TeamMessage[] = [];
     let size = 0;
     try {
-      const handle = await fs.open(this.file(TEAM_FILES.log), "r");
-      try {
-        ({ size } = await handle.stat());
-        // One byte early: a window starting on a line cuts at the "\n" before it, not through that line.
-        const start = Math.max(0, size - TEAM_LOG_READ_BYTES - 1);
-        const buffer = Buffer.alloc(size - start);
-        const { bytesRead } = await readBufferAtMost(handle.read.bind(handle), buffer, buffer.length, start);
-        text = buffer.subarray(0, bytesRead).toString("utf-8");
-        if (start > 0) text = text.slice(text.indexOf("\n") + 1);
-      } finally {
-        await handle.close();
-      }
-    } catch {
-      // no log yet
+      ({ size } = await fs.stat(file));
+      // One byte early: a window starting on a line cuts at the "\n" before it, not through that line.
+      await scanJsonlTail(file, (line) => {
+        try {
+          const entry = JSON.parse(line) as TeamMessage;
+          if (entry && Number.isSafeInteger(entry.id)) entries.push(entry);
+        } catch {
+          // skipped
+        }
+      }, { maxBytes: TEAM_LOG_READ_BYTES + 1 });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     }
-    const entries: TeamMessage[] = [];
-    for (const line of text.split("\n")) {
-      if (!line) continue;
-      try {
-        const entry = JSON.parse(line) as TeamMessage;
-        if (entry && Number.isSafeInteger(entry.id)) entries.push(entry);
-      } catch {
-        // skipped
-      }
-    }
-    return { entries, size };
+    return { entries: entries.reverse(), size };
   }
 
+  /** Reads show a log that cannot be read as empty; append, which numbers from it, fails instead. */
   async log(): Promise<TeamMessage[]> {
-    return (await this.logTail()).entries;
+    return (await this.logTail().catch(() => ({ entries: [] }))).entries;
   }
 
   /** `limit`: refused with SendLimitError when the sender has `count` entries (`sameText`: with this text) since
