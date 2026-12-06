@@ -975,7 +975,7 @@ function ProjectsLeftLayoutImpl({
           {stacked && (
             <div className="aya-stacked-terminals">
               <div className="aya-stacked-boxtitle">
-                <span>{visibleTerminals.length} terminals</span>
+                <span>{visibleTerminals.length} {visibleTerminals.length === 1 ? "terminal" : "terminals"}</span>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                   {kanbanToggleNode}
                   {launcherNode}

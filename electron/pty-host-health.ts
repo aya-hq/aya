@@ -104,7 +104,7 @@ export function hostWarnings(health: Omit<HostHealth, "warnings">): string[] {
   if (health.indeterminate) {
     warnings.push("The terminal host build cannot be compared: Aya could not read its current PTY runtime files. The running terminals were kept.");
   }
-  if (health.owner?.disconnected.length) warnings.push(`${health.owner.disconnected.length} terminals are disconnected from their JS host. Their native owner inventory was kept; restart explicitly to stop them.`);
+  if (health.owner?.disconnected.length) warnings.push(`${health.owner.disconnected.length} ${health.owner.disconnected.length === 1 ? "terminal is" : "terminals are"} disconnected from their JS host. Their native owner inventory was kept; restart explicitly to stop them.`);
   if (health.stale&&!health.authentication) {
     warnings.push(
       health.owner?.incompatible ? "The native PTY owner is unavailable or incompatible. Explicit recovery asks before stopping any retained processes."

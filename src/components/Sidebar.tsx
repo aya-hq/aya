@@ -415,7 +415,7 @@ function SidebarImpl({
   return (
     <nav aria-label="Terminals" className="aya-sidebar" style={{ width: sidebarWidth }}>
       <div className="aya-sidebar-header" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <span>{visibleTerminals.length} terminals</span>
+        <span>{visibleTerminals.length} {visibleTerminals.length === 1 ? "terminal" : "terminals"}</span>
         {kanbanEnabled && !projectRemote && (
           <KanbanLauncher
             projectSlug={projectId ?? null}
