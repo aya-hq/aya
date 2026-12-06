@@ -71,6 +71,17 @@ test('a recorded live PID followed by ps EAGAIN is unknown for both absent and r
   }finally{restore();client.dispose();}
  }
 });
+test('a ps miss on a pid the kernel still signals (an exiting process) is observed again; other ps failures are not',async()=>{
+ const {readProcInfoAsync}=require('../dist-electron/pty-host-registry.js'),row='Sun Dec  6 05:00:00 2026 node\n';
+ for(const read of [readProcInfo,readProcInfoAsync]){
+  let calls=0,restore=fakePs(()=>{if(calls++===0)throw Object.assign(Error('Command failed: ps'),{status:1,code:1});return row;});
+  try{assert.deepEqual(await read(process.pid),{alive:true,probeFailed:false,startTime:'Sun Dec  6 05:00:00 2026',command:'node'});assert.equal(calls,2);}finally{restore();}
+  calls=0;restore=fakePs(()=>{calls++;throw Object.assign(Error('Command failed: ps'),{status:1,code:1});});
+  try{assert.equal((await read(process.pid)).probeFailed,true);assert.equal(calls,3,'a miss that persists stays unknown');}finally{restore();}
+  calls=0;restore=fakePs(()=>{calls++;throw Object.assign(Error('spawn ps EAGAIN'),{code:'EAGAIN'});});
+  try{assert.equal((await read(process.pid)).probeFailed,true);assert.equal(calls,1);}finally{restore();}
+ }
+});
 test('absent/refused socket with a proven live record or unreadable registry never reaches startHost',async()=>{
  for(const code of ['ENOENT','ECONNREFUSED'])for(const unreadable of [false,true]){
   reset();record();let starts=0;const client=new PtyHostClient(path.resolve('dist-electron/pty-host.js')),read=fs.readdirSync;

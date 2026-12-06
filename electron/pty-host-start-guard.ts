@@ -108,6 +108,8 @@ export function hostCreationProof(directory=DEFAULT_DIRECTORY(),probe:(pid:numbe
     return proofOf(inventory,states,inventoryUnchanged(inventory));
   }catch{return {state:"unknown",hosts:inventory?proofOf(inventory,[],false).hosts:[]};}
 }
+/** How many times hostCreationPermit observes an inventory that keeps changing while it is probed. */
+const HOST_INVENTORY_READS=2;
 /** A proof whose process probes ran off the event loop, plus the cheap re-check that makes it usable at the fork. */
 export interface HostCreationPermit extends HostCreationProof {
   /** Synchronous and spawn-free (lstat/readdir only). The proof's "gone" verdicts are monotonic: a recorded
@@ -118,7 +120,7 @@ export interface HostCreationPermit extends HostCreationProof {
 /** hostCreationProof without blocking main: the same records, the same fail-closed states, each ps awaited. The
  *  answer must be confirmed with permit.confirm() immediately before the fork it permits. */
 export async function hostCreationPermit(directory=DEFAULT_DIRECTORY(),probe:(pid:number)=>ProcInfo|Promise<ProcInfo>=readProcInfoAsync,
-  ownerFile=ownerFileFor(directory),reads=2):Promise<HostCreationPermit>{
+  ownerFile=ownerFileFor(directory),reads=HOST_INVENTORY_READS):Promise<HostCreationPermit>{
   let inventory:CreationInventory;
   try{inventory=readCreationInventory(directory,ownerFile);}
   catch{const proof:HostCreationProof={state:"unknown",hosts:[]};return {...proof,confirm:()=>proof};}
