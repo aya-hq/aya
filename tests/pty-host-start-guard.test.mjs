@@ -41,6 +41,12 @@ test('a registered reader blocks creation even when there is no group-leading ho
  assert.equal(hostCreationProof(registry,()=>observation(true,'new')).state,'gone');
  assert.equal(hostCreationProof(registry,()=>observation(false,null,true)).state,'unknown');
 });
+test('a reader that removes its owner record and exits while it is probed is gone, not unknown; a record that keeps changing stays unknown',async()=>{
+ reset();fs.mkdirSync(ownerDir,{mode:0o700});fs.writeFileSync(ownerFile,JSON.stringify({jsPid:process.pid,jsStartTime:'same'}),{mode:0o600});
+ assert.equal((await hostCreationPermit(registry,()=>{fs.rmSync(ownerFile,{force:true});return observation(false,null);})).state,'gone');
+ const file=record(process.pid,'same');let writes=0;
+ assert.equal((await hostCreationPermit(registry,()=>{fs.writeFileSync(file,JSON.stringify({pid:process.pid,pgid:process.pid,startTime:'same',version:String(++writes)}));return observation(false,null);})).state,'unknown');
+});
 test('read failures, malformed/private-file failures and incomplete temporary records are unknown, never deleted',()=>{
  reset();const file=record(),read=fs.readdirSync;
  try{fs.readdirSync=(directory,...args)=>{if(directory===registry)throw Object.assign(Error('injected private read denial'),{code:'EACCES'});return read(directory,...args);};assert.equal(hostCreationProof().state,'unknown');}
