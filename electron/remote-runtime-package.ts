@@ -11,15 +11,27 @@ import type { RemoteRuntimeInstallResult } from "../shared/ipc-types";
 const exec = promisify(execFile);
 let packageFlight: Promise<{ data: Buffer; build: string }> | undefined;
 
+// Electron can read files in app.asar, but fs.cp cannot traverse its virtual directories.
+async function copyPackageTree(source: string, destination: string, include: (file: string) => boolean = () => true): Promise<void> {
+  await fs.mkdir(destination, { recursive: true });
+  for (const entry of await fs.readdir(source, { withFileTypes: true })) {
+    const file = path.join(source, entry.name);
+    if (!include(file)) continue;
+    const target = path.join(destination, entry.name);
+    if (entry.isDirectory()) await copyPackageTree(file, target, include);
+    else await fs.writeFile(target, await fs.readFile(file));
+  }
+}
+
 async function buildPackage(): Promise<{ data: Buffer; build: string }> {
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), "aya-ssh-package-"));
   const stage = path.join(temporary, "package");
   try {
     await fs.mkdir(stage);
-    await fs.cp(path.join(__dirname, "remote-runtime-assets"), stage, { recursive: true });
-    await fs.cp(__dirname, path.join(stage, "dist-electron"), { recursive: true,
-      filter: source => !source.includes(`${path.sep}remote-runtime-assets`) && !/\.(?:node|tsbuildinfo|map)$/.test(source) && !source.endsWith(".d.ts") && !source.endsWith("aya-pty-owner") });
-    await fs.cp(path.join(__dirname, "..", "shared"), path.join(stage, "shared"), { recursive: true, filter: source => !source.endsWith(".ts") });
+    await copyPackageTree(path.join(__dirname, "remote-runtime-assets"), stage);
+    await copyPackageTree(__dirname, path.join(stage, "dist-electron"),
+      source => !source.includes(`${path.sep}remote-runtime-assets`) && !/\.(?:node|tsbuildinfo|map)$/.test(source) && !source.endsWith(".d.ts") && !source.endsWith("aya-pty-owner"));
+    await copyPackageTree(path.join(__dirname, "..", "shared"), path.join(stage, "shared"), source => !source.endsWith(".ts"));
     await fs.mkdir(path.join(stage, "bin"));
     await fs.copyFile(path.join(__dirname, "..", "bin", "aya"), path.join(stage, "bin", "aya"));
     await fs.chmod(path.join(stage, "bin", "aya"), 0o700);
@@ -33,7 +45,7 @@ async function buildPackage(): Promise<{ data: Buffer; build: string }> {
         catch { /* walk to the package root */ }
         root = path.dirname(root);
       }
-      await fs.cp(root, path.join(stage, "node_modules", name), { recursive: true, filter: source => !/\.(?:map|ts)$/.test(source) });
+      await copyPackageTree(root, path.join(stage, "node_modules", name), source => !/\.(?:map|ts)$/.test(source));
     }
     const archive = path.join(temporary, "runtime.tar.gz");
     await exec("tar", [...(process.platform === "darwin" ? ["--no-xattrs", "--no-mac-metadata"] : []), "-czf", archive, "-C", stage, "."], { timeout: 30000, env: { ...process.env, COPYFILE_DISABLE: "1" } });
