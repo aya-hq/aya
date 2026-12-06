@@ -21,7 +21,7 @@ import { pathExists } from "./path-exists";
 import { AYA_HOME, EXECUTABLE_FILE_MODE } from "./paths";
 import { bundledAyaCliPath } from "./cli-path";
 import { HOOK_VIA } from "./constants";
-import { refreshInstalledScript } from "./usage-hook";
+import { refreshInstalledScript, serially } from "./usage-hook";
 import { CODEX_CONFIG_FILENAME, DEFAULT_CODEX_HOME } from "./usage-codex";
 
 /** The generated notify program, in Aya's own dir (always exists). */
@@ -122,15 +122,10 @@ export function withCodexNotify(
  *  user's own notify alone. */
 export function withoutCodexNotify(toml: string, scriptPath: string): string {
   let sawHeader = false;
-  const kept: string[] = [];
-  for (const raw of toml.split("\n")) {
-    const line = raw.trim();
-    if (line.startsWith("[")) sawHeader = true;
-    const isOurs =
-      !sawHeader && /^notify\s*=/.test(line) && namesOurScript(raw, scriptPath);
-    if (!isOurs) kept.push(raw);
-  }
-  return kept.join("\n");
+  return toml.split("\n").filter((raw) => {
+    if (raw.trim().startsWith("[")) sawHeader = true;
+    return sawHeader || !namesOurScript(raw, scriptPath); // namesOurScript checks for a notify key itself
+  }).join("\n");
 }
 
 // ---- the generated notify program -------------------------------------------
@@ -192,7 +187,7 @@ export async function statusCodexHookStatus(): Promise<CodexStatusHookStatus> {
 /** Install our notify program, unless the user already has their own notify
  *  (then we leave it and report conflict). Best-effort: a Codex home that
  *  doesn't exist yet is created so status still lights up once Codex runs. */
-export async function installStatusCodexHook(): Promise<CodexStatusHookStatus> {
+export const installStatusCodexHook = (): Promise<CodexStatusHookStatus> => serially(async () => {
   const scriptPath = STATUS_HOOK_CODEX_SCRIPT_FILE;
   const configPath = codexConfigPath();
   const merge = withCodexNotify(await readConfigToml(), scriptPath);
@@ -206,9 +201,9 @@ export async function installStatusCodexHook(): Promise<CodexStatusHookStatus> {
     await fs.chmod(scriptPath, EXECUTABLE_FILE_MODE);
   }
   return statusCodexHookStatus();
-}
+});
 
-export async function uninstallStatusCodexHook(): Promise<CodexStatusHookStatus> {
+export const uninstallStatusCodexHook = (): Promise<CodexStatusHookStatus> => serially(async () => {
   const scriptPath = STATUS_HOOK_CODEX_SCRIPT_FILE;
   const configPath = codexConfigPath();
   const toml = await readConfigToml();
@@ -217,7 +212,7 @@ export async function uninstallStatusCodexHook(): Promise<CodexStatusHookStatus>
   }
   await fs.rm(scriptPath, { force: true });
   return statusCodexHookStatus();
-}
+});
 
 /** Rewrite an ALREADY-installed Codex notify script whose content is out of
  *  date (see refreshStatusHookScript). Never installs. */

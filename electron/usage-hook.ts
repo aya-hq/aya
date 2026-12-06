@@ -270,8 +270,8 @@ export async function readSettingsFile(file: string): Promise<Record<string, unk
   }
 }
 
-// Every edit of a Claude settings file goes through this queue, or two at once drop each other's hooks; the lock file
-// orders another Aya process's edits too (Aya Dev, same HOME).
+// Every edit of a Claude settings file or of Codex's config.toml goes through this queue, or two at once drop each
+// other's hooks; the lock file orders another Aya process's edits too (Aya Dev, same HOME).
 const oneEditAtATime = oneAtATime();
 const SETTINGS_LOCK = `${CLAUDE_SETTINGS_FILE}.aya-lock`;
 export const serially = <T>(edit: () => Promise<T>): Promise<T> =>
