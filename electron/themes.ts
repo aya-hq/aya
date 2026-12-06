@@ -11,9 +11,8 @@ export type { Theme,ThemeColors,ThemesFile } from '../shared/ipc-types';
 // Stored at ~/.aya/themes.json (or ~/.aya-dev/themes.json in dev) along with
 // the user's active theme selection.
 
-import { promises as fs } from "node:fs";
 import * as plist from "plist";
-import { writeFileAtomic } from "./atomic-write";
+import { readConfigJson, replaceConfigJson } from "./atomic-write";
 import { THEMES_FILE } from "./paths";
 import { slugifyName } from "./text";
 
@@ -186,16 +185,18 @@ function isColor(s: unknown): s is string {
   return isHexColor(s) || (typeof s === "string" && RGB_COLOR.test(s));
 }
 
+/** The 16 ANSI slots in palette order (index 0-15), as every theme spells them. */
+const ANSI_KEYS = [
+  "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+  "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue",
+  "brightMagenta", "brightCyan", "brightWhite",
+] as const;
+type AnsiColors = Record<(typeof ANSI_KEYS)[number], string>;
+
 function isThemeColors(x: unknown): x is ThemeColors {
   if (typeof x !== "object" || x === null) return false;
   const r = x as Record<string, unknown>;
-  const required = [
-    "background", "foreground", "cursor",
-    "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
-    "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue",
-    "brightMagenta", "brightCyan", "brightWhite",
-  ] as const;
-  return required.every((k) => isColor(r[k]));
+  return ["background", "foreground", "cursor", ...ANSI_KEYS].every((k) => isColor(r[k]));
 }
 
 function isTheme(x: unknown): x is Theme {
@@ -210,37 +211,16 @@ function isTheme(x: unknown): x is Theme {
 }
 
 export async function loadThemes(): Promise<ThemesFile> {
-  try {
-    const raw = await fs.readFile(THEMES_FILE, "utf-8");
-    const data = JSON.parse(raw);
-    const themes = Array.isArray(data?.themes)
-      ? (data.themes as unknown[]).filter(isTheme)
-      : [];
-    if (themes.length === 0) {
-      const seed: ThemesFile = {
-        themes: [...DEFAULT_THEMES],
-        activeId: AYA_DARK.id,
-      };
-      await saveThemes(seed);
-      return seed;
-    }
-    const activeId =
-      typeof data.activeId === "string" &&
-      themes.some((t) => t.id === data.activeId)
-        ? data.activeId
-        : themes[0].id;
-    return { themes, activeId };
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
-      const seed: ThemesFile = {
-        themes: [...DEFAULT_THEMES],
-        activeId: AYA_DARK.id,
-      };
-      await saveThemes(seed);
-      return seed;
-    }
-    throw err;
+  const data = (await readConfigJson(THEMES_FILE)) as { themes?: unknown; activeId?: unknown } | null | undefined;
+  const themes = Array.isArray(data?.themes) ? (data.themes as unknown[]).filter(isTheme) : [];
+  if (themes.length === 0) {
+    // A missing file, or one with no valid theme, starts again from the built-ins.
+    const seed: ThemesFile = { themes: [...DEFAULT_THEMES], activeId: AYA_DARK.id };
+    await saveThemes(seed);
+    return seed;
   }
+  const activeId = data?.activeId;
+  return { themes, activeId: typeof activeId === "string" && themes.some((t) => t.id === activeId) ? activeId : themes[0].id };
 }
 
 export async function saveThemes(file: ThemesFile): Promise<void> {
@@ -248,10 +228,7 @@ export async function saveThemes(file: ThemesFile): Promise<void> {
     themes: file.themes.filter(isTheme),
     activeId: file.activeId,
   };
-  await writeFileAtomic(
-    THEMES_FILE,
-    JSON.stringify(sanitized, null, 2) + "\n",
-  );
+  await replaceConfigJson(THEMES_FILE, "themes", sanitized);
 }
 
 function toHex(n: number): string {
@@ -293,7 +270,6 @@ export function parseItermColors(xml: string, fallbackName: string): Theme {
   }
   const bg = colorFromItermDict(data["Background Color"]);
   const fg = colorFromItermDict(data["Foreground Color"]);
-  const cursor = colorFromItermDict(data["Cursor Color"]) ?? fg;
   if (!bg || !fg) {
     throw new Error("iTerm2 theme has no usable Background or Foreground Color");
   }
@@ -306,25 +282,10 @@ export function parseItermColors(xml: string, fallbackName: string): Theme {
     colors: {
       background: bg,
       foreground: fg,
-      cursor: cursor ?? fg,
+      cursor: colorFromItermDict(data["Cursor Color"]) ?? fg,
       cursorAccent: bg,
       selectionBackground: selection ?? undefined,
-      black: ansi[0],
-      red: ansi[1],
-      green: ansi[2],
-      yellow: ansi[3],
-      blue: ansi[4],
-      magenta: ansi[5],
-      cyan: ansi[6],
-      white: ansi[7],
-      brightBlack: ansi[8],
-      brightRed: ansi[9],
-      brightGreen: ansi[10],
-      brightYellow: ansi[11],
-      brightBlue: ansi[12],
-      brightMagenta: ansi[13],
-      brightCyan: ansi[14],
-      brightWhite: ansi[15],
+      ...(Object.fromEntries(ANSI_KEYS.map((key, i) => [key, ansi[i]])) as AnsiColors),
     },
   };
 }
@@ -340,6 +301,8 @@ function importedColor(value: string, field: string): string {
 
 /** Windows Terminal calls the magenta channels `purple` / `brightPurple`.
  *  Everything else lines up with xterm.js naming. */
+const WINDOWS_TERMINAL_NAMES: Partial<AnsiColors> = { magenta: "purple", brightMagenta: "brightPurple" };
+
 export function parseWindowsTerminalJson(
   json: string,
   fallbackName: string,
@@ -370,22 +333,7 @@ export function parseWindowsTerminalJson(
       cursor: opt("cursorColor") ?? ck("foreground"),
       cursorAccent: ck("background"),
       selectionBackground: opt("selectionBackground"),
-      black: ck("black"),
-      red: ck("red"),
-      green: ck("green"),
-      yellow: ck("yellow"),
-      blue: ck("blue"),
-      magenta: ck("purple"),
-      cyan: ck("cyan"),
-      white: ck("white"),
-      brightBlack: ck("brightBlack"),
-      brightRed: ck("brightRed"),
-      brightGreen: ck("brightGreen"),
-      brightYellow: ck("brightYellow"),
-      brightBlue: ck("brightBlue"),
-      brightMagenta: ck("brightPurple"),
-      brightCyan: ck("brightCyan"),
-      brightWhite: ck("brightWhite"),
+      ...(Object.fromEntries(ANSI_KEYS.map((key) => [key, ck(WINDOWS_TERMINAL_NAMES[key] ?? key)])) as AnsiColors),
     },
   };
 }

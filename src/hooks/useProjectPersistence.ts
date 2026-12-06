@@ -178,34 +178,30 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
           window.aya.listProjectState(),
           window.aya.listPresets(),
           window.aya.getHomeDir(),
-          window.aya.listThemes(),
-          window.aya.listSnippets(),
+          // Optional config: a broken file keeps the built-in state instead of failing every project
+          // (the config watcher treats a bad hand-edit the same way).
+          window.aya.listThemes().catch(() => null),
+          window.aya.listSnippets().catch(() => null),
         ]);
       setPresets(loadedPresets);
       setDefaultPresets(loadedPresets);
-      setSnippets(loadedSnippets);
+      if (loadedSnippets) setSnippets(loadedSnippets);
       setHomeDir(home);
-      setThemes(loadedThemes.themes);
-      setActiveThemeId(loadedThemes.activeId);
+      if (loadedThemes) {
+        setThemes(loadedThemes.themes);
+        setActiveThemeId(loadedThemes.activeId);
+      }
 
       const fallbackPreset = loadedPresets[0] ?? BUILTIN_SHELL;
 
       // Auto-add a shell tab to projects that have none (and persist).
-      const seededProjects: ProjectConfig[] = [];
-      for (const project of loadedProjects) {
-        if (project.tabs.length === 0) {
-          const shellTab: WorkingTab = {
-            id: uuid(),
-            presetId: fallbackPreset.id,
-            name: defaultTabName(fallbackPreset),
-          };
-          const updated = { ...project, tabs: [shellTab] };
-          seededProjects.push(updated);
-          void window.aya.updateProject(updated);
-        } else {
-          seededProjects.push(project);
-        }
-      }
+      const seededProjects = loadedProjects.map((project) => {
+        if (project.tabs.length > 0) return project;
+        const shellTab: WorkingTab = { id: uuid(), presetId: fallbackPreset.id, name: defaultTabName(fallbackPreset) };
+        const updated = { ...project, tabs: [shellTab] };
+        void window.aya.updateProject(updated);
+        return updated;
+      });
       setAllProjects(seededProjects);
       const seededSlugs = new Set(seededProjects.map((p) => p.slug));
       const order =
@@ -286,6 +282,9 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
         if (dirChecks[i]) {
           // Dir exists — hydrate terminals normally.
           hydrateProjectTerminals(project, project.directory);
+          void window.aya.getGitInfo(project.directory).then((info) => {
+            setGit((g) => mergeGitInfo(g, project.directory, info));
+          });
         } else {
           // Missing dir — defer hydration until the user decides.
           queue.push({
@@ -297,25 +296,10 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
       }
       setMissingDirQueue(queue);
 
+      // An explicit `aya <dir>` launch still wins over the saved selection.
       const cwdProject = openProjects.find((p) => p.directory === cwd);
-      if (cwdProject) {
-        // An explicit `aya <dir>` launch still wins over the saved selection.
-        setActiveProjectId(cwdProject.slug);
-      } else if (savedActiveProject && openSlugSet.has(savedActiveProject)) {
-        setActiveProjectId(savedActiveProject);
-      } else if (openProjects.length > 0) {
-        setActiveProjectId(openProjects[0].slug);
-      } else {
-        setActiveProjectId(null);
-      }
-
-      for (const p of openProjects) {
-        if (!p.remote && dirChecks[openProjects.indexOf(p)]) {
-          void window.aya.getGitInfo(p.directory).then((info) => {
-            setGit((g) => mergeGitInfo(g, p.directory, info));
-          });
-        }
-      }
+      const savedOpen = savedActiveProject && openSlugSet.has(savedActiveProject) ? savedActiveProject : null;
+      setActiveProjectId(cwdProject?.slug ?? savedOpen ?? openProjects[0]?.slug ?? null);
 
       // Bootstrap fully resolved — flip didBootstrap. The drain runs in a
       // separate useEffect keyed on didBootstrap, which fires AFTER React
