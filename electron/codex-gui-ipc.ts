@@ -366,7 +366,8 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     if (action === 'models') return entry.session.models();
     if (action === 'skills') return entry.session.skills ? entry.session.skills() : [];
     if (action === 'prompt-suggestions') { entry.session.setPromptSuggestions?.(value); return; }
-    if (action === 'steer') return entry.session.steer(value);
+    // A steer sent while a send's snapshots are still being taken goes into the turn that send starts.
+    if (action === 'steer') { await Promise.all(startingSends.get(key) ?? []); return entry.session.steer(value); }
     if (action === 'set-permission-mode') {
       const mode = parseGuiPermissionMode(value);
       if (!mode || !entry.session.setPermissionMode || !guiPermissionModes(entry.agent).length) throw Error('This agent cannot change its permission mode in the conversation');

@@ -28,7 +28,8 @@ const electron = {
 const load = Module._load;
 Module._load = function (request, ...rest) { return request === "electron" ? electron : load.call(this, request, ...rest); };
 const opened = [];
-require("../dist-electron/codex-gui-ipc.js").registerCodexGuiIpc(async (url) => void opened.push(url), () => null);
+const { isGuiSessionBusy, registerCodexGuiIpc } = require("../dist-electron/codex-gui-ipc.js");
+registerCodexGuiIpc(async (url) => void opened.push(url), () => null);
 Module._load = load;
 // The fake agents stop as on a quit.
 test.after(() => quit.forEach((fn) => fn({ defaultPrevented: false })));
@@ -139,6 +140,16 @@ test("a connected pane: what each action answers", async () => {
   const detached = await call(id, "detach-for-terminal", { prompt: "draft" });
   assert.equal(typeof detached.threadId, "string");
   assert.deepEqual(await answer(id, "models"), { error: "Panel is disconnected" });
+});
+
+test("a steer sent right after a send goes into the turn that send starts, not before it", async () => {
+  const id = "steer-early";
+  await call(id, "connect", { cwd, configDir: undefined, agent: "codex", unsafeMode: false, permissionMode: undefined, promptSuggestions: false });
+  const sending = call(id, "send", { text: "wait", attachmentIds: [] });
+  assert.equal(isGuiSessionBusy(id), true, "busy for Quit while the send's snapshots are taken");
+  assert.deepEqual(await answer(id, "steer", "more"), { result: { turnId: "turn" } });
+  await sending;
+  await call(id, "interrupt");
 });
 
 test("a connected pane switched to another conversation is closed; close and retain keep their answers", async () => {
