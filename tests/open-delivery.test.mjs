@@ -122,7 +122,7 @@ test("a destroyed window rejects at once", async () => {
   assert.deepEqual(sent, []);
 });
 
-test("an open the page never confirmed is sent again after its next load, a confirmed one is not", async () => {
+test("an open the page never confirmed is sent again after its next load; a confirmed directory is not, though an earlier open of it failed", async () => {
   const { confirmOpen, replayOpensOnLoad } = await import("../dist-electron/open-delivery.js");
   const w = fakeWindow();
   replayOpensOnLoad(w.win);
@@ -132,7 +132,7 @@ test("an open the page never confirmed is sent again after its next load, a conf
   confirmOpen(w.win.webContents, "/a");
   w.sent.length = 0;
   w.finishLoad();
-  assert.deepEqual(w.sent, [["open-project", "/b"], ["open-project", "/a"]]);
+  assert.deepEqual(w.sent, [["open-project", "/b"]]);
   confirmOpen(w.win.webContents, "/b");
   confirmOpen(w.win.webContents, "/a");
   w.sent.length = 0;
