@@ -21,6 +21,8 @@ import { projectBaseCwd,tabFromTerminal } from "../worktree";
 
 // Debounce for the single project-state disk writer (the #18 race fix).
 const PROJECT_STATE_SAVE_DEBOUNCE_MS = 150;
+// How long a failed save of a project's sessions waits before it is tried again.
+const PROJECT_SESSION_SAVE_RETRY_MS = 1_000;
 
 type StateSetter<T> = Dispatch<SetStateAction<T>>;
 
@@ -368,39 +370,41 @@ interface ProjectSessionPersistenceOptions {
   terminals: Record<string, TerminalState>;
   didBootstrap: boolean;
   terminalsRef: RefObject<Record<string, TerminalState>>;
-  persistProject: (slug: string, nextTerminals: Record<string, TerminalState>) => void;
+  persistProject: (slug: string, nextTerminals: Record<string, TerminalState>) => Promise<void>;
+}
+
+/** Saves each project whose sessions changed. `saved` holds the signature of a save that succeeded or is under
+ *  way; a failed one is forgotten, so the run after `retry` saves it again. */
+export function saveChangedSessions(saved: Map<string, string>, terminals: Record<string, TerminalState>, persist: (slug: string) => Promise<void>, retry: () => void) {
+  const slugs = new Set(
+    Object.values(terminals)
+      .filter((t) => t.sessionId || t.sharedDir || t.interfaceMode)
+      .map((t) => t.projectSlug),
+  );
+  for (const slug of saved.keys()) if (!slugs.has(slug)) saved.delete(slug);
+  for (const slug of slugs) {
+    const signature = Object.values(terminals).filter(t => t.projectSlug === slug).map(t => `${t.id}:${t.sessionId || ''}:${t.sharedDir === true}:${t.interfaceMode || ''}`).sort().join('\n');
+    if (saved.get(slug) === signature) continue;
+    saved.set(slug, signature);
+    persist(slug).catch((error) => {
+      if (saved.get(slug) === signature) saved.delete(slug);
+      console.error("Could not save the project's sessions", error);
+      retry();
+    });
+  }
 }
 
 // Called at the original session effect's position, after terminal subscriptions.
-export function useProjectSessionPersistence(options: ProjectSessionPersistenceOptions) {
-  const initial = useRef(options);
-  const { terminals, didBootstrap, persistProject } = options;
-
+export function useProjectSessionPersistence({ terminals, didBootstrap, terminalsRef, persistProject }: ProjectSessionPersistenceOptions) {
   // A session id or sharedDir mark arrives while a terminal is already running,
   // so it needs its own persist trigger - the others (launch, rename, close) may
   // never fire again before the app quits, and an unsaved one means the next
   // restore may fall back to "latest session".
   const savedSessionSignatures = useRef(new Map<string, string>());
-  const sessionIdSignature = Object.values(terminals)
-    .filter((t) => t.sessionId || t.sharedDir || t.interfaceMode)
-    .map((t) => `${t.id}:${t.sessionId}:${t.sharedDir}:${t.interfaceMode}`)
-    .sort()
-    .join("\n");
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (!didBootstrap || !sessionIdSignature) return;
-    const { terminalsRef } = initial.current;
-    const slugs = new Set(
-      Object.values(terminalsRef.current)
-        .filter((t) => t.sessionId || t.sharedDir || t.interfaceMode)
-        .map((t) => t.projectSlug),
-    );
-    for (const slug of savedSessionSignatures.current.keys()) if (!slugs.has(slug)) savedSessionSignatures.current.delete(slug);
-    for (const slug of slugs) {
-      const signature = Object.values(terminalsRef.current).filter(t => t.projectSlug === slug).map(t => `${t.id}:${t.sessionId || ''}:${t.sharedDir === true}:${t.interfaceMode || ''}`).sort().join('\n');
-      if (savedSessionSignatures.current.get(slug) === signature) continue;
-      savedSessionSignatures.current.set(slug, signature);
-      persistProject(slug, terminalsRef.current);
-    }
-  }, [sessionIdSignature, didBootstrap, persistProject]);
-
+    if (!didBootstrap) return;
+    saveChangedSessions(savedSessionSignatures.current, terminalsRef.current, (slug) => persistProject(slug, terminalsRef.current),
+      () => window.setTimeout(() => setRetry((n) => n + 1), PROJECT_SESSION_SAVE_RETRY_MS));
+  }, [terminals, didBootstrap, persistProject, terminalsRef, retry]);
 }
