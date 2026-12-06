@@ -2,6 +2,7 @@ import { releaseSpawn } from "../spawnSession";
 import { PRESET_ID_BOARD } from "../preset-ids";
 import {
   useCallback,
+  useRef,
   type Dispatch,
   type RefObject,
   type SetStateAction,
@@ -257,22 +258,29 @@ export function useProjectActions({
   /** Move a project (its tab + running terminals) to another Aya window, or
    *  tear it out into a new one. Local projects only for now - a remote
    *  project's directory lives on the remote host, so the adopt-by-directory
-   *  flow can't resolve it there. */
+   *  flow can't resolve it there. The project stays here until the target
+   *  window has saved it, so a failed move loses nothing. */
+  const movingSlugs = useRef(new Set<string>());
   const moveProjectToWindow = useCallback(
     (slug: string, target: number | "new", at?: { x: number; y: number }) => {
       const project = projectsRef.current.find((p) => p.slug === slug);
-      if (!project || project.remote) return;
-      // Chrome semantics: a window that loses its last tab closes itself.
-      // Without this the emptied window lingers (often hidden behind another)
-      // and keeps showing up as a phantom "Move to window…" target.
-      const emptiesThisWindow =
-        projectsRef.current.filter((p) => p.slug !== slug).length === 0;
-      releaseProject(slug);
-      void window.aya
-        .adoptProjectInWindow(project.directory, target, at)
-        .then(() => {
+      // A project already on its way waits for that move to finish.
+      if (!project || project.remote || movingSlugs.current.has(slug)) return;
+      movingSlugs.current.add(slug);
+      void window.aya.adoptProjectInWindow(project.directory, target, at).then(
+        () => {
+          // Chrome semantics: a window that loses its last tab closes itself.
+          // Without this the emptied window lingers (often hidden behind another)
+          // and keeps showing up as a phantom "Move to window…" target.
+          const emptiesThisWindow = projectsRef.current.every((p) => p.slug === slug);
+          releaseProject(slug);
           if (emptiesThisWindow) void window.aya.closeWindow();
-        });
+        },
+        (error) => {
+          console.warn(`[aya] could not move ${project.directory} to another window:`, error);
+          window.alert(`Aya could not move ${project.name} to the other window, so it stays here.`);
+        },
+      ).finally(() => movingSlugs.current.delete(slug));
     },
     [releaseProject, projectsRef],
   );
