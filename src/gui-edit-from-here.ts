@@ -1,9 +1,9 @@
 // "Edit from here": which earlier user messages can be rewound to, and where the agent resumes.
+import type { GuiEditTarget as EditTarget } from '../shared/gui-actions.cjs';
 
 /** Recorded on a sent user message: the agent's ids for it, Claude's transcript head after its turn, a workspace snapshot. */
 export interface EditInfo { prompt?: string; claudeUser?: string; claudeHead?: string; codexTurn?: string; snapshot?: string }
 export interface EditableMessage { id: string; type: string; text: string; delivery?: string; edit?: EditInfo }
-export interface EditTarget { claudeUser?: string; codexTurn?: string; resumeAt?: string | null; snapshot?: string }
 export interface EditPlan { messageId: string; prompt: string; target: EditTarget; removed: number }
 
 const isSteer = (m: EditableMessage) => m.type === 'user' && !m.edit && m.text.startsWith('↳ ');

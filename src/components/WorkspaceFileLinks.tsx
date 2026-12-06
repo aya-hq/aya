@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { createPortal } from 'react-dom';
 import { useModalFocus } from './useModalFocus';
 import { ipcMessage } from './use-async-action';
-interface Preview { path: string; line: number; firstLine: number; totalLines: number; lines: string[] }
+import type { GuiFilePreview as Preview } from '../../shared/gui-actions.cjs';
 const FileLinks = createContext<((href: string) => void) | null>(null);
 export const useWorkspaceFileLink = () => useContext(FileLinks);
 export function WorkspaceFileLinks({ terminalId, hidden = false, children }: { terminalId: string; hidden?: boolean; children: ReactNode }) {
@@ -17,7 +17,7 @@ export function WorkspaceFileLinks({ terminalId, hidden = false, children }: { t
     setRequest({ href });
     const api = window.ayaGui;
     void (api ? api.invoke(terminalId, 'read-linked-file', href) : Promise.reject(Error('File previews require the desktop app'))).then(
-      value => { if (generation.current === current) setRequest({ href, preview: value as Preview }); },
+      value => { if (generation.current === current) setRequest({ href, preview: value }); },
       error => { if (generation.current === current) setRequest({ href, error: ipcMessage(error) }); },
     );
   }, [terminalId]);
