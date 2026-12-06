@@ -482,6 +482,7 @@ test("main installs the router before app windows and all Electron e2e launches 
   const fixtures = readFileSync(join(root, "e2e/fixtures.ts"), "utf8");
   // Each part matches inside one function body: nothing in it crosses a line that closes a function.
   assert.match(fixtures, /function headlessLaunch\((?:(?!\n})[^])*?args\[0\] = join\(APP_ROOT, "e2e", "helpers", "headless-main\.cjs"\)/);
+  assert.match(fixtures, /function headlessLaunch\((?:(?!\n})[^])*?refuseUnsafeLaunch\(env\)/, "every launch must refuse the account's HOME and visible windows");
   for (const launch of ["launchE2eElectron", "spawnE2eElectron"]) assert.match(fixtures, new RegExp(`export function ${launch}\\((?:(?!\\n})[^])*?headlessLaunch\\(`), `${launch} must go through headlessLaunch`);
   const routerSpec = readFileSync(join(root, "e2e/headless-ui-router.spec.ts"), "utf8");
   assert.match(routerSpec, /BrowserWindow\.getAllWindows\(\)\[0\][\s\S]*?window\.show\(\)/, "the probe must call show on Aya's real main window");
