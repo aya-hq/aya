@@ -480,8 +480,9 @@ test("main installs the router before app windows and all Electron e2e launches 
   assert.deepEqual(direct, [], "all direct Electron launches must go through launchE2eElectron");
   assert.deepEqual(electronSpawns, [], "Electron binary subprocesses must go through spawnE2eElectron");
   const fixtures = readFileSync(join(root, "e2e/fixtures.ts"), "utf8");
-  assert.match(fixtures, /export function launchE2eElectron[\s\S]*?args\[0\] = join\(APP_ROOT, "e2e", "helpers", "headless-main\.cjs"\)/);
-  assert.match(fixtures, /export function spawnE2eElectron[\s\S]*?args\[0\] = join\(APP_ROOT, "e2e", "helpers", "headless-main\.cjs"\)/);
+  // Each part matches inside one function body: nothing in it crosses a line that closes a function.
+  assert.match(fixtures, /function headlessLaunch\((?:(?!\n})[^])*?args\[0\] = join\(APP_ROOT, "e2e", "helpers", "headless-main\.cjs"\)/);
+  for (const launch of ["launchE2eElectron", "spawnE2eElectron"]) assert.match(fixtures, new RegExp(`export function ${launch}\\((?:(?!\\n})[^])*?headlessLaunch\\(`), `${launch} must go through headlessLaunch`);
   const routerSpec = readFileSync(join(root, "e2e/headless-ui-router.spec.ts"), "utf8");
   assert.match(routerSpec, /BrowserWindow\.getAllWindows\(\)\[0\][\s\S]*?window\.show\(\)/, "the probe must call show on Aya's real main window");
   assert.doesNotMatch(readFileSync(join(root, "electron/preload.ts"), "utf8"), /probeVisibleWindow/);
