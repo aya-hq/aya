@@ -1,5 +1,5 @@
 import { useModalFocus } from './useModalFocus';
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { closeFromBackdropClick, markBackdropMouseDown } from "./modal-backdrop";
 
 interface Props {
@@ -23,7 +23,10 @@ export function MissingDirModal({
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const createRef = useRef<HTMLButtonElement>(null);
   useModalFocus(dialogRef, onClose, { blocked: creating });
+  // The button was disabled while it ran, so focus fell out of the dialog: a failure puts it back.
+  useEffect(() => { if (error) createRef.current?.focus(); }, [error]);
 
   const handleCreate = async () => {
     setCreating(true);
@@ -31,7 +34,10 @@ export function MissingDirModal({
     try {
       await onCreate();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      // The raw IPC error goes to the console; the dialog says only whether permission was the cause.
+      console.error("Aya could not create the project folder:", err);
+      const denied = /\b(EACCES|EPERM):/.test(String(err));
+      setError(`${denied ? "Aya doesn't have permission to create this folder" : "Aya could not create this folder"}. Choose Use home for now, or create the folder and choose Create folder again.`);
       setCreating(false);
     }
   };
@@ -57,8 +63,8 @@ export function MissingDirModal({
         <div className="aya-modal-hint aya-modal-hint--path">{homeDir}</div>
 
         {error && (
-          <div className="aya-settings-errors" style={{ marginTop: 12 }}>
-            Couldn't create: {error}
+          <div role="alert" className="aya-settings-errors" style={{ marginTop: 12 }}>
+            {error}
           </div>
         )}
 
@@ -71,6 +77,7 @@ export function MissingDirModal({
             Use home for now
           </button>
           <button
+            ref={createRef}
             className="aya-modal-btn aya-modal-btn--primary"
             onClick={handleCreate}
             disabled={creating}
