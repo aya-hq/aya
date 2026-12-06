@@ -45,7 +45,10 @@ export function useOpenQueue(didBootstrap: boolean) {
     void openProjectRef.current(dir).then(() => {
       unsavedOpensRef.current.push(dir);
       setUnsavedOpensTick((tick) => tick + 1);
-    }, (err) => console.warn(`[aya] could not open ${dir}:`, err)).finally(() => {
+    }, (err) => {
+      console.warn(`[aya] could not open ${dir}:`, err);
+      window.aya.openProjectFailed(dir);
+    }).finally(() => {
       setOpenQueue((queue) => queue.slice(1));
     });
   }, [didBootstrap, openQueue]);

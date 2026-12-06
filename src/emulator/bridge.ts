@@ -695,6 +695,7 @@ export function createEmulatorAya(scenario: EmScenario): AyaApi {
     onShortcut: noopSubscription,
     onOpenProject: noopSubscription,
     openProjectDone: () => {},
+    openProjectFailed: () => {},
 
     // web sharing (Settings-only)
     webStatus: noopAsync,

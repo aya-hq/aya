@@ -315,6 +315,7 @@ export function createWebAya(transport: WebTransport): AyaApi {
 
     onOpenProject: on("open-project"),
     openProjectDone: () => {},
+    openProjectFailed: () => {},
 
     webStatus: inv("web:status"),
     configureWeb: inv("web:configure"),

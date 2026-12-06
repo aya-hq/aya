@@ -358,6 +358,7 @@ const api: AyaApi = {
 
   onOpenProject: (handler) => openProjects.subscribe(handler),
   openProjectDone: (directory) => ipcRenderer.send("open-project:done", directory),
+  openProjectFailed: (directory) => ipcRenderer.send("open-project:failed", directory),
 
   webStatus: () => ipcRenderer.invoke("web:status"),
   configureWeb: (req) => ipcRenderer.invoke("web:configure", req),
