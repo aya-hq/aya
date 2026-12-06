@@ -208,7 +208,8 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     if (action === 'adopt-terminal-session') {
       if (sessions.has(key)) throw Error('Close the current connection before switching');
       panels.forget(key);
-      const saved = await loadConversation(id, { lazyArtifacts: true }).catch(() => null);
+      // Only a missing file is no history (null); one that fails to load throws here, so it is never saved over.
+      const saved = await loadConversation(id, { lazyArtifacts: true });
       // What the terminal presented with `aya present` shows in the Conversation's artifact drawer.
       const snapshot = withTerminalArtifacts(
         await adoptTerminalSession({ cwd: value.cwd, configDir: value.configDir, agent: normalizeGuiAgent(value.agent), sessionId: value.sessionId, command: value.command }, saved),
