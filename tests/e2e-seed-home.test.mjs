@@ -64,6 +64,7 @@ const HOSTILE = {
   ELECTRON_RUN_AS_NODE: "1",
   AYA_DEV: "1",
   AYA_HOME: "/Users/real/.aya",
+  ZDOTDIR: "/Users/real/.zsh",
 };
 
 test("appEnv: a hostile runner env reaches the app only inside the seeded root", () => {
@@ -75,10 +76,31 @@ test("appEnv: a hostile runner env reaches the app only inside the seeded root",
       assert.ok(env[key]?.startsWith(seeded.root + "/"), `${key}=${env[key]} is outside ${seeded.root}`);
     }
     assert.equal(env.PATH, "/usr/bin");
-    assert.ok(!("ELECTRON_RUN_AS_NODE" in env) && !("AYA_DEV" in env));
+    assert.ok(!("ELECTRON_RUN_AS_NODE" in env) && !("AYA_DEV" in env) && !("ZDOTDIR" in env));
   } finally {
     rmSync(seeded.root, { recursive: true, force: true });
   }
+});
+
+test("appEnv: a launchEnv replaced without HOME keeps the seed's home; a HOME or ZDOTDIR it sets in the root wins", () => {
+  const { seedEnv, appEnv } = seedModule();
+  const seeded = seedEnv({});
+  try {
+    assert.equal(appEnv({ ...seeded, launchEnv: { AYA_E2E_CODEX_BIN: "/bin/true" } }, HOSTILE).HOME, join(seeded.root, "home"));
+    const own = { HOME: join(seeded.root, "cli-home"), ZDOTDIR: join(seeded.root, "zsh") };
+    const env = appEnv({ ...seeded, launchEnv: own }, HOSTILE);
+    assert.deepEqual([env.HOME, env.ZDOTDIR], [own.HOME, own.ZDOTDIR]);
+  } finally {
+    rmSync(seeded.root, { recursive: true, force: true });
+  }
+});
+
+test("refuseUnsafeLaunch: a launch with no HOME or the runner's HOME is refused", () => {
+  const { refuseUnsafeLaunch } = seedModule();
+  const launch = { AYA_E2E_RUN: "1", AYA_E2E_HEADLESS: "1" };
+  assert.throws(() => refuseUnsafeLaunch(launch, HOSTILE), /seeded HOME/);
+  assert.throws(() => refuseUnsafeLaunch({ ...launch, HOME: HOSTILE.HOME }, HOSTILE), /seeded HOME/);
+  assert.doesNotThrow(() => refuseUnsafeLaunch({ ...launch, HOME: "/private/tmp/aya-e2e-x/home" }, HOSTILE));
 });
 
 test("appEnv: config dirs the runner never set stay unset", () => {
