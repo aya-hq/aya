@@ -106,6 +106,25 @@ for (const reloadAfterMs of [0, 150]) {
   });
 }
 
+// A replayed open after a reload: the old page's create of the directory reached main after the new page read the
+// project list, so this page's create fails on the name. Main's create is made to fail that way after creating it.
+test(`an open whose create says "already exists" opens main's project for that directory`, async ({ app, window, seeded }) => {
+  const [dir] = makeDirs(seeded.root, 1);
+  await expect(tabNames(window)).toHaveText(["e2e"]);
+  await app.evaluate(({ ipcMain }) => {
+    const create = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => Promise<unknown>> })._invokeHandlers.get("projects:create")!;
+    ipcMain.removeHandler("projects:create");
+    ipcMain.handle("projects:create", async (...args) => {
+      await create(...args);
+      throw new Error('Project "burst-0" already exists.');
+    });
+  });
+  await sendControl(seeded.ayaHome, { type: "open", path: dir });
+  await expect(tabNames(window)).toHaveText(["e2e", "burst-0"]);
+  // The old page never gave that project its first tab: the open adds the shell.
+  await waitForShellReady(window);
+});
+
 /** Time for the page to save a project change and confirm it to main. */
 const SAVE_SETTLE_MS = 1_000;
 
