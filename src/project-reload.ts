@@ -111,6 +111,7 @@ export function recentMenuProjects(
   return all.filter((p) => {
     const path = compactDir(p.directory, homeDir);
     return (
+      [p.remote?.label, p.remote?.sshTarget, p.remote?.directory, p.remote ? "" : "Local"].some(value => value?.toLowerCase().includes(q)) ||
       p.name.toLowerCase().includes(q) ||
       path.toLowerCase().includes(q) ||
       p.directory.toLowerCase().includes(q)

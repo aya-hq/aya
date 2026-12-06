@@ -527,6 +527,8 @@ export function createEmulatorAya(scenario: EmScenario): AyaApi {
     createRemoteProject: noopAsync,
     listRemoteDirectory: noopAsync,
     createRemoteDirectory: noopAsync,
+    remoteProjectCatalog: async () => [],
+    resolveRemoteProject: async () => { throw new Error("Remote project discovery requires Aya desktop."); },
     listRemotePresets: async () => [] as never,
     checkRemoteHealth: noopAsync,
     listRemoteConnections: async () => [],

@@ -1,6 +1,7 @@
 // Remote IPC: directories, presets, health and projects on another computer over ssh, and the machines the status
 // bar and Settings > Compute manage (the same functions `aya machines` runs).
 
+import { createProjectCatalog } from "../remote-project-catalog";
 import * as os from "node:os";
 import type { IpcMain } from "electron";
 import { listProjects } from "../config";
@@ -28,6 +29,25 @@ export interface RemoteIpcDeps {
 
 export function registerRemoteIpc(deps: RemoteIpcDeps): void {
   const { ipcMain } = deps;
+  const catalog = createProjectCatalog(target => runRemoteRequest(target, null));
+  ipcMain.handle("remote:project-catalog", async () => {
+    const saved = listRemoteConnections(deps.ayaHome);
+    const targets = new Map(saved.map(c => [c.sshTarget, c.label]));
+    for (const { remote } of await listProjects()) {
+      if (remote && !targets.has(remote.sshTarget) && !remoteConnection(remote.sshTarget, deps.ayaHome)?.hidden) {
+        targets.set(remote.sshTarget, remote.label);
+      }
+    }
+    return catalog(targets);
+  });
+  ipcMain.handle("remote:resolve-project", async (_event, target: unknown, id: unknown, path: unknown) => {
+    const directory = requireString(path, "remote:resolve-project.directory");
+    const hostId = requireString(id, "remote:resolve-project.hostId");
+    const { host, presets, projects } = await runRemoteRequest(requireString(target, "remote:resolve-project.target"), null);
+    const project = projects.find(p => !p.remote && p.directory === directory);
+    if (host.id !== hostId || !project) throw new Error("This project is no longer available on that host.");
+    return { host, presets, project };
+  });
   const selectedProfiles = async (raw: unknown) => {
     if (!Array.isArray(raw) || !raw.length || raw.length > 32 || raw.some(id => typeof id !== "string" || id.length > 128) || new Set(raw).size !== raw.length) throw new Error("Select between 1 and 32 distinct agent presets.");
     const presets = await listPresets();

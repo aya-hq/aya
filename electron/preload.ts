@@ -136,6 +136,8 @@ const api: AyaApi = {
     ipcRenderer.invoke("remote:list-directory", sshTarget, directory),
   createRemoteDirectory: (sshTarget, directory) =>
     ipcRenderer.invoke("remote:create-directory", sshTarget, directory),
+  remoteProjectCatalog: () => ipcRenderer.invoke("remote:project-catalog"),
+  resolveRemoteProject: (target, hostId, directory) => ipcRenderer.invoke("remote:resolve-project", target, hostId, directory),
   listRemotePresets: (sshTarget) =>
     ipcRenderer.invoke("remote:list-presets", sshTarget),
   checkRemoteHealth: (sshTarget) =>

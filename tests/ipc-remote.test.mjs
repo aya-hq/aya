@@ -29,6 +29,8 @@ test("registers exactly the remote and machines channels", () => {
     "remote:create-directory",
     "remote:create-project",
     "remote:health",
+    "remote:project-catalog",
+    "remote:resolve-project",
     "remote:connections",
     "remote:forget",
     "remote:install",

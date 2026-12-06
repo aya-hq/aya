@@ -13,6 +13,12 @@ Use a normal SSH alias or `user@host`. Previously connected hosts are saved;
 choosing one in the project picker connects and opens its directory browser.
 Opening a saved project reattaches its host-owned terminal IDs.
 
+**Recent projects** shows the host and directory for each project. Search by
+project name, SSH target, host label, or path to open a project from a saved Aya
+host, including one you have never opened on this computer. Aya refreshes the
+catalog about every five minutes while a workspace is open. An unavailable
+host keeps its last results for the current Aya session.
+
 **Prepare machine** installs a headless runtime under
 `~/.aya/remote-runtime/<package-checksum>` and a user service named
 `aya-remote-<client-id>.service`. It needs Linux, Node.js 24 or 26, a C compiler,

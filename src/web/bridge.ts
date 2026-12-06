@@ -159,6 +159,8 @@ export function createWebAya(transport: WebTransport): AyaApi {
     createRemoteProject: inv("projects:create-remote"),
     listRemoteDirectory: inv("remote:list-directory"),
     createRemoteDirectory: inv("remote:create-directory"),
+    remoteProjectCatalog: inv("remote:project-catalog"),
+    resolveRemoteProject: inv("remote:resolve-project"),
     listRemotePresets: inv("remote:list-presets"),
     checkRemoteHealth: inv("remote:health"),
     listRemoteConnections: async () => [],
