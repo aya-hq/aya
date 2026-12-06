@@ -292,8 +292,7 @@ const writeSettings = (file: string, settings: Settings) => writeFileAtomic(file
 /** The executable `script` first, so no settings file ever points at one not there yet, then each settings file
  *  through `change`. */
 export async function installClaudeHook(script: string, source: string, change: (s: Settings, dir: string) => Settings) {
-  await writeFileAtomic(script, source);
-  await fs.chmod(script, EXECUTABLE_FILE_MODE);
+  await writeFileAtomic(script, source, EXECUTABLE_FILE_MODE);
   for (const dir of await claudeConfigDirs()) {
     const file = settingsFileForConfigDir(dir);
     await writeSettings(file, change(await readSettingsFile(file), dir));
@@ -352,8 +351,7 @@ export async function refreshInstalledScript(file: string, source: string): Prom
     return;
   }
   if (current === source) return;
-  await writeFileAtomic(file, source);
-  await fs.chmod(file, EXECUTABLE_FILE_MODE);
+  await writeFileAtomic(file, source, EXECUTABLE_FILE_MODE);
 }
 
 /** At launch: an installed, out-of-date script is rewritten and a leftover endpoint Stop hook from an older build

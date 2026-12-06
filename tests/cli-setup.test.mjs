@@ -157,8 +157,9 @@ test("writing a shim chmods before rename and replaces a symlink without touchin
     t.mock.method(fs, name, async (...args) => { calls.push([name, ...args]); return fn(...args); });
   }
   await writeCliShim(x.target, x.dead);
-  const tmp = `${x.target}.aya-${process.pid}.tmp`;
-  assert.deepEqual(calls, [["writeFile", tmp, x.dead, { mode: 0o755 }], ["chmod", tmp, 0o755], ["rename", tmp, x.target]]);
+  const tmp = calls[0][1];
+  assert.match(tmp, new RegExp(`^${x.target}\\.${process.pid}\\.[0-9a-f]{8}\\.tmp$`));
+  assert.deepEqual(calls, [["writeFile", tmp, x.dead, { mode: 0o755, flag: "wx" }], ["chmod", tmp, 0o755], ["rename", tmp, x.target]]);
   assert.equal(lstatSync(x.target).isSymbolicLink(), false);
   assert.equal(readFileSync(original, "utf8"), "user content");
   assert.equal(statSync(x.target).mode & 0o777, 0o755);
@@ -209,7 +210,7 @@ test("install writes the target, rewrites stable copies, removes managed copies 
     t.mock.method(fs, name, async (...args) => { effects.push([name, name === "rename" ? args[1] : args[0]]); return fn(...args); });
   }
   const status = await x.cli.installCli();
-  assert.deepEqual(effects, [["mkdir", x.local], ["rename", x.target], ["rename", stable], ["rm", managed]]);
+  assert.deepEqual(effects, [["mkdir", x.local], ["rename", x.target], ["mkdir", path.dirname(stable)], ["rename", stable], ["rm", managed]]);
   assert.equal(readFileSync(x.target, "utf8"), x.cli.freshCliShim());
   assert.equal(readFileSync(stable, "utf8"), x.cli.freshCliShim());
   assert.equal(readFileSync(foreign, "utf8"), "foreign");
