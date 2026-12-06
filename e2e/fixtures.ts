@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSy
 import * as net from "node:net";
 import { join } from "node:path";
 import { headlessUiEventMismatch, type HeadlessUiEventExpectation, type HeadlessUiEventRecord } from "../dist-electron/e2e-headless-ui.js";
-import { appEnv, seedEnv, type SeededEnv, type SeedOptions } from "./helpers/seed";
+import { appEnv, refuseUnsafeLaunch, seedEnv, type SeededEnv, type SeedOptions } from "./helpers/seed";
 
 export const {spawnAuthenticatedHost,authenticateFixtureSocket,redeemFixtureQuit,forgetFixtureAuthority}=require("../tests/helpers/pty-host-launch.cjs") as {
   spawnAuthenticatedHost:typeof spawn;
@@ -169,9 +169,7 @@ export function launchApp(seeded: SeededEnv): Promise<ElectronApplication> {
   // No AYA_DEV: load the built dist/index.html; no ELECTRON_RUN_AS_NODE, or
   // Electron starts as plain Node with no `app`. Both are dropped by appEnv.
   const env = appEnv(seeded);
-  if (!process.env.CI && env.AYA_E2E_HEADLESS !== "1") {
-    throw new Error("Local e2e must launch Aya with hidden windows");
-  }
+  refuseUnsafeLaunch(env);
 
   // The built main entry, not the app root: a bare directory arg reads as
   // "open this project". main.ts skips argv entries ending in "main.js".
