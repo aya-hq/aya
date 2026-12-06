@@ -76,3 +76,13 @@ test('ended native exit receipts are closed and generation scoped before restore
  assert.deepEqual(await (await import('../dist-electron/pty-core-checkpoint.js')).validateCoreHandoverPart(valid),valid);
  for(const ownerExit of [null,{}, {generation:0,event:2},{generation:1,event:0},{generation:1,event:2,credential:'secret'}])await assert.rejects((await import('../dist-electron/pty-core-checkpoint.js')).validateCoreHandoverPart({...ended(),ownerExit}));
 });
+test('the absolute UTF-8 stream offset survives a handover after the buffer evicted its head',async()=>{
+ const byteEnd=core.OUTPUT_BUFFER_MAX*2,dto={...ended(),id:'ended-long',output:{...ended().output,byteEnd}};
+ for(const bad of [-1,17,1.5])await assert.rejects(schema.validateCoreHandoverPart({...dto,output:{...dto.output,byteEnd:bad}}),/Invalid PTY core checkpoint/);
+ // Retained 'ééé' is 3 chars but 6 UTF-8 bytes: an offset of 4 cannot be its end.
+ await assert.rejects(schema.validateCoreHandoverPart({...dto,output:{chunks:['ééé'],total:3,version:1,end:3,byteEnd:4}}),/Invalid PTY core checkpoint/);
+ await core.restorePtyCorePane(dto,{isDestroyed:()=>false,sendPtyEvent:()=>{}});
+ try{assert.deepEqual(core.getBufferedRemoteOutput(dto.id),{output:'HISTORYLAST_SUFFIX',endOffset:byteEnd},'a reconnect at the previous offset must not land ahead of the restored terminal');
+  await core.freezePtyCore();assert.equal(core.frozenPtyCoreParts().find(part=>part.id===dto.id).output.byteEnd,byteEnd,'the next handover must carry the offset forward');
+ }finally{core.abortPtyCoreHandover();await core.killPty(dto.id);}
+});
