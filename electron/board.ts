@@ -106,6 +106,9 @@ export const DEFAULT_BOARD_COLUMNS: readonly KanbanColumn[] = DICTIONARY_COLUMNS
  *  first column on a full board) and the mark is dropped. */
 const LEGACY_BACKLOG_SHELF = "backlog";
 
+/** A change whose board file appeared or went away since it was read; images an export copied may remain. */
+const BOARD_MOVED = "The board moved into or out of the project while it was being changed; the board was not saved. Try again.";
+
 type BoardChangeListener = (projectSlug: string) => void;
 const listeners = new Set<BoardChangeListener>();
 
@@ -428,34 +431,22 @@ function defaultStoredBoard(): StoredBoard {
   };
 }
 
-async function loadBoardUnlocked(
+function boardFile(ayaHome: string, project: Pick<ProjectConfig, "slug" | "directory">, source: BoardSnapshot["source"]): string {
+  return source === "repo" ? repoBoardFile(project.directory) : userBoardFile(ayaHome, project.slug);
+}
+
+async function boardSnapshot(
   ayaHome: string,
   project: Pick<ProjectConfig, "slug" | "directory">,
+  source: BoardSnapshot["source"],
+  stored: Omit<StoredBoard, "version">,
 ): Promise<BoardSnapshot> {
   const notices = await displayBoardNotices(ayaHome, project.slug);
-  if (await hasRepoBoardFile(project.directory)) {
-    const filePath = repoBoardFile(project.directory);
-    const raw = await readBoundedRegularFile(filePath);
-    const stored = raw !== null ? parseStoredBoard(raw, filePath) : defaultStoredBoard();
-    return {
-      version: BOARD_FORMAT_VERSION,
-      projectSlug: project.slug,
-      source: "repo",
-      filePath,
-      columns: stored.columns,
-      cards: stored.cards,
-      ...(notices.length ? { notices } : {}),
-      archivedCards: stored.archivedCards ?? [],
-    };
-  }
-  const filePath = userBoardFile(ayaHome, project.slug);
-  const raw = await readBoundedRegularFile(filePath);
-  const stored = raw !== null ? parseStoredBoard(raw, filePath) : defaultStoredBoard();
   return {
     version: BOARD_FORMAT_VERSION,
     projectSlug: project.slug,
-    source: "user",
-    filePath,
+    source,
+    filePath: boardFile(ayaHome, project, source),
     columns: stored.columns,
     cards: stored.cards,
     ...(notices.length ? { notices } : {}),
@@ -463,29 +454,42 @@ async function loadBoardUnlocked(
   };
 }
 
+async function loadBoardUnlocked(
+  ayaHome: string,
+  project: Pick<ProjectConfig, "slug" | "directory">,
+): Promise<BoardSnapshot> {
+  // A repo board gone between the check and the read is read as gone, never as an empty repo board.
+  const repoRaw = (await hasRepoBoardFile(project.directory)) ? await readBoundedRegularFile(repoBoardFile(project.directory)) : null;
+  const source = repoRaw !== null ? "repo" : "user";
+  const filePath = boardFile(ayaHome, project, source);
+  const raw = repoRaw ?? await readBoundedRegularFile(filePath);
+  return boardSnapshot(ayaHome, project, source, raw !== null ? parseStoredBoard(raw, filePath) : defaultStoredBoard());
+}
+
+/** Saves `changes` over the board `read` was loaded from, to the same file. A repo board.json
+ *  that appeared or went away since the read is a conflict, never a reason to pick the other file. */
 async function saveBoardUnlocked(
   ayaHome: string,
   project: Pick<ProjectConfig, "slug" | "directory">,
-  stored: StoredBoard,
-  forceSource?: "repo" | "user",
+  read: BoardSnapshot,
+  changes: Partial<Omit<StoredBoard, "version">>,
+  source = read.source,
 ): Promise<BoardSnapshot> {
-  const useRepo = forceSource ? forceSource === "repo" : await hasRepoBoardFile(project.directory);
-  const filePath = useRepo ? repoBoardFile(project.directory) : userBoardFile(ayaHome, project.slug);
+  if ((await hasRepoBoardFile(project.directory)) !== (read.source === "repo")) {
+    notifyBoardChanged(project.slug); // an open board reloads from the file now in use before anyone retries
+    throw new Error(BOARD_MOVED);
+  }
+  const { columns, cards, archivedCards } = { ...read, ...changes };
+  const useRepo = source === "repo";
+  const filePath = boardFile(ayaHome, project, source);
   const dir = path.dirname(filePath);
   await fs.mkdir(dir, { recursive: true, mode: useRepo ? 0o755 : 0o700 });
   const dirStat = await fs.lstat(dir);
   if (!dirStat.isDirectory() || dirStat.isSymbolicLink()) {
     throw new Error(`${dir} is not a regular directory; nothing was saved.`);
   }
-  const archivedCards =
-    stored.archivedCards && stored.archivedCards.length > 0 ? stored.archivedCards : undefined;
   const text = `${JSON.stringify(
-    {
-      version: BOARD_FORMAT_VERSION,
-      columns: stored.columns,
-      cards: stored.cards,
-      ...(archivedCards ? { archivedCards } : {}),
-    },
+    { version: BOARD_FORMAT_VERSION, columns, cards, ...(archivedCards?.length ? { archivedCards } : {}) },
     null,
     2,
   )}\n`;
@@ -493,17 +497,7 @@ async function saveBoardUnlocked(
     throw new Error("The Kanban board is too large to save.");
   }
   await writeFileAtomic(filePath, text, useRepo ? 0o644 : 0o600);
-  const notices = await displayBoardNotices(ayaHome, project.slug);
-  return {
-    version: BOARD_FORMAT_VERSION,
-    projectSlug: project.slug,
-    source: useRepo ? "repo" : "user",
-    filePath,
-    columns: stored.columns,
-    cards: stored.cards,
-    ...(notices.length ? { notices } : {}),
-    archivedCards: archivedCards ?? [],
-  };
+  return boardSnapshot(ayaHome, project, source, { columns, cards, archivedCards });
 }
 
 function nextCardId(
@@ -701,12 +695,7 @@ export function addBoardCard(
     } else {
       cards = [...current.cards, card];
     }
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns: current.columns,
-      cards,
-      archivedCards: current.archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { cards });
     notifyBoardChanged(project.slug);
     return { board, card };
   });
@@ -768,12 +757,7 @@ export function updateBoardCard(
     else delete updated.labels;
     if (column) await withdrawToPendingColumn(ayaHome, project.slug, target, updated, column, patch.actorPaneId);
     const cards = current.cards.map((c) => (c.id === target.id ? updated : c));
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns: current.columns,
-      cards,
-      archivedCards: current.archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { cards });
     notifyBoardChanged(project.slug);
     return { board, card: updated };
   });
@@ -813,12 +797,7 @@ export function moveBoardCard(
     } else {
       cards = [...remaining, updated];
     }
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns: current.columns,
-      cards,
-      archivedCards: current.archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { cards });
     notifyBoardChanged(project.slug);
     return { board, card: updated };
   });
@@ -847,12 +826,7 @@ export function archiveBoardCard(
       (c) => c.id.toLowerCase() !== target.id.toLowerCase(),
     );
     const archivedCards = [archived, ...existingArchived].slice(0, MAX_BOARD_CARDS);
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns: current.columns,
-      cards,
-      archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { cards, archivedCards });
     notifyBoardChanged(project.slug);
     return { board, archived };
   });
@@ -886,12 +860,7 @@ export function unarchiveBoardCard(
     delete restored.claim;
     const archivedCards = archivedList.filter((c) => c.id !== target.id);
     const cards = [...current.cards, restored];
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns: current.columns,
-      cards,
-      archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { cards, archivedCards });
     notifyBoardChanged(project.slug);
     return { board, card: restored };
   });
@@ -933,12 +902,7 @@ export function deleteBoardCard(
         options?.actorPaneId,
       );
       const cards = current.cards.filter((c) => c.id !== activeTarget.id);
-      const board = await saveBoardUnlocked(ayaHome, project, {
-        version: BOARD_FORMAT_VERSION,
-        columns: current.columns,
-        cards,
-        archivedCards: current.archivedCards,
-      });
+      const board = await saveBoardUnlocked(ayaHome, project, current, { cards });
       notifyBoardChanged(project.slug);
       return { board, deleted: activeTarget };
     }
@@ -950,12 +914,7 @@ export function deleteBoardCard(
         : undefined);
     if (archivedTarget) {
       const archivedCards = archivedList.filter((c) => c.id !== archivedTarget.id);
-      const board = await saveBoardUnlocked(ayaHome, project, {
-        version: BOARD_FORMAT_VERSION,
-        columns: current.columns,
-        cards: current.cards,
-        archivedCards,
-      });
+      const board = await saveBoardUnlocked(ayaHome, project, current, { archivedCards });
       notifyBoardChanged(project.slug);
       return { board, deleted: archivedTarget };
     }
@@ -977,12 +936,7 @@ export function clearBoardColumn(
       if (deleted.length === 0) {
         return { board: current, deleted: [] };
       }
-      const board = await saveBoardUnlocked(ayaHome, project, {
-        version: BOARD_FORMAT_VERSION,
-        columns: current.columns,
-        cards: current.cards,
-        archivedCards: [],
-      });
+      const board = await saveBoardUnlocked(ayaHome, project, current, { archivedCards: [] });
       notifyBoardChanged(project.slug);
       return { board, deleted };
     }
@@ -1020,12 +974,7 @@ export function clearBoardColumn(
         ...archivedCards.filter((c) => !newlyIds.has(c.id.toLowerCase())),
       ].slice(0, MAX_BOARD_CARDS);
     }
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns: current.columns,
-      cards,
-      archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { cards, archivedCards });
     notifyBoardChanged(project.slug);
     return { board, deleted };
   });
@@ -1096,12 +1045,7 @@ export function restoreBoardCards(
     const archivedCards = (current.archivedCards ?? []).filter(
       (c) => !restoredIds.has(c.id.toLowerCase()),
     );
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns: current.columns,
-      cards: nextCards,
-      archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { cards: nextCards, archivedCards });
     notifyBoardChanged(project.slug);
     return board;
   });
@@ -1159,12 +1103,7 @@ export function claimBoardCard(
       updatedAt: iso,
     };
     const cards = current.cards.map((c) => (c.id === target.id ? updated : c));
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns: current.columns,
-      cards,
-      archivedCards: current.archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { cards });
     notifyBoardChanged(project.slug);
     return {
       board,
@@ -1182,10 +1121,8 @@ export function dispatchBoardCard(ayaHome: string, project: Pick<ProjectConfig, 
     const board = await loadBoardUnlocked(ayaHome, project);
     const card = board.cards.find(c => c.id === cardId);
     if (card?.claim?.paneId !== paneId || card.claim.since !== claimSince || card.claim.startup !== "reserved") return board;
-    const save = (startup: "reserved" | "sending" | "sent") => saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION, columns: board.columns,
+    const save = (startup: "reserved" | "sending" | "sent") => saveBoardUnlocked(ayaHome, project, board, {
       cards: board.cards.map(c => c.id === cardId ? { ...c, claim: { ...card.claim!, startup } } : c),
-      archivedCards: board.archivedCards,
     });
     // Read the project's rules first: if they cannot be read, the start stays reserved.
     const projectRules = await readProjectBoardRules(project.directory);
@@ -1225,8 +1162,8 @@ export function cancelBoardCardStart(ayaHome: string, project: Pick<ProjectConfi
     if (previousAssignee) updated.assignee = previousAssignee;
     else delete updated.assignee;
     if (current.columns.some(c => c.id === previousColumn)) updated.columnId = previousColumn;
-    const board = await saveBoardUnlocked(ayaHome, project, { version: BOARD_FORMAT_VERSION, columns: current.columns,
-      cards: current.cards.map(c => c.id === cardId ? updated : c), archivedCards: current.archivedCards });
+    const board = await saveBoardUnlocked(ayaHome, project, current, {
+      cards: current.cards.map(c => c.id === cardId ? updated : c) });
     notifyBoardChanged(project.slug);
     return board;
   });
@@ -1269,12 +1206,7 @@ export function releaseBoardCard(
     };
     delete updated.claim;
     const cards = current.cards.map((c) => (c.id === target.id ? updated : c));
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns: current.columns,
-      cards,
-      archivedCards: current.archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { cards });
     notifyBoardChanged(project.slug);
     return { board, card: updated, previous };
   });
@@ -1309,12 +1241,7 @@ export function releaseBoardClaimsForPane(
       delete updated.claim;
       return updated;
     });
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns: current.columns,
-      cards,
-      archivedCards: current.archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { cards });
     notifyBoardChanged(project.slug);
     return board;
   });
@@ -1345,12 +1272,7 @@ export function syncBoardPaneName(
         updatedAt: iso,
       };
     });
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns: current.columns,
-      cards,
-      archivedCards: current.archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { cards });
     notifyBoardChanged(project.slug);
     return board;
   });
@@ -1472,12 +1394,7 @@ export function addBoardColumn(
     const columns = baseId === COLUMN_IDS.backlog
       ? [column, ...current.columns]
       : [...current.columns, column];
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns,
-      cards: current.cards,
-      archivedCards: current.archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { columns });
     notifyBoardChanged(project.slug);
     return { board, column };
   });
@@ -1502,12 +1419,7 @@ export function moveBoardColumn(
     const index = columns.findIndex(c => c.id === anchor.id) + (placement.after !== undefined ? 1 : 0);
     columns.splice(index, 0, column);
     if (columns.every((c, i) => c.id === current.columns[i].id)) return { board: current, column };
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns,
-      cards: current.cards,
-      archivedCards: current.archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { columns });
     notifyBoardChanged(project.slug);
     return { board, column };
   });
@@ -1525,12 +1437,7 @@ export function renameBoardColumn(
     const clean = cleanColumnTitle(title);
     const updated: KanbanColumn = { id: target.id, title: clean };
     const columns = current.columns.map((c) => (c.id === target.id ? updated : c));
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns,
-      cards: current.cards,
-      archivedCards: current.archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { columns });
     notifyBoardChanged(project.slug);
     return { board, column: updated };
   });
@@ -1554,12 +1461,7 @@ export function deleteBoardColumn(
       );
     }
     const columns = current.columns.filter((c) => c.id !== target.id);
-    const board = await saveBoardUnlocked(ayaHome, project, {
-      version: BOARD_FORMAT_VERSION,
-      columns,
-      cards: current.cards,
-      archivedCards: current.archivedCards,
-    });
+    const board = await saveBoardUnlocked(ayaHome, project, current, { columns });
     notifyBoardChanged(project.slug);
     return board;
   });
@@ -1617,17 +1519,7 @@ export function exportBoardToRepo(
     };
     const cards = await migrateCardAssets(current.cards);
     const archivedCards = await migrateCardAssets(current.archivedCards ?? []);
-    const board = await saveBoardUnlocked(
-      ayaHome,
-      project,
-      {
-        version: BOARD_FORMAT_VERSION,
-        columns: current.columns,
-        cards,
-        archivedCards,
-      },
-      "repo",
-    );
+    const board = await saveBoardUnlocked(ayaHome, project, current, { cards, archivedCards }, "repo");
     notifyBoardChanged(project.slug);
     return board;
   });
