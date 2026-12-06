@@ -1,2 +1,2 @@
-import type { GuiEvent } from '../shared/codex-gui';
-declare global { interface Window { ayaGui?: { invoke(id: string, action: string, value?: unknown): Promise<unknown>; onEvent(id: string, callback: (value: GuiEvent) => void): () => void } } }
+import type { GuiBridge } from '../shared/gui-actions.cjs';
+declare global { interface Window { ayaGui?: GuiBridge } }

@@ -217,15 +217,7 @@ export async function saveProjectState(
   // future field can be silently dropped by a hand-maintained pick list (that
   // bug — a dropped activeTab/activeProject — is exactly what reset the active
   // selection on restart, #18).
-  const normalized = normalizeProjectState(state) ?? {
-    version: PROJECT_STATE_VERSION,
-    order: [],
-    open: [],
-    recent: [],
-    activeProject: null,
-    activeTab: {},
-    singleView: {},
-  };
+  const normalized = normalizeProjectState(state) ?? normalizeProjectState({ order: [], open: [], recent: [] });
   await writeFileAtomic(
     PROJECTS_STATE_FILE,
     JSON.stringify(normalized, null, 2) + "\n",
@@ -421,7 +413,6 @@ export function updateProjectFromLatest(
 }
 
 async function writeProjectFile(project: ProjectConfig): Promise<void> {
-  await ensureDir();
   const filePath = path.join(PROJECTS_DIR, `${project.slug}.json`);
   await writeFileAtomic(filePath, JSON.stringify(toDisk(project), null, 2) + "\n");
   projectListCache.delete(filePath);

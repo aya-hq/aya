@@ -7,6 +7,7 @@ import type { GuiApprovalDecision,GuiArtifact,GuiArtifactEntry,GuiEvent } from '
 import { conversationPatch } from '../../shared/conversation-patch.cjs';
 import { guiCapabilities,guiCommands } from '../../shared/gui-commands.cjs';
 import { approvalNoteDelivery,guiPermissionModeLabel,guiPermissionModes,initialGuiPermissionMode,parseGuiPermissionMode,type GuiPermissionMode } from '../../shared/gui-permission-mode.cjs';
+import type { GuiAttachment as Attachment,GuiPaneInvoke,GuiRespondValue,GuiResult } from '../../shared/gui-actions.cjs';
 import type { GuiProgress } from '../../shared/gui-progress';
 import { guiSupportedAgent } from '../agentPreset';
 import { appendMessageDeltas,createTextDeltaBuffer,scheduleConversationFrame } from '../conversation-deltas';
@@ -36,7 +37,6 @@ import { AgentServers } from './AgentServers';
 import { PaneHeader } from './PaneHeader';
 import { conversationSwitchRefusal } from '../pane-mode';
 import { beginPaneModeSwitch,cancelPaneModeSwitch,paneModeFailed,paneModeReady,paneModeTarget } from '../pane-mode-transition';
-import type { AgentServer } from '../../shared/ipc-types';
 import { ConversationMarkdown } from './ConversationMarkdown';
 import { ConversationTurnTimer } from './ConversationTurnTimer';
 import { GuiDiffDialog,TurnChanges } from './GuiDiffDialog';
@@ -50,8 +50,16 @@ import { WorkspaceFileLinks } from './WorkspaceFileLinks';
 const obj = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {};
 const str = (value: unknown) => typeof value === 'string' ? value : '';
 const STEER_PENDING_ERROR = 'A steer is already being sent. Wait for it to finish before trying again.';
+// A history that fails to load stays unreadable on Reconnect unless its file changes (only a passing read error clears),
+// so the way on is the terminal view; Reconnect stays, as it reads a repaired file, and says so when it read the same fault.
+const USE_TERMINAL = 'Switch to the terminal view to keep working.';
+const historyLoadFailed = (retried: boolean) => `${retried ? 'Still couldn\'t' : 'Couldn\'t'} load this conversation's history. ${USE_TERMINAL}`;
+const COMPOSER_LOCKED = 'You can\'t send messages here. Use the terminal view to keep working.';
+const LOAD_FAILED_STATUS = 'Couldn\'t load';
 const goalText = (value: unknown) => { const goal = obj(value); return [str(goal.objective), str(goal.status)].filter(Boolean).join(' · '); };
-interface Attachment { id: string; name: string; path: string; image: boolean }
+/** An agent's request waiting for an answer: one with the id the answer goes back with. */
+type PendingRequest = GuiEvent & { id: string | number };
+const isRequest = (event: GuiEvent): event is PendingRequest => event.id !== undefined;
 interface QuestionAnswer { messageId: string; answers: Record<string, string> }
 interface QueuedMessage { id: string; text: string; attachments: Attachment[]; questionAnswer?: QuestionAnswer }
 interface ModelOption { id: string; model: string; displayName: string; supportedReasoningEfforts: { reasoningEffort: string }[]; defaultReasoningEffort: string }
@@ -124,6 +132,8 @@ type ConversationProps = {
   paneStyle?: CSSProperties;
   hidden?: boolean;
   isActivePane?: boolean;
+  /** The pane the keyboard belongs to: the selected pane of a split or the only one shown, with no overlay open. */
+  isActive?: boolean;
   onActivatePane?: () => void;
   /** Tells the rest of Aya (status rail, attention centre, sidebar) what this pane is doing. */
   onReportStatus?: (terminalId: string, status: GuiPaneStatus) => void;
@@ -136,15 +146,16 @@ type ConversationProps = {
   onSwitchToTerminal?: (sessionId?: string) => void;
 };
 export const ConversationView = memo(function ConversationView(props: ConversationProps) {
-  const [generation, setGeneration] = useState(0);
-  return <WorkspaceFileLinks key={`${props.terminal.id}:${generation}`} terminalId={props.terminal.id} hidden={props.hidden}><ConversationSession {...props} onSwitch={() => setGeneration(n => n + 1)} /></WorkspaceFileLinks>;
+  const [generation, setGeneration] = useState(0), [retried, setRetried] = useState(false);
+  const remount = (retry: boolean) => { setRetried(retry); setGeneration(n => n + 1); };
+  return <WorkspaceFileLinks key={`${props.terminal.id}:${generation}`} terminalId={props.terminal.id} hidden={props.hidden}><ConversationSession {...props} retried={retried} onSwitch={() => remount(false)} onRetryLoad={() => remount(true)} /></WorkspaceFileLinks>;
 });
-function ConversationSession({ headerSlot = null, terminal, preset, snippets, snippetsOpen, onSnippetsOpenChange, onOpenSettings, paneStyle, hidden = false, isActivePane = false, onActivatePane, onReportStatus, findOpen = false, onCloseFind, listSiblingTerminals, onSwitch, onSwitchToTerminal }: ConversationProps & { onSwitch: () => void }) {
+function ConversationSession({ headerSlot = null, terminal, preset, snippets, snippetsOpen, onSnippetsOpenChange, onOpenSettings, paneStyle, hidden = false, isActivePane = false, isActive = false, onActivatePane, onReportStatus, findOpen = false, onCloseFind, listSiblingTerminals, onSwitch, onSwitchToTerminal, retried, onRetryLoad }: ConversationProps & { onSwitch: () => void; retried: boolean; onRetryLoad: () => void }) {
   const api = window.ayaGui;
   const guiAgent = guiSupportedAgent(preset) ?? 'codex';
   const agentLabel = guiAgent === 'pi' ? 'Pi' : guiAgent === 'claude' ? 'Claude' : guiAgent === 'antigravity' ? 'Antigravity' : 'Codex';
   const agentBadge = guiAgent === 'pi' ? 'PI' : guiAgent === 'claude' ? 'CLAUDE' : guiAgent === 'antigravity' ? 'ANTIGRAVITY' : 'CODEX';
-  const invoke = useCallback((action: string, value?: unknown) => { if (!api) return Promise.reject(Error('Conversation GUI is available in the desktop app only.')); return api.invoke(terminal.id, action, value); }, [api, terminal.id]);
+  const invoke = useCallback<GuiPaneInvoke>((action, ...value) => { if (!api) return Promise.reject(Error('Conversation GUI is available in the desktop app only.')); return api.invoke(terminal.id, action, ...value); }, [api, terminal.id]);
   const [messages, setMessages] = useState<Message[]>([]);
   const edit = useEditFromHere(invoke);
   const [artifacts, setArtifacts] = useState<GuiArtifactEntry[]>([]);
@@ -197,6 +208,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   const pendingSnapshot = useRef<Record<string, unknown> | null>(null);
   const lastSnapshotSave = useRef(Date.now());
   const persistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelPersist = () => { if (persistTimer.current) clearTimeout(persistTimer.current); persistTimer.current = null; };
   const flushTextDeltas = useRef<() => void>(() => {});
   const eventSequence = useRef(0);
   const receivedEventSequence = useRef(0);
@@ -267,6 +279,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   const sessionPermissionMode = (result: unknown) => parseGuiPermissionMode(obj(result).permissionMode) ?? initialGuiPermissionMode(guiAgent, obj(result).unsafeMode === true);
   const sessionUnsafe = permissionMode === 'full-access';
   const [restored, setRestored] = useState(false);
+  // A failed history read leaves restored false, so nothing is saved over the file; Reconnect then reads it again.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [connecting, setConnecting] = useState(true);
   const [saveStatus, setSaveStatus] = useState<'loading' | 'saving' | 'saved' | 'error'>('loading');
   const [saveError, setSaveError] = useState('');
@@ -275,7 +289,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   const viewMounted = useRef(true);
   const [error, setError] = useState('');
   const [model, setModel] = useState('Connecting…');
-  const [requests, setRequests] = useState<GuiEvent[]>([]);
+  const [requests, setRequests] = useState<PendingRequest[]>([]);
   const [goal, setGoal] = useState('');
   const [goalDetails, setGoalDetails] = useState<GoalDetails | null>(null);
   const [goalPending, setGoalPending] = useState(false);
@@ -303,7 +317,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     setHistoryLoading(true);
     if (!offset) setHistory([]);
     try {
-      const page = await api.invoke(terminal.id, 'history', { historyPage: true, query, offset, ...(view ? { view } : {}) }) as { rows: NonNullable<typeof history>; hasMore: boolean };
+      const page = await api.invoke(terminal.id, 'history', { historyPage: true, query, offset, ...(view ? { view } : {}) });
       if (request !== historyRequest.current) return;
       setHistory(old => offset ? [...old || [], ...page.rows.filter(row => !old?.some(existing => existing.id === row.id))] : page.rows);
       setHistoryHasMore(page.hasMore);
@@ -323,8 +337,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   const switchConversation = async (conversationId?: string) => {
     if (busy || requests.length || dispatching.current) throw Error('Stop the current turn and resolve approvals before switching conversations');
     setSwitching(true); setReady(false); setRestored(false);
-    if (persistTimer.current) clearTimeout(persistTimer.current);
-    persistTimer.current = null;
+    cancelPersist();
     try { await invoke('switch-conversation', { conversationId, view: pendingSnapshot.current }); pendingSnapshot.current = null; onSwitch(); }
     catch (error) { setSwitching(false); setReady(false); setRestored(true); throw error; }
   };
@@ -369,13 +382,13 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           const view = pendingSnapshot.current;
           const previous = savedSnapshot.current;
           const payload = conversationPatch(previous?.view || null, view, previous?.revision || 0);
-          let result: unknown;
+          let result: GuiResult<'persist'>;
           try { result = await api.invoke(terminal.id, 'persist', payload); }
           catch (error) {
             if (!String(error).includes('Conversation save base changed')) throw error;
             result = await api.invoke(terminal.id, 'persist', view);
           }
-          savedSnapshot.current = { view, revision: Number(obj(result).revision || 0) };
+          savedSnapshot.current = { view, revision: result.revision };
           if (viewMounted.current && attempt === saveAttempt.current && revision === snapshotRevision.current) { setSaveStatus('saved'); setSaveError(''); }
         } catch (e) {
           if (viewMounted.current && attempt === saveAttempt.current && revision === snapshotRevision.current) { setSaveStatus('error'); setSaveError(ipcMessage(e)); }
@@ -391,14 +404,13 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     setConnecting(true); setError(''); setQueueHeld(true);
     // The old process's events are dropped, so no aya/disconnected will clear what it left waiting or running.
     if (restart) { setReady(false); setRequests([]); setActivities(interruptActivities); }
-    if (persistTimer.current) clearTimeout(persistTimer.current);
-    persistTimer.current = null;
+    cancelPersist();
     const revision = snapshotRevision.current;
     try {
       const result = await invoke('reconnect', { view: pendingSnapshot.current, unsafeMode: preset.unsafeMode === true, permissionMode: permissionModeRef.current, promptSuggestions: assist.suggestionsOn });
       if (restart) setMessages(old => [...old, { id: crypto.randomUUID(), type: 'settings', title: 'Agent session restarted', text: `${agentLabel} restarted and resumed this conversation with its current skills and MCP servers.` }]);
-      setAvailableAttachmentIds(new Set(Array.isArray(obj(result).attachmentIds) ? obj(result).attachmentIds as string[] : []));
-      setPermissionModeValue(sessionPermissionMode(result)); setModel(str(obj(result).model)); setReady(true); setImportNotice(old => old === 'Interface recovered. Reconnect the agent to continue.' ? '' : old);
+      setAvailableAttachmentIds(new Set(result.attachmentIds));
+      setPermissionModeValue(sessionPermissionMode(result)); setModel(str(result.model)); setReady(true); setImportNotice(old => old === 'Interface recovered. Reconnect the agent to continue.' ? '' : old);
       if (revision === snapshotRevision.current) { setSaveStatus('saved'); setSaveError(''); }
       void invoke('models').then(result => { if (Array.isArray(obj(result).data)) setModels(obj(result).data as ModelOption[]); }).catch(fail);
       composer.current?.focus();
@@ -406,8 +418,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     finally { setConnecting(false); }
   };
   const loadConversationImage = useCallback((path: string) => api ? api.invoke(terminal.id, 'image', path) : Promise.reject(Error('Desktop app required')), [api, terminal.id]);
-  const searchArtifactContents = useCallback((query: string): Promise<string[]> => api ? api.invoke(terminal.id, 'artifact-search', query) as Promise<string[]> : Promise.reject(Error('Desktop app required')), [api, terminal.id]);
-  const loadArtifactContent = useCallback((id: string, revision?: number): Promise<GuiArtifact> => api ? api.invoke(terminal.id, 'artifact-content', { id, revision }) as Promise<GuiArtifact> : Promise.reject(Error('Desktop app required')), [api, terminal.id]);
+  const searchArtifactContents = useCallback((query: string): Promise<string[]> => api ? api.invoke(terminal.id, 'artifact-search', query) : Promise.reject(Error('Desktop app required')), [api, terminal.id]);
+  const loadArtifactContent = useCallback((id: string, revision?: number): Promise<GuiArtifact> => api ? api.invoke(terminal.id, 'artifact-content', { id, revision }) : Promise.reject(Error('Desktop app required')), [api, terminal.id]);
   const loadArtifactPreview = useCallback((id: string, revision?: number) => api ? api.invoke(terminal.id, 'artifact-preview', { id, revision }) : Promise.reject(Error('Desktop app required')), [api, terminal.id]);
   const availableCommands = guiCommands(guiAgent);
   const capabilities = guiCapabilities(guiAgent);
@@ -447,7 +459,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       if (event.method === 'aya/widgetSuggestion') setSuggestion(str(p.text));
       if (event.method === 'aya/artifact') { const artifact = p.artifact as unknown as GuiArtifact; setArtifacts(old => old.some(a => a.id === artifact.id) ? old.map(a => a.id === artifact.id ? artifact : a) : [...old, artifact]); setArtifactHistory(old => ({ ...old, [artifact.id]: [...(old[artifact.id] || []).slice(-9), artifact] })); setSelected(old => p.open === true ? artifact.id : old || artifact.id); if (p.open === true) setDrawer(true); }
       if (event.method === "aya/openArtifact") { setSelected(str(p.artifactId)); setDrawer(true); }
-      if (event.id !== undefined) setRequests(old => [...old.filter(r => r.id !== event.id), event]);
+      if (isRequest(event)) setRequests(old => [...old.filter(r => r.id !== event.id), event]);
       if (event.method === 'aya/requestResolved' || event.method === 'serverRequest/resolved') setRequests(old => old.filter(r => r.id !== (p.id ?? p.requestId)));
       if (event.method === 'account/rateLimits/updated') codexLimits.current = mergeCodexRateLimits(codexLimits.current, p);
       if (event.method === 'turn/started') { turnRevision.current++; turnExplanation.current = ''; setBusy(true); setTurnOutcome(null); setUsageLimit(null); }
@@ -497,7 +509,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       }
     });
     void (async () => {
-      const saved = obj(await api.invoke(terminal.id, 'load', { cwd: terminal.cwd, configDir: preset.configDir, agent: guiAgent }));
+      const saved = obj(await api.invoke(terminal.id, 'load', { cwd: terminal.cwd, configDir: preset.configDir, agent: guiAgent }).catch(error => { if (!mounted) throw error; console.error(error); setLoadFailed(true); setModel(LOAD_FAILED_STATUS); throw Error(historyLoadFailed(retried)); }));
       if (!mounted) return;
       eventSequence.current = Number(saved.eventSequence || 0); receivedEventSequence.current = eventSequence.current;
       setImportNotice(str(saved.importNotice));
@@ -526,9 +538,9 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       if (!saved.busy) setUsageLimit(parseUsageLimit(saved.usageLimit));
       setRestored(true);
       const result = await api.invoke(terminal.id, 'connect', { cwd: terminal.cwd, configDir: preset.configDir, agent: guiAgent, unsafeMode: preset.unsafeMode === true, permissionMode: savedMode, promptSuggestions: assist.suggestionsOn });
-      if (mounted) { setAvailableAttachmentIds(new Set(Array.isArray(obj(result).attachmentIds) ? obj(result).attachmentIds as string[] : [])); setPermissionModeValue(sessionPermissionMode(result)); setReady(obj(result).connected !== false); setModel(str(obj(result).model)); setRestored(true); void api.invoke(terminal.id, 'models').then(result => { if (mounted && Array.isArray(obj(result).data)) setModels(obj(result).data as ModelOption[]); }).catch(() => {}); }
+      if (mounted) { setAvailableAttachmentIds(new Set(result.attachmentIds)); setPermissionModeValue(sessionPermissionMode(result)); setReady(result.connected !== false); setModel(str(result.model)); setRestored(true); void api.invoke(terminal.id, 'models').then(result => { if (mounted && Array.isArray(obj(result).data)) setModels(obj(result).data as ModelOption[]); }).catch(() => {}); }
     })().catch(e => { if (mounted) fail(e); }).finally(() => { if (mounted) setConnecting(false); });
-    return () => { textDeltas.flush(); mounted = false; viewMounted.current = false; off(); if (persistTimer.current) clearTimeout(persistTimer.current); persistTimer.current = null; void api.invoke(terminal.id, guiRendererRecoveryInProgress() ? 'retain-for-recovery' : takeGuiPaneRecovery(terminal.id) ? 'retain-pane' : 'close', pendingSnapshot.current || undefined).catch(() => {}); };
+    return () => { textDeltas.flush(); mounted = false; viewMounted.current = false; off(); cancelPersist(); void api.invoke(terminal.id, guiRendererRecoveryInProgress() ? 'retain-for-recovery' : takeGuiPaneRecovery(terminal.id) ? 'retain-pane' : 'close', pendingSnapshot.current || undefined).catch(() => {}); };
     // A conversation belongs to a panel; editing its preset affects new panels.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [terminal.id]);
@@ -542,9 +554,9 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     persistTimer.current = setTimeout(() => { persistTimer.current = null; void persistLatest(); }, delay);
   }, [restored, api, terminal.id, persistLatest, importNotice, messages, activities, artifacts, artifactHistory, seenArtifactRevisions, prompt, selected, drawer, goal, goalDetails, busy, turnOutcome, usageLimit, queue, attachments, selectedModel, effort, plan, permissionMode]);
   useEffect(() => {
-    const flush = () => { flushTextDeltas.current(); if (persistTimer.current) clearTimeout(persistTimer.current); persistTimer.current = null; if (pendingSnapshot.current && api) void api.invoke(terminal.id, 'close', pendingSnapshot.current).catch(() => {}); };
+    const flush = () => { flushTextDeltas.current(); cancelPersist(); if (pendingSnapshot.current && api) void api.invoke(terminal.id, 'close', pendingSnapshot.current).catch(() => {}); };
     window.addEventListener('pagehide', flush);
-    return () => { window.removeEventListener('pagehide', flush); if (persistTimer.current) clearTimeout(persistTimer.current); persistTimer.current = null; };
+    return () => { window.removeEventListener('pagehide', flush); cancelPersist(); };
   }, [api, terminal.id]);
   const scrollToLatest = useCallback(() => {
     const viewport = scrollViewport.current;
@@ -684,7 +696,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   };
   /** Declines a pending approval and tells the agent why: Claude reads the note as the refusal itself; Codex and Pi
    *  get it in the turn the decline lets continue, or as the next message once that turn has ended. */
-  const declineWithNote = async (request: GuiEvent, note: string) => {
+  const declineWithNote = async (request: PendingRequest, note: string) => {
     const reason = approvalNoteDelivery(guiAgent) === 'reason', revision = draftRevision.current;
     await invoke('respond', { id: request.id, value: { decision: 'decline', ...(reason ? { note } : {}) } });
     if (draftRevision.current === revision) setPrompt('');
@@ -779,7 +791,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     const fanOut = takeFanOutMessage(terminal.id);
     if (!fanOut) return;
     void (async () => {
-      const files = fanOut.attachments ? await invoke('adopt-attachments', fanOut.attachments).then(items => items as Attachment[]).catch((e: unknown) => { fail(e); return null; }) : [];
+      const files = fanOut.attachments ? await invoke('adopt-attachments', fanOut.attachments).catch((e: unknown) => { fail(e); return null; }) : [];
       if (files) await dispatch(fanOut.text, files); else setPrompt(fanOut.text);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -834,6 +846,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     } catch (e) { fail(e); }
   };
   const useSnippet = (snippet: Snippet) => {
+    // Nothing goes into a composer that cannot send; the alert keeps saying why.
+    if (loadFailed) { onSnippetsOpenChange(false); setError(historyLoadFailed(retried)); return; }
     const input = composer.current;
     const start = input?.selectionStart ?? prompt.length;
     const end = input?.selectionEnd ?? start;
@@ -906,10 +920,9 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     // Whether it resumes is known once the agent hands its session over (completeSwitchToTerminal).
     await beginPaneModeSwitch(terminal.id, 'terminal');
     flushTextDeltas.current();
-    if (persistTimer.current) clearTimeout(persistTimer.current);
-    persistTimer.current = null;
-    let result: Record<string, unknown>;
-    try { result = obj(await api.invoke(terminal.id, 'detach-for-terminal', pendingSnapshot.current || undefined)); }
+    cancelPersist();
+    let result: GuiResult<'detach-for-terminal'>;
+    try { result = await api.invoke(terminal.id, 'detach-for-terminal', pendingSnapshot.current || undefined); }
     catch (error) { cancelPaneModeSwitch(terminal.id); return `Could not switch to the terminal: ${ipcMessage(error)}`; }
     onSwitchToTerminal(str(result.threadId) || undefined);
     return null;
@@ -922,7 +935,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       icon={preset.icon}
       color={preset.color}
       title={terminal.name}
-      servers={<AgentServers active={ready && !hidden} busy={busy} list={() => invoke('servers') as Promise<AgentServer[]>} stop={pid => invoke('stop-server', pid)} open={port => invoke('open-server', port)} />}
+      servers={<AgentServers active={ready && !hidden} busy={busy} list={() => invoke('servers')} stop={pid => invoke('stop-server', pid)} open={port => invoke('open-server', port)} />}
       modeSwitch={onSwitchToTerminal ? { run: switchToTerminal } : undefined}
       artifacts={<button className="aya-gui-icon-button aya-gui-artifact-button" ref={artifactButton} aria-label={`Artifacts${unreadArtifactCount ? ' ' + unreadArtifactCount : ''}`} title={unreadArtifactCount ? `${unreadArtifactCount} unseen artifacts` : 'Artifacts'} aria-expanded={drawer} onClick={() => setDrawer(!drawer)}><span className="aya-gui-icon" aria-hidden="true">deployed_code</span>{unreadArtifactCount > 0 && <b aria-hidden="true">{unreadArtifactCount}</b>}</button>}
       actions={<>
@@ -942,7 +955,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           <button type="button" role="menuitemcheckbox" aria-checked={view.zen} aria-keyshortcuts="Control+Alt+Z Meta+Alt+Z" title="Only your messages and the final reply of each turn" onClick={() => setGuiViewPrefs({ zen: !view.zen })}>Zen mode <kbd>⌘⌥Z</kbd></button>
         </div>}
       </span>
-      {!ready && restored && <button type="button" disabled={connecting} onClick={() => void reconnect()}>{connecting ? 'Connecting…' : 'Reconnect'}</button>}
+      {!ready && (restored || loadFailed) && <button type="button" disabled={connecting} onClick={() => restored ? void reconnect() : onRetryLoad()}>{connecting ? 'Connecting…' : 'Reconnect'}</button>}
       <ContextMeter usage={assist.usage} />
       {ready && <button className="aya-gui-icon-button" disabled={busy || switching} aria-label="Restart agent session" title="Restart agent session: reload skills and MCP servers and resume this conversation (/restart)" onClick={() => void reconnect(true)}><span className="aya-gui-icon" aria-hidden="true">restart_alt</span></button>}
       <button className="aya-gui-icon-button" disabled={!ready || switching} aria-label="Resume a saved conversation" title="Resume a saved conversation" onClick={() => void openHistory().catch(fail)}><span className="aya-gui-icon" aria-hidden="true">history</span></button>
@@ -950,7 +963,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     >
       <span className="aya-gui-heading"><strong>Conversation</strong><small>{model} · <span>Experimental</span></small></span>
       {sessionUnsafe && <span className="aya-gui-unsafe-badge" title={guiAgent === 'codex' ? 'This session skips approval prompts and runs without the workspace sandbox.' : permissionModeOptions.length ? 'This session runs in Full access: the agent acts without asking.' : 'This session uses the preset’s unsafe approval mode.'}>Unsafe approvals</span>}
-      <span className="aya-sr-only" role="status">{connecting ? 'Connecting…' : switching ? 'Switching conversation…' : busy ? `${agentLabel} is working…` : ready ? 'Ready' : 'Disconnected'}</span>
+      <span className="aya-sr-only" role="status">{connecting ? 'Connecting…' : switching ? 'Switching conversation…' : busy ? `${agentLabel} is working…` : ready ? 'Ready' : loadFailed ? LOAD_FAILED_STATUS : 'Disconnected'}</span>
     </PaneHeader>
   );
   return <section
@@ -998,10 +1011,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     {guiHeader}
     <div className="aya-sr-only" aria-live="polite" aria-atomic="true" data-testid="gui-announcer">{announcement}</div>
     {restored && <div className="aya-gui-save-state" data-state={saveStatus}><span role="status" aria-label="Conversation save status">{saveStatus === 'saved' ? 'Saved locally' : saveStatus === 'error' ? 'Not saved' : 'Saving…'}</span>{saveError && <><span>{saveError}</span><button type="button" disabled={saveStatus === 'saving'} onClick={() => void persistLatest()}>Retry save</button></>}</div>}
-    {history !== null && <div ref={historyDialog} className="aya-session-picker" role="dialog" aria-modal="true" aria-label="Resume conversation" onKeyDown={e => {
-      if (e.key === 'Escape') { e.preventDefault(); setHistory(null); composer.current?.focus(); }
-      if (e.key === 'Tab') { const nodes = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input')); const first = nodes[0], last = nodes[nodes.length - 1]; if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); } }
-    }}>
+    {history !== null && <div ref={historyDialog} className="aya-session-picker" role="dialog" aria-modal="true" aria-label="Resume conversation">
       <div><strong>Resume conversation</strong><button aria-label="Close conversation picker" onClick={() => { setHistory(null); composer.current?.focus(); }}>×</button></div>
       <input autoFocus aria-label="Search conversations" placeholder="Search saved conversations…" value={historyQuery} onChange={e => setHistoryQuery(e.target.value)} />
       <small>This project and account · Aya history{guiAgent === 'codex' ? ' and Codex history' : ''}. Drafts and artifacts saved in Aya are kept.</small>
@@ -1032,7 +1042,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
         }
         if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) followHeld.current = false;
       }} onScroll={e => { const node = e.currentTarget; const maximum = Math.max(0, node.scrollHeight - node.clientHeight); follow.current = !followHeld.current && maximum - node.scrollTop < 80 && !movedUpFromFollowedPosition(node.scrollTop, maximum, lastFollowTop.current); if (follow.current) lastFollowTop.current = node.scrollTop; setShowJump(!follow.current); }}><div ref={scrollContent} className="aya-gui-message-content">
-      {!messages.length && <div className="aya-gui-welcome"><h1>Your {agentLabel}, with room to show more.</h1><p>Ask a question, inspect your project, or request a table or image.</p><p>Artifacts stay one click away.</p></div>}
+      {!messages.length && loadFailed && <div className="aya-gui-welcome"><h1>This conversation's history didn't load.</h1><p>You can keep working in the terminal view.</p></div>}
+      {!messages.length && !loadFailed && <div className="aya-gui-welcome"><h1>Your {agentLabel}, with room to show more.</h1><p>Ask a question, inspect your project, or request a table or image.</p><p>Artifacts stay one click away.</p></div>}
       {shownMessages.map((m, index) => (
         <WindowedMessage key={m.id} viewport={scrollViewport} estimate={Math.min(1200, 70 + Math.ceil(m.text.length / 90) * 22)} initiallyVisible={index >= shownMessages.length - 12} keepMounted={keptMounted.has(m.id)} findOpen={findOpen}>
         {m.type === 'turnDiff' && m.turnDiff ? <TurnChanges summary={m.turnDiff} onOpen={file => setDiffView({ source: `turn:${m.turnDiff!.id}`, file })} /> : <ConversationMessageItem
@@ -1060,7 +1071,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     {quote && <button type="button" className="aya-gui-quote" style={{ left: quote.left, top: quote.top }} onMouseDown={e => e.preventDefault()} onClick={() => { recall.current = null; setPrompt(old => withQuote(old, quote.text)); setQuote(null); window.getSelection()?.removeAllRanges(); composer.current?.focus(); }}>Quote in composer</button>}
     <form onSubmit={e => { e.preventDefault(); void send(prompt); }}>
       {usageLimit && !busy && <LimitedCard limit={usageLimit} ready={ready} onResumeNow={() => { setQueueHeld(false); void dispatch(RESUME_PROMPT); }} onChange={change => setUsageLimit(old => old && { ...old, ...change })} onDismiss={() => setUsageLimit(null)} />}
-      {requests.map((request, index) => <GuiRequest key={request.id} request={request} agentLabel={agentLabel} codex={guiAgent === 'codex'} active={index === 0 && !hidden} promptEmpty={!prompt} respond={value => invoke('respond', { id: request.id, value }).catch(fail)} declineNote={request === noteTarget ? prompt.trim() : ''} declineWithNote={note => declineWithNote(request, note).catch(fail)} />)}
+      {requests.map((request, index) => <GuiRequest key={request.id} request={request} agentLabel={agentLabel} codex={guiAgent === 'codex'} active={index === 0 && isActive && !historyOpen && !findOpen} promptEmpty={!prompt} respond={value => invoke('respond', { id: request.id, value }).catch(fail)} declineNote={request === noteTarget ? prompt.trim() : ''} declineWithNote={note => declineWithNote(request, note).catch(fail)} />)}
       {messages.filter(m => m.progress?.status === 'running').slice(-3).map(m => <TaskProgress key={m.id} progress={m.progress!} compact />)}
       {plan.length > 0 && <details className="aya-gui-plan"><summary>Plan <small>{plan.filter(p => p.status === 'completed').length}/{plan.length}</small></summary><ol>{plan.map((step, i) => <li key={i} data-state={step.status}>{step.status === 'completed' ? '✓' : step.status === 'inProgress' ? '◌' : '○'} {step.step}</li>)}</ol></details>}
       {queue.length > 0 && <div className="aya-gui-queue">
@@ -1077,17 +1088,19 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
         </div>)}
       </div>}
       {suggestion && <div className="aya-widget-suggestion"><div><small>FROM ARTIFACT</small><p>{suggestion}</p></div><button type="button" onClick={() => { setPrompt(old => old ? `${old}\n\n${suggestion}` : suggestion); setSuggestion(''); composer.current?.focus(); }}>Add to message</button><button type="button" aria-label="Dismiss suggestion" onClick={() => setSuggestion('')}>×</button></div>}
-      {error && <div role="alert" className="aya-gui-error"><span>{error}</span><button type="button" aria-label="Dismiss error" title="Dismiss error" onClick={() => { setError(''); composer.current?.focus(); }}>×</button></div>}
+      {error && <div role="alert" className="aya-gui-error"><span>{error}</span>{loadFailed && error.endsWith(USE_TERMINAL) && onSwitchToTerminal && <button type="button" className="aya-gui-error-action" onClick={() => void switchToTerminal().then(refusal => { if (refusal) setError(refusal); })}>Switch to terminal view</button>}<button type="button" aria-label="Dismiss error" title="Dismiss error" onClick={() => { setError(''); composer.current?.focus(); }}>×</button></div>}
       {prompt.startsWith('/') && <div className="aya-gui-commands">{availableCommands.filter(item => item.name.startsWith(prompt.slice(1).split(/\s/)[0])).map(item => <button type="button" key={item.name} title={item.description} onClick={() => setPrompt('/' + item.name + ' ')}>/{item.name}</button>)}{assist.slashMenuItems}</div>}
       {assist.menu}
       {attachments.length > 0 && <div className="aya-gui-attachments">{attachments.map(a => <span key={a.id} title={a.path}>📎 {a.name}{needsReattachment(a) && <strong role="status"> · Reattach</strong>}<button type="button" aria-label={`Remove ${a.name}`} onClick={() => setAttachments(old => old.filter(f => f.id !== a.id))}>×</button></span>)}</div>}
       {attachments.some(needsReattachment) && <div className="aya-gui-attachment-notice" role="status">Remove and reattach the marked files before sending.</div>}
       {edit.editing && <EditFromHereBar state={edit.editing} agentLabel={agentLabel} busy={busy} onRevertFiles={edit.setRevertFiles} onCancel={() => { edit.cancel(); composer.current?.focus(); }} />}
       <textarea
-        ref={composer}
+        ref={composer} disabled={loadFailed}
         {...assist.inputProps}
         aria-label={`Message ${agentLabel}`}
-        placeholder={declinableApproval(requests, guiAgent) ? 'Type why to decline the request above, then press Enter…' : assist.placeholder(`Message ${agentLabel}… (/ for commands${assist.supported ? ', $ for skills' : ''})`)}
+        // Disabled, the box says why (title is also its description for screen readers).
+        title={loadFailed ? COMPOSER_LOCKED : undefined}
+        placeholder={loadFailed ? COMPOSER_LOCKED : declinableApproval(requests, guiAgent) ? 'Type why to decline the request above, then press Enter…' : assist.placeholder(`Message ${agentLabel}… (/ for commands${assist.supported ? ', $ for skills' : ''})`)}
         data-suggestion={assist.nextPrompt || undefined}
         value={prompt}
         onChange={e => setPrompt(e.target.value)}
@@ -1099,9 +1112,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           const pasted = types.includes('text/plain') ? data.getData('text/plain') : '';
           if (pasted && pasteBecomesAttachment(pasted, prompt.length)) {
             e.preventDefault();
-            void invoke('paste-text', { text: pasted }).then(item => {
-              if (item && typeof item === 'object' && 'id' in item) setAttachments(old => [...old, item as Attachment].slice(0, 20));
-            }).catch(fail);
+            void invoke('paste-text', { text: pasted }).then(item => setAttachments(old => [...old, item].slice(0, 20))).catch(fail);
             return;
           }
           if (pasted) return;
@@ -1111,9 +1122,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           e.preventDefault();
           if (attachmentsRef.current.length >= 20) { setError('A message can have at most 20 attachments. Remove one before adding another.'); return; }
           void invoke('paste-image').then(item => {
-            if (item && typeof item === 'object' && 'id' in item) {
-              addAttachments([item as Attachment]);
-            }
+            if (item) addAttachments([item]);
           }).catch(fail);
         }}
         onKeyDown={e => {
@@ -1163,8 +1172,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           }
         }}
       />
-      <div className="aya-gui-compose-footer"><button className="aya-gui-icon-button" type="button" title="Attach files or images" aria-label="Attach files" disabled={!ready} onClick={() => void invoke('pick-attachments').then(files => addAttachments(files as Attachment[])).catch(fail)}><span className="aya-gui-icon" aria-hidden="true">add</span></button>
-      <span className="aya-gui-context"><button type="button" className="aya-gui-context-button" aria-haspopup="menu" aria-expanded={contextMenu !== null} aria-label="@ Context" title="Add review comments or terminal output to the message" onClick={() => void openContextMenu()}><span aria-hidden="true">@</span><span className="aya-gui-context-label"> Context</span></button>{contextMenu && <div className="aya-gui-context-menu" role="menu" aria-label="Add context">{contextMenu.comments.length > 0 && <button type="button" role="menuitem" onClick={() => addContext(() => reviewCommentsBlock(contextMenu.comments, terminal.cwd))}>Review comments <small>{contextMenu.comments.length}</small></button>}{contextMenu.terminals.map(t => <button type="button" role="menuitem" key={t.id} onClick={() => addContext(() => terminalExcerptBlock(t.name, terminalExcerpt(t.id, 60) ?? ''))}>Output of {t.name}</button>)}{!contextMenu.comments.length && !contextMenu.terminals.length && <small className="aya-gui-context-empty">Nothing to add: no unsent review comments for this checkout and no other terminal open.</small>}</div>}</span><ComposerOptions open={optionsOpen} onOpenChange={setOptionsOpen} summary={[modelName(selectedModel || model) || 'Settings', effort, planMode ? 'Plan' : '', permissionModeOptions.length ? guiPermissionModeLabel(permissionMode) : ''].filter(Boolean).join(' · ')} active={planMode || sessionUnsafe}>
+      <div className="aya-gui-compose-footer"><button className="aya-gui-icon-button" type="button" title="Attach files or images" aria-label="Attach files" disabled={!ready} onClick={() => void invoke('pick-attachments').then(addAttachments).catch(fail)}><span className="aya-gui-icon" aria-hidden="true">add</span></button>
+      <span className="aya-gui-context"><button type="button" className="aya-gui-context-button" disabled={loadFailed} aria-haspopup="menu" aria-expanded={contextMenu !== null} aria-label="@ Context" title="Add review comments or terminal output to the message" onClick={() => void openContextMenu()}><span aria-hidden="true">@</span><span className="aya-gui-context-label"> Context</span></button>{contextMenu && <div className="aya-gui-context-menu" role="menu" aria-label="Add context">{contextMenu.comments.length > 0 && <button type="button" role="menuitem" onClick={() => addContext(() => reviewCommentsBlock(contextMenu.comments, terminal.cwd))}>Review comments <small>{contextMenu.comments.length}</small></button>}{contextMenu.terminals.map(t => <button type="button" role="menuitem" key={t.id} onClick={() => addContext(() => terminalExcerptBlock(t.name, terminalExcerpt(t.id, 60) ?? ''))}>Output of {t.name}</button>)}{!contextMenu.comments.length && !contextMenu.terminals.length && <small className="aya-gui-context-empty">Nothing to add: no unsent review comments for this checkout and no other terminal open.</small>}</div>}</span><ComposerOptions open={optionsOpen} onOpenChange={setOptionsOpen} summary={[modelName(selectedModel || model) || 'Settings', effort, planMode ? 'Plan' : '', permissionModeOptions.length ? guiPermissionModeLabel(permissionMode) : ''].filter(Boolean).join(' · ')} active={planMode || sessionUnsafe}>
       {models.length > 0 && <><label>Model<select aria-label="Model for next turn" title="Model · applies to the next turn" value={selectedModel || model} onChange={e => changeModel(e.target.value)}><option value={model}>{model}</option>{models.filter(m => m.model !== model).map(m => <option key={m.id} value={m.model}>{m.displayName}</option>)}</select></label>{(models.find(m => m.model === (selectedModel || model))?.supportedReasoningEfforts.length || 0) > 0 && <label>Reasoning<select aria-label="Reasoning effort" title="Reasoning effort · applies to the next turn" value={effort} onChange={e => changeEffort(e.target.value)}><option value="">Default effort</option>{models.find(m => m.model === (selectedModel || model))?.supportedReasoningEfforts.map(e => <option key={e.reasoningEffort} value={e.reasoningEffort}>{e.reasoningEffort}</option>)}</select></label>}</>}
 {permissionModeOptions.length > 0 && <label>Permissions<select aria-label="Permission mode" aria-keyshortcuts={window.aya?.platform === 'darwin' ? 'Meta+Shift+A' : 'Control+Shift+A'} title={`${permissionModeOptions.find(m => m.id === permissionMode)?.description || ''} ${window.aya?.platform === 'darwin' ? '⌘⇧A' : 'Ctrl+Shift+A'} cycles the modes other than Full access.`} value={permissionMode} onChange={e => void changePermissionMode(e.target.value as GuiPermissionMode)}>{permissionModeOptions.map(m => <option key={m.id} value={m.id} title={m.description}>{m.label}</option>)}</select></label>}
 <div className="aya-composer-options-toggles">{capabilities.plan && <button type="button" className="aya-gui-plan-toggle" aria-pressed={planMode} title="Plan mode: the agent proposes a plan instead of acting (/plan)" onClick={() => setPlanMode(value => !value)}>Plan{planMode ? ' on' : ''}</button>}{busy && capabilities.steer && <button type="button" className="aya-gui-followup" title="What Enter does while the agent works" aria-label={`Enter while working: ${followUp}. Click to switch.`} onClick={() => setFollowUp(followUp === 'steer' ? 'queue' : 'steer')}>Enter: {followUp}</button>}{assist.supported && <button type="button" className="aya-gui-suggest-toggle" aria-pressed={assist.suggestionsOn} title="Show the agent's predicted next message in the empty composer; Tab uses it" onClick={() => assist.setSuggestionsOn(!assist.suggestionsOn)}>Suggestions {assist.suggestionsOn ? 'on' : 'off'}</button>}{stash.length > 0 && <small className="aya-gui-stash" title="Cmd+S in an empty composer brings the latest one back">Stash {stash.length}</small>}</div><div className="aya-composer-options-fan-out"><button type="button" title="Start this message in a separate worktree for each of several agents" onClick={() => { setOptionsOpen(false); requestFanOut({ projectSlug: terminal.projectSlug, text: prompt, sourceTerminalId: terminal.id, attachments: attachments.map(({ id, name, image }) => ({ id, name, image })) }); }}>Send to several agents…</button>{fanOutRunForTerminal(terminal.id) && <button type="button" title="Show each agent's branch diff side by side" onClick={() => { setOptionsOpen(false); requestFanOutCompare(fanOutRunForTerminal(terminal.id)!.id); }}>Compare agents…</button>}</div><small className="aya-gui-enter-hint">{busy ? followUpHint(followUp, capabilities.steer) : 'Shift+Enter for a new line'}</small></ComposerOptions>{showStop(busy, backgroundAgents) && <button type="button" className="aya-gui-stop" onClick={() => { setQueueHeld(true); void invoke('interrupt').catch(fail); }}>Stop</button>}{busy && <>{capabilities.steer && prompt.trim() && !prompt.startsWith('/') && !attachments.length && <button type="button" className="aya-gui-steer-secondary" disabled={steerPending} title={steerPending ? "Sending steer…" : "Send into the running turn"} onClick={() => void steer(prompt)}>{steerPending ? "Sending…" : "Steer ↗"}</button>}</>}<button className="aya-gui-send" disabled={!ready || (!prompt.trim() && !attachments.length)}>{noteTarget ? 'Decline with note' : sendLabel(sendAction({ mustWait: busy || Boolean(sideQuestion) || queue.length > 0, busy, steerSupported: capabilities.steer, preference: followUp, opposite: false, hasAttachments: attachments.length > 0, isCommand: prompt.startsWith('/') && !isSkillInvocation(guiAgent, prompt, assist.skills, availableCommands) }))}</button></div>
@@ -1457,7 +1466,7 @@ function LimitedCard({ limit, ready, onResumeNow, onChange, onDismiss }: { limit
     </div>
   </section>;
 }
-function GuiRequest({ request, agentLabel, codex, active, promptEmpty, respond, declineNote = '', declineWithNote }: { request: GuiEvent; agentLabel: string; codex: boolean; /** The first pending request of a visible pane answers the keyboard shortcuts. */ active: boolean; /** Cmd+Backspace declines only when it cannot be deleting text. */ promptEmpty: boolean; respond: (value: unknown) => Promise<unknown>; /** The composer's text, when Enter would decline this request with it. */ declineNote?: string; declineWithNote?: (note: string) => Promise<unknown> }) {
+function GuiRequest({ request, agentLabel, codex, active, promptEmpty, respond, declineNote = '', declineWithNote }: { request: GuiEvent; agentLabel: string; codex: boolean; /** The first pending request of the active pane, with none of its overlays open, answers the keyboard shortcuts. */ active: boolean; /** Cmd+Backspace declines only when it cannot be deleting text. */ promptEmpty: boolean; respond: (value: GuiRespondValue) => Promise<unknown>; /** The composer's text, when Enter would decline this request with it. */ declineNote?: string; declineWithNote?: (note: string) => Promise<unknown> }) {
   const decisions: GuiApprovalDecision[] = codex && Array.isArray(request.params.availableDecisions)
     ? request.params.availableDecisions as GuiApprovalDecision[]
     : ['accept', ...(codex ? ['acceptForSession' as const] : []), ...(codex && Array.isArray(request.params.proposedExecpolicyAmendment) ? [{ acceptWithExecpolicyAmendment: { execpolicy_amendment: request.params.proposedExecpolicyAmendment as string[] } }] : []), 'decline'];
@@ -1471,11 +1480,10 @@ function GuiRequest({ request, agentLabel, codex, active, promptEmpty, respond, 
   };
   const questions = normalizeQuestions(request.params.questions);
   const [sending, setSending] = useState(false);
-  const submit = async (value: unknown) => { setSending(true); try { await respond(value); } finally { setSending(false); } };
-  const isApproval = questions.length === 0;
+  const submit = async (value: GuiRespondValue) => { setSending(true); try { await respond(value); } finally { setSending(false); } };
   const canAllow = decisions.includes('accept'), canDecline = decisions.includes('decline');
   useEffect(() => {
-    if (!active || !isApproval) return;
+    if (!active || questions.length > 0) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.isComposing || sending) return;
       if (e.key === 'Enter' && canAllow) { e.preventDefault(); void submit({ decision: 'accept' }); }
@@ -1485,5 +1493,5 @@ function GuiRequest({ request, agentLabel, codex, active, promptEmpty, respond, 
     return () => window.removeEventListener('keydown', onKey);
   });
   if (questions.length > 0) return <GuiQuestionCard questions={questions} agentLabel={agentLabel} isRequest onSubmit={answers => submit({ answers })} />;
-  return <section className="aya-gui-request" role="group" aria-label="Approval required"><strong>Approval required</strong>{str(request.params.subagent) && <small className="aya-gui-request-origin">Requested by {str(request.params.subagent)}</small>}<pre>{approvalSummary(request.params)}</pre><div className="aya-gui-request-actions">{decisions.map((decision, index) => <button key={index} disabled={sending} data-primary={decision === 'accept' || undefined} aria-keyshortcuts={decision === 'accept' ? 'Control+Enter Meta+Enter' : decision === 'decline' && promptEmpty ? 'Control+Backspace Meta+Backspace' : undefined} onClick={() => void submit({ decision })}>{decisionLabel(decision)}</button>)}{declineNote && declineWithNote && <button type="button" disabled={sending} title={`Decline, telling ${agentLabel}: ${declineNote}`} onClick={() => { setSending(true); void declineWithNote(declineNote).finally(() => setSending(false)); }}>Decline with note</button>}</div>{active && (canAllow || canDecline) && <small className="aya-gui-request-hint">{canAllow ? '⌘↵ allow once' : ''}{canAllow && canDecline && (promptEmpty || declineNote) ? ' · ' : ''}{canDecline && promptEmpty ? '⌘⌫ decline' : ''}{declineNote ? '↵ decline with your note' : ''}</small>}</section>;
+  return <section className="aya-gui-request" role="group" aria-label="Approval required"><strong>Approval required</strong>{str(request.params.subagent) && <small className="aya-gui-request-origin">Requested by {str(request.params.subagent)}</small>}<pre>{approvalSummary(request.params)}</pre><div className="aya-gui-request-actions">{decisions.map((decision, index) => <button key={index} disabled={sending} data-primary={decision === 'accept' || undefined} aria-keyshortcuts={!active ? undefined : decision === 'accept' ? 'Control+Enter Meta+Enter' : decision === 'decline' && promptEmpty ? 'Control+Backspace Meta+Backspace' : undefined} onClick={() => void submit({ decision })}>{decisionLabel(decision)}</button>)}{declineNote && declineWithNote && <button type="button" disabled={sending} title={`Decline, telling ${agentLabel}: ${declineNote}`} onClick={() => { setSending(true); void declineWithNote(declineNote).finally(() => setSending(false)); }}>Decline with note</button>}</div>{active && (canAllow || canDecline) && <small className="aya-gui-request-hint">{canAllow ? '⌘↵ allow once' : ''}{canAllow && canDecline && (promptEmpty || declineNote) ? ' · ' : ''}{canDecline && promptEmpty ? '⌘⌫ decline' : ''}{declineNote ? '↵ decline with your note' : ''}</small>}</section>;
 }

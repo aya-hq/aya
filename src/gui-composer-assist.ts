@@ -2,7 +2,7 @@
 // context-window meter and the skills picker. Pure helpers; ComposerAssist.tsx wires them.
 
 export type GuiAssistAgent = "codex" | "claude" | "pi" | "antigravity";
-export interface GuiSkill { name: string; description: string; argumentHint?: string }
+import type { GuiSkill } from '../shared/gui-actions.cjs';
 export interface GuiContextUsage { usedTokens: number; maxTokens: number | null }
 export interface SkillQuery { start: number; end: number; query: string }
 

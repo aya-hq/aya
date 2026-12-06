@@ -79,7 +79,7 @@ export interface SeedOptions {
    *  for it: the "remote" agents keep their sessions under <root>/remote-home, out of Aya's sight. */
   remoteProject?: boolean;
   /** Start a local remote terminal host for the remote-project GUI contract. */
-  remoteTerminalHost?: "v1" | "v2";
+  remoteTerminalHost?: "v1" | "v2" | "never-ready";
   /** Files written under HOME (shell rc files, say). */
   homeFiles?: Record<string, string>;
   /** `ssh` on PATH is e2e/helpers/fake-ssh-machines.cjs: fixed probe answers per target, every call logged to
@@ -595,7 +595,13 @@ HOME=${shellQuote(remoteHome)} XDG_RUNTIME_DIR=${shellQuote(remoteRuntime)} exec
 
 export const insideRoot = (path: string, root: string): boolean => path.startsWith(`${root}/`);
 
-const DROPPED_FROM_APP_ENV = ["ELECTRON_RUN_AS_NODE", "AYA_DEV", "AYA_SOCKET", "AYA_TERMINAL_ID", "AYA_PROJECT_SLUG", "AYA_PRESET_ID", "AYA_E2E_RUN", "AYA_E2E_OPEN_EXTERNAL_LOG", "AYA_E2E_HEADLESS_UI_LOG", "AYA_E2E_GIT_PUBLISH_STATUS_LOG"];
+const DROPPED_FROM_APP_ENV = ["ZDOTDIR", "ELECTRON_RUN_AS_NODE", "AYA_DEV", "AYA_SOCKET", "AYA_TERMINAL_ID", "AYA_PROJECT_SLUG", "AYA_PRESET_ID", "AYA_E2E_RUN", "AYA_E2E_OPEN_EXTERNAL_LOG", "AYA_E2E_HEADLESS_UI_LOG", "AYA_E2E_GIT_PUBLISH_STATUS_LOG"];
+
+/** Refuses an e2e launch env that would show a window locally or give Aya the account's HOME (with none, os.homedir() falls back to it). */
+export function refuseUnsafeLaunch(env: NodeJS.ProcessEnv, runner: NodeJS.ProcessEnv = process.env): void {
+  if (env.AYA_E2E_RUN === "1" && !runner.CI && env.AYA_E2E_HEADLESS !== "1") throw new Error("Local e2e must launch Aya with hidden windows");
+  if (!env.HOME || env.HOME === runner.HOME) throw new Error("e2e must launch Aya with the seeded HOME, not the account's");
+}
 
 /** The env for the app (or its pty host): the runner's env with every config dir
  *  pointing into the seeded root, so no launch reads or writes the account's. */
@@ -609,6 +615,8 @@ export function appEnv(
     if (typeof v === "string" && !DROPPED_FROM_APP_ENV.includes(k)) env[k] = v;
   }
   const home = join(seeded.root, "home");
+  // A seed whose launchEnv was replaced (a fake agent binary, say) still must not get the account's HOME.
+  env.HOME = home;
   env.AYA_HOME = seeded.ayaHome;
   env.CODEX_HOME = join(seeded.root, "codex-home");
   env.GROK_HOME = join(seeded.root, "grok-home");

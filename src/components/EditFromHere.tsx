@@ -1,20 +1,19 @@
 import { useCallback,useRef,useState } from 'react';
 import { editSummary,type EditPlan } from '../gui-edit-from-here';
+import type { GuiFileRevert as FileRevert,GuiPaneInvoke } from '../../shared/gui-actions.cjs';
 import { ipcMessage } from './use-async-action';
 
-export type FileRevert = { method: 'checkpoint'; count: number } | { method: 'snapshot' } | { method: null; reason: string };
 export interface EditState { plan: EditPlan; files: FileRevert | null; revertFiles: boolean }
-type Invoke = (action: string, value?: unknown) => Promise<unknown>;
 
 /** The "Edit from here" draft: which message is being replaced and whether its files are reverted too. */
-export function useEditFromHere(invoke: Invoke) {
+export function useEditFromHere(invoke: GuiPaneInvoke) {
   const [editing, setEditing] = useState<EditState | null>(null);
   const current = useRef<EditState | null>(null);
   current.current = editing;
   const start = useCallback((plan: EditPlan) => {
     setEditing({ plan, files: null, revertFiles: false });
     void invoke('edit-from-here', { phase: 'check', target: plan.target })
-      .then(result => (result as { files: FileRevert }).files)
+      .then(result => 'files' in result ? result.files : null)
       .catch(error => ({ method: null, reason: ipcMessage(error) }) as FileRevert)
       .then(files => setEditing(old => old?.plan.messageId === plan.messageId ? { ...old, files } : old));
   }, [invoke]);

@@ -176,6 +176,12 @@ controlTest("a pane that does not accept the text keeps the message for its inbo
   assert.equal((await t.store.unread("implementer")).length, 1);
 });
 
+controlTest("a paste of unknown outcome is not owed again, so no retry types it twice", { writePane: async () => { throw Object.assign(new Error("lost"), { code: "PTY_HOST_INPUT_UNCERTAIN" }); } }, async (t) => {
+  assert.match((await t.aya("pane-t", "send", "implementer", "hello")).stderr, /cut off while it was typed/);
+  assert.equal((await t.store.unread("implementer")).length, 0);
+  assert.equal((await t.store.annotatedLog()).at(-1).afterEnter, true, "the window shows the reason, not 'typed, Enter withheld'");
+});
+
 controlTest("the definition the user saved wins over later edits to the repo file", async (t) => {
   await t.store.saveDefinition(TEAM);
   writeFileSync(
@@ -351,20 +357,15 @@ test("a pane held by the time deliver runs logs the message as held, not failed"
   }
 });
 
-test("a role that floods its peers is refused for the rest of the minute", async () => {
+controlTest("a role that floods its peers is refused for the rest of the minute", async (t) => {
   const { TEAM_SENDS_PER_MINUTE } = await import("../dist-electron/team-control.js");
-  const t = await setup();
-  try {
-    for (let i = 0; i < TEAM_SENDS_PER_MINUTE; i++) {
-      await t.store.append({ from: "tester", to: "implementer", commit: null, text: `m${i}`, delivered: true });
-    }
-    const sent = await t.aya("pane-t", "send", "implementer", "one more");
-    assert.notEqual(sent.status, 0);
-    assert.match(sent.stderr, /sent 10 messages in the last minute; nothing was sent/);
-    assert.equal(t.writes.length, 0);
-  } finally {
-    t.cleanup();
+  for (let i = 0; i < TEAM_SENDS_PER_MINUTE; i++) {
+    await t.store.append({ from: "tester", to: "implementer", commit: null, text: `m${i}`, delivered: true });
   }
+  const sent = await t.aya("pane-t", "send", "implementer", "one more");
+  assert.notEqual(sent.status, 0);
+  assert.match(sent.stderr, /sent 10 messages in the last minute; nothing was sent/);
+  assert.equal(t.writes.length, 0);
 });
 
 const HOSTILE = `hi \x1b[31m RED \x1b]0;title\x07 ‮evil​‍‍\u{E0041} ok`;

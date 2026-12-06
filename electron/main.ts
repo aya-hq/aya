@@ -59,7 +59,8 @@ import { notePathRepaired,presetInstalled } from "./command-probe";
 import { getOrCreateProject,listProjects,listProjectState,saveProjectState,updateProjectFromLatest } from "./config";
 import { startConfigWatcher } from "./config-watcher";
 import { HOOK_VIA } from "./constants";
-import { deliverTeamMessage,paneOutputMarks,sendPaneTextThroughControl,settledAfterSubmit,startControlServer,type ControlStatusSink,type TurnProbe } from "./control";
+import { deliverTeamMessage,paneOutputMarks,sendPaneTextThroughControl,settledAfterSubmit,startControlServer,typeInitialPrompt,type ControlStatusSink,type TurnProbe } from "./control";
+import { requireString } from "./validation";
 import { createGpuDeathHandler,diagnosticsReport } from "./diagnostics";
 import { installHeadlessUiRouter } from "./e2e-headless-ui";
 import { foregroundCommand } from "./foreground-command";
@@ -92,7 +93,7 @@ import { launchBlockOf,launchHoldOf,launchNoteOf,launchUnsure } from "./launch-m
 import { quietWhenTesting,restartDialog } from "./native-ui-text";
 import { openExternalUrl } from "./navigation";
 import { watchOmarchyTheme } from "./omarchy";
-import { confirmOpen,dispatchOpenProject,findDirInArgv,logOpenFailure } from "./open-delivery";
+import { confirmOpen,deliverConfirmedOpen,dispatchOpenProject,failOpen,findDirInArgv,logOpenFailure } from "./open-delivery";
 import {
 	createPaneBriefDeps,
 	loginShellEnv,
@@ -247,6 +248,20 @@ const userRulePanes = new UserRulePanePolicy(userRuleInput, userRuleProvider, {
   legacyState: (id) => ptyHost.paneState(id),
 });
 if (builtinState.available) userRuleProvider.start();
+// Input to a pane from aya pane send and the windows: resolved against the on-disk project configs, typed through the
+// pty host after the user-rule hold and input protection, with a checked write.
+const paneSendOptions: Parameters<typeof sendPaneTextThroughControl>[0] = {
+  listProjects: () => listProjects(),
+  // Returned, not fire-and-forget: the boolean is how pane-send learns the pane was dead.
+  writePane: (id, data) => ptyHost.write(id, data),
+  writePaneChecked: (id, data, context) => userRuleInput.write("direct", id, data, context, context.cancelled),
+  paneHold: (id) => userRulePanes.holdReason(id),
+  paneInputProtection: async (id, pasted, cancelled) => {
+    if (userRuleInput.configured()) return userRuleInput.protection(id, pasted, cancelled);
+    const hold = await userRulePanes.holdReason(id, pasted);
+    return isUserOnlyHold(hold) ? hold : null;
+  },
+};
 const spawnGate = createSpawnGate();
 const paneRunning = async (ptyId: string) => (await ptyHost.getSize(ptyId)) !== null;
 const teamHold = settledAfterSubmit((terminalId, pasted) => userRulePanes.holdReason(terminalId, pasted));
@@ -340,8 +355,7 @@ const teamPaneHost: PaneHost = {
   paneAlive: paneAliveOf((terminalId) => ptyHost.getSize(terminalId), startingHold),
   // The window that shows the project adds the tabs; main picked their ids.
   openPanes: (projectSlug, panes) => {
-    const windowId = windowSlices.windowOf(projectSlug);
-    return askWindowToOpenPanes(windowId === null ? null : BrowserWindow.fromId(windowId), paneOpens, projectSlug, panes, !windowProjects.bootProjectsLoaded);
+    return askWindowToOpenPanes(projectWindow(projectSlug), paneOpens, projectSlug, panes, !windowProjects.bootProjectsLoaded);
   },
   newPaneId,
   expectRoles: (roles) => expectPaneRoles(roles),
@@ -404,10 +418,11 @@ const windows = createAyaWindows({
 });
 const { ayaWindows, focusedAyaWindow, eachAyaWindow, createWindow, openNewWindow, createWindowOnce, windowForOpen, isAyaFullScreen, setAyaFullScreen, toggleAyaFullScreen } = windows;
 const { windowSlices, projectStateForWindow } = windowProjects;
+/** The window that shows a project, if any. */
+const projectWindow = (slug: string) => { const id = windowSlices.windowOf(slug); return id === null ? null : BrowserWindow.fromId(id); };
 const handoverDisplays=new HandoverDisplays(async id=>{
   const project=(await listProjects()).find(p=>p.tabs.some(tab=>tab.id===id));
-  const windowId=project?windowSlices.windowOf(project.slug):null;
-  return windowId===null?null:BrowserWindow.fromId(windowId)?.webContents??null;
+  return project?projectWindow(project.slug)?.webContents??null:null;
 },(event,fields)=>diagnosticsLog.append(event,fields),(id,generation,token)=>ptyHost.acknowledgeHandoverDisplay(id,generation,token));
 ptyHost.enableCrashRecovery({
   restored:panes=>handoverDisplays.installRecovery(panes),
@@ -591,6 +606,7 @@ const applicationMenuDeps = {
 };
 
 const squirrelUpdaterEvents = attachSquirrelUpdaterEvents(nativeAutoUpdater);
+const notifications = { isSupported: () => Notification.isSupported(), create: (options: Electron.NotificationConstructorOptions) => new Notification(quietWhenTesting(options, IS_E2E_HEADLESS)) };
 const updates = createUpdates({
   app,
   autoUpdater: () => autoUpdater,
@@ -605,10 +621,7 @@ const updates = createUpdates({
   captureSquirrelHandoffListeners: squirrelUpdaterEvents.captureHandoffListeners,
   dialog,
   shell: externalShell,
-  notifications: {
-    isSupported: () => Notification.isSupported(),
-    create: (options) => new Notification(quietWhenTesting(options, IS_E2E_HEADLESS)),
-  },
+  notifications,
   relaunchDeps,
   askRestart,
   preparePlannedUpdate:()=>plannedUpdate.prepare(),
@@ -868,8 +881,9 @@ function registerIpc(): TeamRunner {
     windows: () => ayaWindows,
     activeProjectOf: (id) => windowSlices.activeProjectOf(id),
     openNewWindow,
-    openProjectIn: (win, dir) => void dispatchOpenProject({ window: win }, dir).catch(logOpenFailure(dir)),
+    openProjectIn: deliverConfirmedOpen,
     confirmOpen,
+    failOpen,
     isFullScreen: isAyaFullScreen,
     setFullScreen: setAyaFullScreen,
   });
@@ -887,23 +901,10 @@ function registerIpc(): TeamRunner {
       onError: (error) => console.warn("[aya] could not fully stop Git status checks before quit:", error),
     }),
   });
-  registerDiffCommentsIpc({
-    ipcMain,
-    ayaHome: AYA_HOME,
-    listProjects: () => listProjects(),
-    // The same user-rule hold, input protection and checked write as aya pane send.
-    sendToPane: (projectSlug, terminalId, text) => sendPaneTextThroughControl({
-      listProjects: () => listProjects(),
-      writePane: (id, data) => ptyHost.write(id, data),
-      writePaneChecked: (id, data, context) => userRuleInput.write("direct", id, data, context, context.cancelled),
-      paneHold: (id) => userRulePanes.holdReason(id),
-      paneInputProtection: async (id, pasted, cancelled) => {
-        if (userRuleInput.configured()) return userRuleInput.protection(id, pasted, cancelled);
-        const hold = await userRulePanes.holdReason(id, pasted);
-        return isUserOnlyHold(hold) ? hold : null;
-      },
-    }, projectSlug, terminalId, text),
-  });
+  const sendPaneText = (projectSlug: string, terminalId: string, text: string) => sendPaneTextThroughControl(paneSendOptions, projectSlug, terminalId, text);
+  ipcMain.handle("pty:initial-prompt", (_e, projectSlug: unknown, ptyId: unknown, prompt: unknown) => typeInitialPrompt({ ...paneSendOptions, holdReason: (id, pasted) => userRulePanes.holdReason(id, pasted) },
+    requireString(projectSlug, "pty:initial-prompt.projectSlug"), requireString(ptyId, "pty:initial-prompt.ptyId"), requireString(prompt, "pty:initial-prompt.prompt")));
+  registerDiffCommentsIpc({ ipcMain, ayaHome: AYA_HOME, listProjects: () => listProjects(), sendToPane: sendPaneText });
   const stopBoardTaskNotifications = registerBoardIpc({
     ipcMain,
     ayaHome: AYA_HOME,
@@ -911,15 +912,8 @@ function registerIpc(): TeamRunner {
     paneHold: id => userRulePanes.holdReason(id),
     deliveryAllowed: () => !appQuitting,
     sendToPane: (projectSlug, terminalId, text, automatic = false) => sendPaneTextThroughControl({
-      listProjects: () => listProjects(),
-      writePane: (id, data) => ptyHost.write(id, data),
-      writePaneChecked: (id, data, context) => userRuleInput.write("direct", id, data, context, context.cancelled),
-      paneHold: (id) => userRulePanes.holdReason(id),
-      paneInputProtection: createBoardInputProtection(automatic, (id, pasted) => userRulePanes.holdReason(id, pasted), async (id, pasted, cancelled) => {
-        if (userRuleInput.configured()) return userRuleInput.protection(id, pasted, cancelled);
-        const hold = await userRulePanes.holdReason(id, pasted);
-        return isUserOnlyHold(hold) ? hold : null;
-      }),
+      ...paneSendOptions,
+      paneInputProtection: createBoardInputProtection(automatic, (id, pasted) => userRulePanes.holdReason(id, pasted), paneSendOptions.paneInputProtection!),
     }, projectSlug, terminalId, text),
   });
   app.once("will-quit", () => stopBoardTaskNotifications.stop());
@@ -927,27 +921,13 @@ function registerIpc(): TeamRunner {
     ipcMain,
     listProjects: () => listProjects(),
     onBeforeQuit: (teardown) => app.on("before-quit", teardown),
-    // Keep CI failures on the same hold-aware, checked submit path as diff comments.
-    sendToPane: (projectSlug, terminalId, text) => sendPaneTextThroughControl({
-      listProjects: () => listProjects(),
-      writePane: (id, data) => ptyHost.write(id, data),
-      writePaneChecked: (id, data, context) => userRuleInput.write("direct", id, data, context, context.cancelled),
-      paneHold: (id) => userRulePanes.holdReason(id),
-      paneInputProtection: async (id, pasted, cancelled) => {
-        if (userRuleInput.configured()) return userRuleInput.protection(id, pasted, cancelled);
-        const hold = await userRulePanes.holdReason(id, pasted);
-        return isUserOnlyHold(hold) ? hold : null;
-      },
-    }, projectSlug, terminalId, text),
+    sendToPane: sendPaneText,
   });
   registerSystemIpc({
     ipcMain,
     senderWindow,
     platform: process.platform,
-    notifications: {
-      isSupported: () => Notification.isSupported(),
-      create: (options) => new Notification(quietWhenTesting(options, IS_E2E_HEADLESS)),
-    },
+    notifications,
     shell: externalShell,
     systemPreferences,
     dock: app.dock,
@@ -1196,10 +1176,8 @@ app.whenReady().then(async () => {
       const done = await fetchUserRuleFile({ url, agent, replace, directory: path.join(AYA_HOME, "screen-rules"), builtin: builtinRuleSet });
       return `${done.replaced ? "replaced" : "added"} ${done.path}: ${done.ruleCount} rule${done.ruleCount === 1 ? "" : "s"}, version ${done.version}`;
     },
-    // Pane read/send resolve their target against the on-disk project configs
-    // and act through the pty host, so they work regardless of which window
-    // (if any) currently owns the target project.
-    listProjects: () => listProjects(),
+    // Pane read/send work regardless of which window (if any) currently owns the target project.
+    ...paneSendOptions,
     panePid: (terminalId) => ptyHost.getPid(terminalId),
     // Rendered here, not in the pty host: up to ~50 ms per 1 MB would stall every
     // pane's output there.
@@ -1209,16 +1187,6 @@ app.whenReady().then(async () => {
         ptyHost.getSize(terminalId),
       ]);
       return paneReadText(buffer, size);
-    },
-    // Returned, not fire-and-forget: the boolean is how pane-send learns the
-    // pane was dead, and dropping it made host rejections unhandled.
-    writePane: (terminalId, data) => ptyHost.write(terminalId, data),
-    writePaneChecked: (terminalId, data, context) => userRuleInput.write("direct", terminalId, data, context, context.cancelled),
-    paneHold: (terminalId) => userRulePanes.holdReason(terminalId),
-    paneInputProtection: async (terminalId, pasted, cancelled) => {
-      if (userRuleInput.configured()) return userRuleInput.protection(terminalId, pasted, cancelled);
-      const hold = await userRulePanes.holdReason(terminalId, pasted);
-      return isUserOnlyHold(hold) ? hold : null;
     },
     paneState: (terminalId) => userRulePanes.paneState(terminalId),
     // The host stream only says that a pane changed; its state is read through
@@ -1232,9 +1200,7 @@ app.whenReady().then(async () => {
     teamPanes: teamPaneDeps(teamDeps, teamPaneHost, teamRunner),
     // The window that shows the project owns its tabs, as for an open.
     changePane: (projectSlug, paneId, change) => {
-      const windowId = windowSlices.windowOf(projectSlug);
-      const win = windowId === null ? null : BrowserWindow.fromId(windowId);
-      return askProjectWindow(win, paneOpens, projectSlug, (w, requestId) => w.webContents.send("panes:change", { requestId, projectSlug, paneId, change }), !windowProjects.bootProjectsLoaded);
+      return askProjectWindow(projectWindow(projectSlug), paneOpens, projectSlug, (w, requestId) => w.webContents.send("panes:change", { requestId, projectSlug, paneId, change }), !windowProjects.bootProjectsLoaded);
     },
     onRequest: (request, caller) => {
       // Aya's own automatic-status hooks call `aya status` from inside every

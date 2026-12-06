@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, rm, symlink } from 'node:fs/promises';
+import { appendFile, mkdtemp, mkdir, writeFile, rename, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { UsageLogParser, scanUsageHistory } from '../dist-electron/usage-history.js';
+import { UsageLogParser, readUsageHistory, scanUsageHistory } from '../dist-electron/usage-history.js';
 const timestamp = new Date().toISOString();
 const codex = (input, cached, output, at = timestamp) => JSON.stringify({ timestamp: at, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output, reasoning_output_tokens: 3 } } } });
 test('Codex counts cumulative deltas and cache exactly once, including repeated limit snapshots', () => {
@@ -14,6 +14,8 @@ test('Codex counts cumulative deltas and cache exactly once, including repeated 
   assert.equal(events.length, 2);
   assert.deepEqual(events.reduce((sum, e) => [sum[0] + e.input, sum[1] + e.cacheRead, sum[2] + e.output], [0, 0, 0]), [100, 60, 35]);
   assert.ok(events.every(e => e.model === 'test-model'));
+  parser.line(JSON.stringify({ timestamp, type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 200, cached_input_tokens: 60, output_tokens: 40, transcript: 'kept out of the parser' } } } }));
+  assert.deepEqual(Object.keys(parser.previous), ['input_tokens', 'output_tokens', 'cached_input_tokens', 'reasoning_output_tokens'], 'only the counters stay with a cached parser');
 });
 test('Claude streamed assistant records merge by message ID instead of double counting', () => {
   const parser = new UsageLogParser('claude');
@@ -28,15 +30,10 @@ test('history deduplicates copied fork events and account aliases without return
     await mkdir(path.join(root, 'sessions'));
     const lines = JSON.stringify({ type: 'turn_context', payload: { model: 'test-model', cwd: 'PRIVATE_PROJECT' } }) + '\n' + codex(100, 40, 20) + '\n' + JSON.stringify({ type: 'response_item', payload: { text: 'PRIVATE_PROMPT' } });
     await writeFile(path.join(root, 'sessions', 'one.jsonl'), lines); await writeFile(path.join(root, 'sessions', 'fork.jsonl'), lines);
-    const alias = root + '-alias'; await symlink(root, alias); try {
-      const result = await scanUsageHistory([{ provider: 'codex', home: root, label: 'Personal' }, { provider: 'codex', home: alias, label: 'Alias' }], 7);
-      assert.equal(result.rows.length, 1); assert.equal(result.rows[0].input, 60); assert.equal(result.rows[0].cacheRead, 40); assert.equal(result.rows[0].output, 20);
-      assert.equal(result.partial, false); assert.doesNotMatch(JSON.stringify(result), /PRIVATE_/);
-      // An unchanged file uses its parsed cache; modifying it invalidates that cache.
-      await writeFile(path.join(root, 'sessions', 'one.jsonl'), lines + '\n' + codex(150, 50, 30, new Date(Date.now() - 1).toISOString()));
-      const updated = await scanUsageHistory([{ provider: 'codex', home: root, label: 'Personal' }], 7);
-      assert.equal(updated.rows.reduce((sum, r) => sum + r.input + r.cacheRead + r.output, 0), 180);
-    } finally { await rm(alias); }
+    const alias = path.join(root, 'alias'); await symlink(root, alias); // removed with root
+    const result = await scanUsageHistory([{ provider: 'codex', home: root, label: 'Personal' }, { provider: 'codex', home: alias, label: 'Alias' }], 7);
+    assert.equal(result.rows.length, 1); assert.equal(result.rows[0].input, 60); assert.equal(result.rows[0].cacheRead, 40); assert.equal(result.rows[0].output, 20);
+    assert.equal(result.partial, false); assert.doesNotMatch(JSON.stringify(result), /PRIVATE_/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -54,13 +51,15 @@ test('Grok counts cached input within the provider total rather than adding it t
   assert.equal(row.input + row.output + row.cacheRead + row.cacheWrite, 150);
 });
 
-test('archived Codex sessions remain in token history even without an active sessions directory', async () => {
-  const root = await mkdtemp(path.join(tmpdir(), 'aya-archived-usage-'));
+test('archived Codex sessions count without a sessions directory; a grown log is read on from the last scan, a replaced one anew', async () => {
+  const root = await mkdtemp(path.join(tmpdir(), 'aya-archived-usage-')), file = path.join(root, 'archived_sessions', 'rollout.jsonl');
+  const total = async () => (await scanUsageHistory([{ provider: 'codex', home: root, label: 'Archived' }], 7)).rows.reduce((sum, r) => sum + r.input + r.cacheRead + r.output, 0);
   try {
-    await mkdir(path.join(root, 'archived_sessions'));
-    await writeFile(path.join(root, 'archived_sessions', 'rollout.jsonl'), codex(100, 40, 20));
-    const result = await scanUsageHistory([{ provider: 'codex', home: root, label: 'Archived' }], 7);
-    assert.equal(result.rows.length, 1); assert.equal(result.rows[0].input + result.rows[0].cacheRead + result.rows[0].output, 120);
+    await mkdir(path.dirname(file)); await writeFile(file, codex(100, 40, 20) + '\n'); assert.equal(await total(), 120);
+    // The read line rewritten in place (same inode and length) is not read again, only the appended one; a new inode is.
+    await writeFile(file, codex(900, 40, 20) + '\n' + codex(150, 50, 30) + '\n'); assert.equal(await total(), 180);
+    await writeFile(file + '.new', codex(900, 40, 20) + '\n' + codex(150, 50, 30) + '\n\n'); await rename(file + '.new', file); assert.equal(await total(), 1100);
+    const half = codex(200, 60, 40); await appendFile(file, half.slice(0, half.length / 2)); assert.equal(await total(), 1100); await appendFile(file, half.slice(half.length / 2) + '\n'); assert.equal(await total(), 1160);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 test('cached partial files keep their missing-accounting warning on subsequent scans', async () => {
@@ -78,9 +77,12 @@ test('cached partial files keep their missing-accounting warning on subsequent s
 
 
 test('large individual usage logs retain recent events within a bound and report truncation', async () => {
-  const { UsageLogParser } = await import('../dist-electron/usage-history.js');
   const parser = new UsageLogParser('claude', 3);
   for (let index = 0; index < 5; index++) parser.line(JSON.stringify({ type: 'assistant', timestamp: '2026-11-02T10:00:00Z', message: { id: `event-${index}`, model: 'test', usage: { input_tokens: 1, output_tokens: 1 } } }));
   assert.deepEqual([...parser.events.keys()], ['event-2', 'event-3', 'event-4']);
   assert.equal(parser.truncated, true);
+});
+test('overlapping reads of one range share its running scan; another range and a later read scan again', async () => {
+  const presets = ['codex', 'claude', 'grok'].map(agent => ({ id: agent, name: agent, agent, configDir: path.join(tmpdir(), 'aya-missing-usage-home'), command: agent }));
+  const [first, second, month] = await Promise.all([7, 7, 30].map(days => readUsageHistory(presets, days, true))); assert.equal(second, first); assert.notEqual(month, first); assert.notEqual(await readUsageHistory(presets, 7, true), first, 'a settled scan leaves the map');
 });

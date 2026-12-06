@@ -120,5 +120,4 @@ export async function restoreWorkspaceSnapshot(cwd: string, tree: string): Promi
 
 /** What a sent user message records so the conversation can later be rewound to just before it. */
 export interface EditSendInfo { claudeUser?: string; codexTurn?: string }
-/** Where to rewind: the message's own ids, and for Claude the transcript head before it (null: the first message). */
-export interface EditTarget extends EditSendInfo { resumeAt?: string | null; snapshot?: string }
+export type { GuiEditTarget as EditTarget } from '../shared/gui-actions.cjs';

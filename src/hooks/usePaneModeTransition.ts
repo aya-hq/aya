@@ -1,11 +1,6 @@
+// React bindings of the pane mode switch store (src/pane-mode-transition.ts), which stays pure logic for the tests.
 import { useSyncExternalStore } from "react";
-import { paneModeSnapshot, paneModeState, subscribePaneMode, type PaneModeState } from "../pane-mode-transition";
+import { paneModeSnapshot, paneModeState, subscribePaneModes, type PaneModeState } from "../pane-mode-transition";
 
-export function usePaneModeTransition(id: string): PaneModeState {
-  return useSyncExternalStore(subscribePaneMode, () => paneModeState(id));
-}
-
-/** Every pane with a switch running, for the veils. */
-export function usePaneModeTransitions(): ReadonlyMap<string, PaneModeState> {
-  return useSyncExternalStore(subscribePaneMode, paneModeSnapshot);
-}
+export const usePaneModeTransition = (id: string): PaneModeState => useSyncExternalStore(subscribePaneModes, () => paneModeState(id));
+export const usePaneModeTransitions = () => useSyncExternalStore(subscribePaneModes, paneModeSnapshot);

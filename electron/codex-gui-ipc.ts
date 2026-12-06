@@ -19,9 +19,10 @@ import { GuiPanelState,matchesGuiBinding } from './gui-panel-state';
 import { GuiRecoveryJournal } from './gui-recovery-journal';
 import { listAgentServersBatched,localServerUrl,stopAgentServer } from './agent-servers';
 import { GuiTurnDiffs,handleGuiDiffAction } from './gui-turn-diff';
-import { adoptTerminalSession,type AdoptTerminalRequest,withTerminalArtifacts } from './gui-mode-switch';
+import { adoptTerminalSession,withTerminalArtifacts } from './gui-mode-switch';
 import { paneTuiArtifacts } from './tui-artifacts';
 import { guiPermissionModes,initialGuiPermissionMode,parseGuiPermissionMode } from '../shared/gui-permission-mode.cjs';
+import { guiRequest,type GuiActions,type GuiResult } from '../shared/gui-actions.cjs';
 import { AYA_HOME } from './paths';
 import { readWorkspaceFile } from './workspace-file';
 function normalizeGuiAgent(raw: unknown): GuiAgentKind {
@@ -37,28 +38,19 @@ let prepareRecovery: (ownerId: number) => void = () => {};
 export function prepareGuiRendererRecovery(ownerId: number) { prepareRecovery(ownerId); }
 let activeGuiSessions = new Map<string, { session: GuiSessionInstance; cwd: string; agent: GuiAgentKind }>();
 
-/** Sends still on their way to the agent, by pane key. The renderer shows the turn as running as soon as it sends, but
- *  the session only reports `running` once the workspace snapshots are taken and the agent is called. */
-const startingSends = new Map<string, number>();
-const sessionBusy = (key: string, entry: { session: GuiSessionInstance }) => entry.session.running || (startingSends.get(key) ?? 0) > 0;
+/** Sends still on their way to the agent, by pane key, each settled once the agent has the message. The renderer shows the
+ *  turn as running as soon as it sends, but the session only reports `running` once the snapshots are taken and the agent is called. */
+const startingSends = new Map<string, Set<Promise<void>>>();
+const sessionBusy = (key: string, entry: { session: GuiSessionInstance }) => entry.session.running || Boolean(startingSends.get(key)?.size);
 /** Panes whose Edit from here is under way: a send then would reach a Claude that is being restarted. */
 const editingPanels = new Set<string>();
 
 export function busyGuiSessionCount(): number {
-  let count = 0;
-  for (const [key, entry] of activeGuiSessions) {
-    if (sessionBusy(key, entry)) count++;
-  }
-  return count;
+  return [...activeGuiSessions].filter(([key, entry]) => sessionBusy(key, entry)).length;
 }
 
 export function isGuiSessionBusy(id: string): boolean {
-  for (const [key, entry] of activeGuiSessions) {
-    if (key.endsWith(`:${id}`) && sessionBusy(key, entry)) {
-      return true;
-    }
-  }
-  return false;
+  return [...activeGuiSessions].some(([key, entry]) => key.endsWith(`:${id}`) && sessionBusy(key, entry));
 }
 
 export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>, createWindow: (options: Electron.BrowserWindowConstructorOptions) => Electron.BrowserWindow) {
@@ -84,9 +76,10 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     artifacts: [...(artifacts.get(key)?.values() || [])],
     artifactHistory: Object.fromEntries(artifactVersions.get(key) || []),
   });
-  ipcMain.handle('codex-gui', async (event, id: string, action: string, value: unknown) => {
+  ipcMain.handle('codex-gui', async (event, id: string, rawAction: unknown, rawValue: unknown) => {
     if (event.senderFrame !== event.sender.mainFrame) throw Error('Main frame required');
     if (typeof id !== 'string' || id.length > 200) throw Error('Invalid panel');
+    const { action, value } = guiRequest(rawAction, rawValue);
     const key = `${event.sender.id}:${id}`;
     if (!owners.has(event.sender.id)) {
       const ownerId = event.sender.id;
@@ -121,15 +114,13 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     if (action === 'load') {
       if (recoverablePanels.has(key) && sessions.has(key)) {
         const current = snapshots.get(key);
-        if (!matchesGuiBinding(current, value as { cwd: string; configDir?: string; agent?: GuiAgentKind })) throw Error('Recovered panel binding does not match');
+        if (!matchesGuiBinding(current, value)) throw Error('Recovered panel binding does not match');
         return { ...withPanelArtifacts(key, current.view || {}), recoveryRunning: sessions.get(key)!.session.running };
       }
       if (sessions.has(key)) throw Error('Close the current connection before loading another conversation');
       panels.forget(key);
-      const params = value as { cwd: string; configDir?: string; agent?: GuiAgentKind };
       const saved = await loadConversation(id, { lazyArtifacts: true });
-      if (!matchesGuiBinding(saved, params)) return null;
-      snapshots.set(key, saved);
+      if (!matchesGuiBinding(saved, value)) return null;
       const view = saved.view || {};
       view.eventSequence = 0;
       if (Array.isArray(view.messages)) view.messages = view.messages.map((message: { progress?: { status: string }; delivery?: string }) => ({ ...message, ...(message.progress?.status === 'running' ? { progress: { ...message.progress, status: 'paused' } } : {}), ...(message.delivery === 'sending' ? { delivery: 'unconfirmed' } : {}) }));
@@ -145,20 +136,21 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
           let owned = artifactVersions.get(key); if (!owned) { owned = new Map(); artifactVersions.set(key, owned); } owned.set(artifactId, prepared);
         }
       }
+      // Cached only once prepared: a cached snapshot is what 'close' saves back over the file.
+      snapshots.set(key, saved);
       return view;
     }
     if (action === 'history') {
       const snapshot = snapshots.get(key);
       if (!snapshot) throw Error('Panel is disconnected');
-      const params = value as { historyPage?: boolean; query?: string; offset?: number; view?: Record<string, unknown> } | undefined;
-      const paged = params?.historyPage === true;
-      const view = paged ? params?.view : value;
-      if (view && typeof view === 'object') snapshot.view = withPanelArtifacts(key, view as Record<string, unknown>);
-      if (!paged || view) await archiveConversation(snapshot);
-      const query = paged && typeof params?.query === 'string' ? params.query.toLowerCase() : '';
-      const offset = paged && Number.isSafeInteger(params?.offset) && params!.offset! >= 0 ? params!.offset! : 0;
-      const saved = await listConversations(snapshot, { query, limit: paged ? Number.MAX_SAFE_INTEGER : 100 });
-      const page = (rows: { id: string; threadId?: string; title: string; updatedAt: number; current: boolean }[]) => paged ? { rows: rows.slice(offset, offset + 100), hasMore: rows.length > offset + 100 } : rows;
+      if (value.view) {
+        snapshot.view = withPanelArtifacts(key, value.view);
+        await archiveConversation(snapshot);
+      }
+      const query = value.query?.toLowerCase() ?? '';
+      const offset = Number.isSafeInteger(value.offset) && value.offset! >= 0 ? value.offset! : 0;
+      const saved = await listConversations(snapshot, { query, limit: Number.MAX_SAFE_INTEGER });
+      const page = (rows: GuiResult<'history'>['rows']): GuiResult<'history'> => ({ rows: rows.slice(offset, offset + 100), hasMore: rows.length > offset + 100 });
       const session = sessions.get(key)?.session;
       if (!session?.listConversations) return page(saved);
       try {
@@ -172,16 +164,15 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       const snapshot = snapshots.get(key);
       if (!snapshot) throw Error('Panel is disconnected');
       if (sessions.get(key)?.session.running) throw Error('Stop the current turn before switching conversations');
-      const params = value as { conversationId?: string; view?: Record<string, unknown> };
       let next = { cwd: snapshot.cwd, configDir: snapshot.configDir, agent: snapshot.agent, view: {} } as typeof snapshot;
-      if (params.conversationId?.startsWith('codex:')) {
+      if (value.conversationId?.startsWith('codex:')) {
         const session = sessions.get(key)?.session;
         if (!session?.readConversation || snapshot.agent !== 'codex') throw Error('Native history is unavailable for this harness');
-        next = { ...next, ...await session.readConversation(params.conversationId.slice(6)) };
-      } else if (params.conversationId) next = await readArchivedConversation(params.conversationId, snapshot, { lazyArtifacts: true });
-      await panels.close(key, params.view ? withPanelArtifacts(key, params.view) : undefined);
+        next = { ...next, ...await session.readConversation(value.conversationId.slice(6)) };
+      } else if (value.conversationId) next = await readArchivedConversation(value.conversationId, snapshot, { lazyArtifacts: true });
+      await panels.close(key, value.view ? withPanelArtifacts(key, value.view) : undefined);
       // The permission mode belongs to the pane, not to a conversation.
-      const permissionMode = parseGuiPermissionMode(params.view?.permissionMode ?? snapshot.view?.permissionMode);
+      const permissionMode = parseGuiPermissionMode(value.view?.permissionMode ?? snapshot.view?.permissionMode);
       if (permissionMode) next = { ...next, view: { ...next.view, permissionMode } };
       await saveConversation(id, next);
       return;
@@ -190,34 +181,33 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       const snapshot = snapshots.get(key);
       if (!snapshot) throw Error('Conversation has not connected yet');
       const revision = saveRevisions.get(snapshot) || 0;
-      const view: Record<string, unknown> = withPanelArtifacts(key, applyConversationPatch(snapshot.view, value as Record<string, unknown>, revision));
+      const view: Record<string, unknown> = withPanelArtifacts(key, applyConversationPatch(snapshot.view, value, revision));
       await saveConversation(id, { ...snapshot, view });
       snapshot.view = view;
       saveRevisions.set(snapshot, revision + 1);
       journals.get(key)?.acknowledge(Number(view.eventSequence || 0));
-      return { revision: revision + 1 };
+      return { revision: revision + 1 } satisfies GuiResult<'persist'>;
     }
     if (action === 'detach-for-terminal') {
       // Terminal ⇄ Conversation: stop the agent and hand its session id to the terminal that resumes it.
       if (sessions.get(key)?.session.running) throw Error('Stop the current turn before switching to the terminal');
       const threadId = snapshots.get(key)?.threadId;
       turnDiffs.forget(key); recoverablePanels.delete(key); journals.delete(key); searches.delete(key);
-      if (snapshots.has(key)) await panels.close(key, value && typeof value === 'object' ? withPanelArtifacts(key, value as Record<string, unknown>) : undefined);
-      return { threadId };
+      if (snapshots.has(key)) await panels.close(key, value ? withPanelArtifacts(key, value) : undefined);
+      return { threadId } satisfies GuiResult<'detach-for-terminal'>;
     }
     if (action === 'adopt-terminal-session') {
       if (sessions.has(key)) throw Error('Close the current connection before switching');
       panels.forget(key);
-      const params = value as AdoptTerminalRequest;
-      if (typeof params?.cwd !== 'string') throw Error('Invalid switch');
-      const saved = await loadConversation(id, { lazyArtifacts: true }).catch(() => null);
+      // Only a missing file is no history (null); one that fails to load throws here, so it is never saved over.
+      const saved = await loadConversation(id, { lazyArtifacts: true });
       // What the terminal presented with `aya present` shows in the Conversation's artifact drawer.
       const snapshot = withTerminalArtifacts(
-        await adoptTerminalSession({ cwd: params.cwd, configDir: params.configDir, agent: normalizeGuiAgent(params.agent), sessionId: typeof params.sessionId === 'string' ? params.sessionId : undefined, command: typeof params.command === 'string' ? params.command : undefined }, saved),
+        await adoptTerminalSession({ cwd: value.cwd, configDir: value.configDir, agent: normalizeGuiAgent(value.agent), sessionId: value.sessionId, command: value.command }, saved),
         await paneTuiArtifacts(id).catch(() => []),
       );
       await saveConversation(id, snapshot);
-      return { resumed: !!snapshot.threadId };
+      return { resumed: !!snapshot.threadId } satisfies GuiResult<'adopt-terminal-session'>;
     }
     if (action === 'dispose-pane') {
       turnDiffs.forget(key);
@@ -233,24 +223,24 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       if (!snapshots.has(key)) return;
       if (recoverablePanels.has(key) && sessions.has(key)) {
         const snapshot = snapshots.get(key)!;
-        if (value && typeof value === 'object') snapshot.view = withPanelArtifacts(key, value as Record<string, unknown>);
+        if (value) snapshot.view = withPanelArtifacts(key, value);
         await saveConversation(id, snapshot);
         journals.get(key)?.acknowledge(Number(snapshot.view?.eventSequence || 0));
         return;
       }
       journals.delete(key);
-      return panels.close(key, value && typeof value === 'object' ? withPanelArtifacts(key, value as Record<string, unknown>) : undefined);
+      return panels.close(key, value ? withPanelArtifacts(key, value) : undefined);
     }
     if (action === 'connect' || action === 'reconnect') {
-      let params = value as { cwd: string; configDir?: string; agent?: GuiAgentKind; unsafeMode?: boolean; permissionMode?: unknown; promptSuggestions?: boolean; view?: Record<string, unknown> };
+      let params: GuiActions['connect']['value'];
       if (action === 'reconnect') {
         const saved = snapshots.get(key);
         if (!saved) throw Error('Reload the conversation before reconnecting');
         if (sessions.get(key)?.session.running) throw Error('Stop the current turn before reconnecting');
-        if (params.view) saved.view = withPanelArtifacts(key, params.view);
+        if (value.view) saved.view = withPanelArtifacts(key, value.view);
         panels.disconnect(key);
-        params = { ...params, cwd: saved.cwd, configDir: saved.configDir, agent: normalizeGuiAgent(saved.agent) };
-      }
+        params = { ...value, cwd: saved.cwd, configDir: saved.configDir, agent: normalizeGuiAgent(saved.agent) };
+      } else params = value;
       if (recoverablePanels.has(key) && sessions.has(key)) {
         const current = sessions.get(key)!;
         const replay = journals.get(key)?.replay(Number(snapshots.get(key)?.view?.eventSequence || 0));
@@ -259,7 +249,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
         event.sender.send('codex-gui:event', id, { method: 'aya/recovered', params: { connected, running: connected && current.session.running, truncated: replay?.truncated === true, unsafeMode: current.unsafeMode, permissionMode: current.permissionMode } });
         recoverablePanels.delete(key);
         if (!connected) { panels.disconnect(key); event.sender.send('codex-gui:event', id, { method: 'aya/disconnected', params: { message: 'The agent connection was lost while the interface was unavailable. Reconnect to resume the saved conversation.' } }); }
-        return { connected, threadId: snapshots.get(key)?.threadId, model: current.model || current.agent, unsafeMode: current.unsafeMode, permissionMode: current.permissionMode, attachmentIds: [...attachments.get(key)?.keys() || []] };
+        return { connected, threadId: snapshots.get(key)?.threadId, model: current.model || current.agent, unsafeMode: current.unsafeMode, permissionMode: current.permissionMode, attachmentIds: [...attachments.get(key)?.keys() || []] } satisfies GuiResult<'connect'>;
       }
       if (sessions.has(key)) throw Error('Panel already connected');
       turnDiffs.forget(key);
@@ -301,14 +291,13 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
         const snapshot = { ...saved, cwd: params.cwd, configDir: params.configDir, agent, threadId: result.threadId };
         snapshots.set(key, snapshot);
         await saveConversation(id, snapshot);
-        return { ...result, unsafeMode: permissionMode === 'full-access', permissionMode, attachmentIds: [...attachments.get(key)?.keys() || []] };
+        return { ...result, unsafeMode: permissionMode === 'full-access', permissionMode, attachmentIds: [...attachments.get(key)?.keys() || []] } satisfies GuiResult<'connect'>;
       }
       catch (error) { panels.disconnect(key); throw error; }
     }
     const entry = sessions.get(key);
-    const requestedArtifact = async () => {
-      const request = typeof value === 'string' ? { id: value } : value as { id: string; revision?: number };
-      const entry = panels.artifact(key, request?.id, request?.revision);
+    const requestedArtifact = async (request: GuiActions['artifact-content']['value']) => {
+      const entry = panels.artifact(key, request.id, request.revision);
       return entry && 'deferred' in entry ? hydrateConversationArtifact(entry) : entry;
     };
     if (action === 'diff-turn' || action === 'diff-commits' || action === 'diff-commit') {
@@ -318,7 +307,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     }
     if (action === 'artifact-search') {
       const search = Symbol(); searches.set(key, search);
-      const tokens = normalizeArtifactSearch(String(value).slice(0, 1000)).trim().split(/\s+/).filter(Boolean);
+      const tokens = normalizeArtifactSearch(value.slice(0, 1000)).trim().split(/\s+/).filter(Boolean);
       const found: string[] = [];
       if (!tokens.length) { searches.delete(key); return [...artifacts.get(key)?.keys() || []]; }
       try {
@@ -334,7 +323,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       } finally { if (searches.get(key) === search) searches.delete(key); }
     }
     if (action === 'artifact-content') {
-      const artifact = await requestedArtifact();
+      const artifact = await requestedArtifact(value);
       if (!artifact) throw Error('Artifact is no longer available');
       if (artifact.kind === 'image') {
         const ref = panels.artifact(key, artifact.id, artifact.revision);
@@ -347,12 +336,12 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       return artifact;
     }
     if (action === 'artifact-preview') {
-      const artifact = await requestedArtifact();
+      const artifact = await requestedArtifact(value);
       if (artifact?.kind !== 'html') throw Error('This artifact has no widget preview');
       return widgetDocument(key, artifact.html, artifact.media);
     }
     if (action === 'open-artifact' || action === 'open-artifact-browser') {
-      const artifact = await requestedArtifact();
+      const artifact = await requestedArtifact(value);
       if (!artifact || (artifact.kind !== 'html' && artifact.kind !== 'image')) throw Error('This artifact has no browser preview');
       if (action === 'open-artifact' && artifact.kind === 'html') artifact.previewUrl = widgetDocument(key, artifact.html, artifact.media);
       if (action === 'open-artifact') { openArtifactWindow(artifact, event.sender, id, createWindow); return; }
@@ -366,24 +355,25 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       return;
     }
     if (action === 'save-artifact') {
-      const artifact = await requestedArtifact();
+      const artifact = await requestedArtifact(value);
       if (!artifact) throw Error('Artifact is no longer available');
       return saveGuiArtifact(artifact, event.sender);
     }
     if (!entry) throw Error('Panel is disconnected');
     if (action === 'servers') return listAgentServersBatched(entry.session.pid);
-    if (action === 'stop-server') return stopAgentServer(entry.session.pid, Number(value));
+    if (action === 'stop-server') return stopAgentServer(entry.session.pid, value);
     if (action === 'open-server') return openExternal(localServerUrl(value));
     if (action === 'models') return entry.session.models();
     if (action === 'skills') return entry.session.skills ? entry.session.skills() : [];
-    if (action === 'prompt-suggestions') { entry.session.setPromptSuggestions?.(value === true); return; }
-    if (action === 'steer') return entry.session.steer(String(value));
+    if (action === 'prompt-suggestions') { entry.session.setPromptSuggestions?.(value); return; }
+    // A steer sent while a send's snapshots are still being taken goes into the turn that send starts.
+    if (action === 'steer') { await Promise.all(startingSends.get(key) ?? []); return entry.session.steer(value); }
     if (action === 'set-permission-mode') {
       const mode = parseGuiPermissionMode(value);
       if (!mode || !entry.session.setPermissionMode || !guiPermissionModes(entry.agent).length) throw Error('This agent cannot change its permission mode in the conversation');
       await entry.session.setPermissionMode(mode);
       entry.permissionMode = mode; entry.unsafeMode = mode === 'full-access';
-      return { permissionMode: mode };
+      return { permissionMode: mode } satisfies GuiResult<'set-permission-mode'>;
     }
     if (action === 'pick-attachments') {
       const window = BrowserWindow.fromWebContents(event.sender); if (!window) throw Error('Window is closed');
@@ -397,11 +387,9 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     }
     if (action === 'adopt-attachments') {
       // "Send to several agents": reuse files another pane of this window attached, by id only.
-      const p = value as { from?: unknown; ids?: unknown };
-      if (typeof p?.from !== 'string' || !Array.isArray(p.ids)) throw Error('Invalid attachments');
-      const source = attachments.get(`${event.sender.id}:${p.from}`);
+      const source = attachments.get(`${event.sender.id}:${value.from}`);
       let owned = attachments.get(key); if (!owned) { owned = new Map(); attachments.set(key, owned); }
-      const adopted = p.ids.slice(0, 20).map(fileId => { const file = typeof fileId === 'string' ? source?.get(fileId) : undefined; if (!file) throw Error('The attached files are no longer available'); return file; });
+      const adopted = value.ids.slice(0, 20).map(fileId => { const file = source?.get(fileId); if (!file) throw Error('The attached files are no longer available'); return file; });
       for (const file of adopted) owned.set(file.id, file);
       return adopted;
     }
@@ -421,7 +409,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       return item;
     }
     if (action === 'paste-text') {
-      const pasted = typeof (value as { text?: unknown } | null)?.text === 'string' ? (value as { text: string }).text : '';
+      const pasted = value.text;
       if (!pasted || Buffer.byteLength(pasted) > 8 * 1024 * 1024) throw Error('Pasted text must be between 1 byte and 8 MiB');
       const fileId = randomUUID();
       const dir = path.join(AYA_HOME, 'gui-attachments');
@@ -437,31 +425,31 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     if (action === 'send') {
       if (editingPanels.has(key)) throw Error('Wait for the earlier message to be edited before sending');
       // Counted as busy from now on, so Quit asks even while the snapshots before the turn are still being taken.
-      startingSends.set(key, (startingSends.get(key) ?? 0) + 1);
+      let sent!: () => void;
+      const sends = startingSends.get(key) ?? new Set<Promise<void>>(), sending = new Promise<void>(resolve => { sent = resolve; });
+      startingSends.set(key, sends.add(sending));
       try {
         // One snapshot serves as the turn diff's start and as the message's edit-from-here checkpoint.
         const running = entry.session.running, start = running ? null : await turnDiffs.beginTurn(key, entry.cwd);
-        if (typeof value === 'string') return await entry.session.send(value);
-        const params = value as { text: string; model?: string; effort?: string; plan?: boolean; attachmentIds?: string[] };
-        const files = (params.attachmentIds || []).map(id => { const file = attachments.get(key)?.get(id); if (!file) throw Error('Please reattach this file after reconnecting'); return file; });
-        const text = params.text + (files.filter(f => !f.image).length ? '\n\nAttached files (selected by the user):\n' + files.filter(f => !f.image).map(f => JSON.stringify(f.path)).join('\n') : '');
-        return await sendWithSnapshot(entry, async () => running ? turnDiffs.snapshotNow(entry.cwd) : start, () => entry.session.send(text, { model: params.model, effort: params.effort, ...(typeof params.plan === 'boolean' ? { plan: params.plan } : {}), images: files.filter(f => f.image).map(f => f.path) }));
-      } finally { const left = (startingSends.get(key) ?? 1) - 1; if (left > 0) startingSends.set(key, left); else startingSends.delete(key); }
+        const files = (value.attachmentIds || []).map(id => { const file = attachments.get(key)?.get(id); if (!file) throw Error('Please reattach this file after reconnecting'); return file; });
+        const text = value.text + (files.filter(f => !f.image).length ? '\n\nAttached files (selected by the user):\n' + files.filter(f => !f.image).map(f => JSON.stringify(f.path)).join('\n') : '');
+        return await sendWithSnapshot(entry, async () => running ? turnDiffs.snapshotNow(entry.cwd) : start, () => entry.session.send(text, { model: value.model, effort: value.effort, ...(typeof value.plan === 'boolean' ? { plan: value.plan } : {}), images: files.filter(f => f.image).map(f => f.path) }));
+      } finally { sent(); sends.delete(sending); if (!sends.size) startingSends.delete(key); }
     }
     if (action === 'edit-from-here') {
       if (sessionBusy(key, entry)) throw Error('Stop the current turn before editing an earlier message');
       editingPanels.add(key);
       try { return await editFromHere(entry, value, snapshots.get(key)); } finally { editingPanels.delete(key); }
     }
-    if (action === 'interrupt') return entry.session.interrupt();
-    if (action === 'stop-subagent') { if (!entry.session.stopSubagent) throw Error('This agent cannot stop a single subagent'); return entry.session.stopSubagent(String(value)); }
+    // A Stop waits until every send of the pane, one sent while a turn runs too, has reached the agent, so it stops the turn they start.
+    if (action === 'interrupt') { await Promise.all(startingSends.get(key) ?? []); return entry.session.interrupt(); }
+    if (action === 'stop-subagent') { if (!entry.session.stopSubagent) throw Error('This agent cannot stop a single subagent'); return entry.session.stopSubagent(value); }
     if (action === 'read-linked-file') return readWorkspaceFile(entry.cwd, value);
-    if (action === 'image') return workspaceImage(entry.cwd, String(value), { allowTemporary: true });
-    if (action === 'command') { const p = value as { name: string; argument: string }; return entry.session.command(p.name, p.argument); }
+    if (action === 'image') return workspaceImage(entry.cwd, value, { allowTemporary: true });
+    if (action === 'command') return entry.session.command(value.name, value.argument);
     if (action === 'respond') {
-      const p = value as { id: string | number; value: Parameters<CodexGuiSession['respond']>[1] };
-      const note = typeof p.value?.note === 'string' ? p.value.note.slice(0, 100000) : undefined;
-      return entry.session.respond(p.id, { ...p.value, ...(note === undefined ? {} : { note }) });
+      const note = value.value.note?.slice(0, 100000);
+      return entry.session.respond(value.id, { ...value.value, ...(note === undefined ? {} : { note }) });
     }
     throw Error('Unknown GUI action');
     };

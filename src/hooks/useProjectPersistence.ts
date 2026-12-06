@@ -2,7 +2,7 @@ import type { Dispatch,RefObject,SetStateAction } from "react";
 import { useCallback,useEffect,useRef,useState } from "react";
 import { PROJECT_STATE_VERSION } from "../main-mirrors";
 import type { MissingDirEntry } from "../project-helpers";
-import { compactRecord,dedupeSlugs,defaultTabName,mergeGitInfo } from "../project-helpers";
+import { compactRecord,dedupeSlugs,mergeGitInfo,withFirstTab } from "../project-helpers";
 import { hydrateProjectActiveTabs,hydrateProjectTerminalStates } from "../project-persistence";
 import { compactTree,normalizeTreeForTabs,projectSplitTree } from "../split-tree";
 import type {
@@ -21,6 +21,8 @@ import { projectBaseCwd,tabFromTerminal } from "../worktree";
 
 // Debounce for the single project-state disk writer (the #18 race fix).
 const PROJECT_STATE_SAVE_DEBOUNCE_MS = 150;
+// How long a failed save of a project's sessions waits before it is tried again.
+const PROJECT_SESSION_SAVE_RETRY_MS = 1_000;
 
 type StateSetter<T> = Dispatch<SetStateAction<T>>;
 
@@ -176,34 +178,27 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
           window.aya.listProjectState(),
           window.aya.listPresets(),
           window.aya.getHomeDir(),
-          window.aya.listThemes(),
-          window.aya.listSnippets(),
+          // Optional config: a broken file keeps the built-in state instead of failing every project
+          // (the config watcher treats a bad hand-edit the same way).
+          window.aya.listThemes().catch(() => null),
+          window.aya.listSnippets().catch(() => null),
         ]);
       setPresets(loadedPresets);
       setDefaultPresets(loadedPresets);
-      setSnippets(loadedSnippets);
+      if (loadedSnippets) setSnippets(loadedSnippets);
       setHomeDir(home);
-      setThemes(loadedThemes.themes);
-      setActiveThemeId(loadedThemes.activeId);
+      if (loadedThemes) {
+        setThemes(loadedThemes.themes);
+        setActiveThemeId(loadedThemes.activeId);
+      }
 
       const fallbackPreset = loadedPresets[0] ?? BUILTIN_SHELL;
 
-      // Auto-add a shell tab to projects that have none (and persist).
-      const seededProjects: ProjectConfig[] = [];
-      for (const project of loadedProjects) {
-        if (project.tabs.length === 0) {
-          const shellTab: WorkingTab = {
-            id: uuid(),
-            presetId: fallbackPreset.id,
-            name: defaultTabName(fallbackPreset),
-          };
-          const updated = { ...project, tabs: [shellTab] };
-          seededProjects.push(updated);
-          void window.aya.updateProject(updated);
-        } else {
-          seededProjects.push(project);
-        }
-      }
+      const seededProjects = loadedProjects.map((project) => {
+        const seeded = withFirstTab(project, fallbackPreset);
+        if (seeded !== project) void window.aya.updateProject(seeded);
+        return seeded;
+      });
       setAllProjects(seededProjects);
       const seededSlugs = new Set(seededProjects.map((p) => p.slug));
       const order =
@@ -284,6 +279,9 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
         if (dirChecks[i]) {
           // Dir exists — hydrate terminals normally.
           hydrateProjectTerminals(project, project.directory);
+          void window.aya.getGitInfo(project.directory).then((info) => {
+            setGit((g) => mergeGitInfo(g, project.directory, info));
+          });
         } else {
           // Missing dir — defer hydration until the user decides.
           queue.push({
@@ -295,25 +293,10 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
       }
       setMissingDirQueue(queue);
 
+      // An explicit `aya <dir>` launch still wins over the saved selection.
       const cwdProject = openProjects.find((p) => p.directory === cwd);
-      if (cwdProject) {
-        // An explicit `aya <dir>` launch still wins over the saved selection.
-        setActiveProjectId(cwdProject.slug);
-      } else if (savedActiveProject && openSlugSet.has(savedActiveProject)) {
-        setActiveProjectId(savedActiveProject);
-      } else if (openProjects.length > 0) {
-        setActiveProjectId(openProjects[0].slug);
-      } else {
-        setActiveProjectId(null);
-      }
-
-      for (const p of openProjects) {
-        if (!p.remote && dirChecks[openProjects.indexOf(p)]) {
-          void window.aya.getGitInfo(p.directory).then((info) => {
-            setGit((g) => mergeGitInfo(g, p.directory, info));
-          });
-        }
-      }
+      const savedOpen = savedActiveProject && openSlugSet.has(savedActiveProject) ? savedActiveProject : null;
+      setActiveProjectId(cwdProject?.slug ?? savedOpen ?? openProjects[0]?.slug ?? null);
 
       // Bootstrap fully resolved — flip didBootstrap. The drain runs in a
       // separate useEffect keyed on didBootstrap, which fires AFTER React
@@ -368,39 +351,41 @@ interface ProjectSessionPersistenceOptions {
   terminals: Record<string, TerminalState>;
   didBootstrap: boolean;
   terminalsRef: RefObject<Record<string, TerminalState>>;
-  persistProject: (slug: string, nextTerminals: Record<string, TerminalState>) => void;
+  persistProject: (slug: string, nextTerminals: Record<string, TerminalState>) => Promise<void>;
+}
+
+/** Saves each project whose sessions changed. `saved` holds the signature of a save that succeeded or is under
+ *  way; a failed one is forgotten, so the run after `retry` saves it again. */
+export function saveChangedSessions(saved: Map<string, string>, terminals: Record<string, TerminalState>, persist: (slug: string) => Promise<void>, retry: () => void) {
+  const slugs = new Set(
+    Object.values(terminals)
+      .filter((t) => t.sessionId || t.sharedDir || t.interfaceMode)
+      .map((t) => t.projectSlug),
+  );
+  for (const slug of saved.keys()) if (!slugs.has(slug)) saved.delete(slug);
+  for (const slug of slugs) {
+    const signature = Object.values(terminals).filter(t => t.projectSlug === slug).map(t => `${t.id}:${t.sessionId || ''}:${t.sharedDir === true}:${t.interfaceMode || ''}`).sort().join('\n');
+    if (saved.get(slug) === signature) continue;
+    saved.set(slug, signature);
+    persist(slug).catch((error) => {
+      if (saved.get(slug) === signature) saved.delete(slug);
+      console.error("Could not save the project's sessions", error);
+      retry();
+    });
+  }
 }
 
 // Called at the original session effect's position, after terminal subscriptions.
-export function useProjectSessionPersistence(options: ProjectSessionPersistenceOptions) {
-  const initial = useRef(options);
-  const { terminals, didBootstrap, persistProject } = options;
-
+export function useProjectSessionPersistence({ terminals, didBootstrap, terminalsRef, persistProject }: ProjectSessionPersistenceOptions) {
   // A session id or sharedDir mark arrives while a terminal is already running,
   // so it needs its own persist trigger - the others (launch, rename, close) may
   // never fire again before the app quits, and an unsaved one means the next
   // restore may fall back to "latest session".
   const savedSessionSignatures = useRef(new Map<string, string>());
-  const sessionIdSignature = Object.values(terminals)
-    .filter((t) => t.sessionId || t.sharedDir || t.interfaceMode)
-    .map((t) => `${t.id}:${t.sessionId}:${t.sharedDir}:${t.interfaceMode}`)
-    .sort()
-    .join("\n");
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (!didBootstrap || !sessionIdSignature) return;
-    const { terminalsRef } = initial.current;
-    const slugs = new Set(
-      Object.values(terminalsRef.current)
-        .filter((t) => t.sessionId || t.sharedDir || t.interfaceMode)
-        .map((t) => t.projectSlug),
-    );
-    for (const slug of savedSessionSignatures.current.keys()) if (!slugs.has(slug)) savedSessionSignatures.current.delete(slug);
-    for (const slug of slugs) {
-      const signature = Object.values(terminalsRef.current).filter(t => t.projectSlug === slug).map(t => `${t.id}:${t.sessionId || ''}:${t.sharedDir === true}:${t.interfaceMode || ''}`).sort().join('\n');
-      if (savedSessionSignatures.current.get(slug) === signature) continue;
-      savedSessionSignatures.current.set(slug, signature);
-      persistProject(slug, terminalsRef.current);
-    }
-  }, [sessionIdSignature, didBootstrap, persistProject]);
-
+    if (!didBootstrap) return;
+    saveChangedSessions(savedSessionSignatures.current, terminalsRef.current, (slug) => persistProject(slug, terminalsRef.current),
+      () => window.setTimeout(() => setRetry((n) => n + 1), PROJECT_SESSION_SAVE_RETRY_MS));
+  }, [terminals, didBootstrap, persistProject, terminalsRef, retry]);
 }

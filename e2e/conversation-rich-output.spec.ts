@@ -1,6 +1,6 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedCodexGui } from './helpers/codex-gui';
-import { rmSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -78,7 +78,7 @@ test('conversation highlights and copies code, displays local and embedded image
     await window.reload();
     await expect(gui.locator('.aya-chat-code .hljs-keyword').first()).toHaveText('const');
     await expect(gui.getByRole('img', { name: 'Embedded', exact: true })).toBeVisible();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('conversation renders graphs and charts locally and retains copyable sources after reload', async () => {
@@ -136,7 +136,7 @@ test('conversation renders graphs and charts locally and retains copyable source
     await window.reload();
     await expect(gui.locator('.aya-chat-diagram img')).toHaveCount(4);
     await expect(gui.locator('.aya-chat-diagram').last().locator('code')).toContainText('A[');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('an incomplete streaming diagram recovers when its final source arrives', async () => {
@@ -151,5 +151,5 @@ test('an incomplete streaming diagram recovers when its final source arrives', a
     await expect(gui.locator('.aya-chat-diagram img')).toBeVisible({ timeout: 20000 });
     await expect(gui.locator('.aya-chat-diagram').getByRole('status')).toHaveCount(0);
     await expect(gui.getByRole('status', { name: 'Turn status' })).toHaveText('Turn complete');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

@@ -1,4 +1,4 @@
-import { readBufferAtMost } from "./bounded-file-read";
+import { scanJsonlTail } from "./bounded-file-read";
 // A team's per-machine state, kept out of the repo: pane ids exist on this
 // machine only, and messages may hold secrets.
 
@@ -16,6 +16,7 @@ import { parseRefused, type RefusedSend } from "./team-digest";
 
 export type { TeamMessage, DeliveryNote };
 export { goesStale };
+export class SendLimitError extends Error {}
 
 const PROJECT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
@@ -44,18 +45,19 @@ const CRASHED_MID_TYPING: DeliveryNote = { kind: "withheld", reason: "Aya went d
 async function replaceJsonl(file: string, lines: string[]): Promise<void> {
   await writeFileAtomic(file, lines.map(l => `${l}\n`).join(""), OWNER_ONLY_FILE_MODE);
 }
+const appendJsonl = (file: string, entry: unknown) => fs.appendFile(file, `${JSON.stringify(entry)}\n`, { mode: OWNER_ONLY_FILE_MODE });
 
-/** What a trim keeps within TEAM_LOG_TRIM_BYTES: messages still owed to their role first (a quiet role's must not be
- *  cut by the others' talk), then the newest TEAM_LOG_KEEP_ENTRIES of the rest; in log order. */
+/** What a trim keeps within TEAM_LOG_TRIM_BYTES: the message being appended (its id is the next one's base), messages
+ *  still owed to their role (a quiet role's must not be cut by the others' talk), then the newest TEAM_LOG_KEEP_ENTRIES
+ *  of the rest; in log order. */
 function keptByTrim(log: TeamMessage[], owed: (m: TeamMessage) => boolean): TeamMessage[] {
   const recent = new Set(log.slice(-TEAM_LOG_KEEP_ENTRIES));
   const kept = new Set<TeamMessage>();
   let bytes = 0;
-  for (const pick of [owed, (m: TeamMessage) => recent.has(m)]) {
-    for (let i = log.length - 1; i >= 0; i -= 1) {
-      const m = log[i];
+  for (const pick of [(m: TeamMessage) => m === log.at(-1), owed, (m: TeamMessage) => recent.has(m)]) {
+    for (const m of [...log].reverse()) {
       if (kept.has(m) || !pick(m)) continue;
-      bytes += JSON.stringify(m).length + 1;
+      bytes += Buffer.byteLength(JSON.stringify(m)) + 1;
       if (bytes > TEAM_LOG_TRIM_BYTES && kept.size > 0) break;
       kept.add(m);
     }
@@ -95,8 +97,7 @@ const typingNow = new Set<string>();
 
 /** A state field of per-role ISO times; anything else in it is dropped. */
 function isoRecord(value: unknown): Record<string, string> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value).filter(([, at]) => typeof at === "string" && !Number.isNaN(Date.parse(at)))) as Record<string, string>;
+  return Object.fromEntries(Object.entries(stringRecord(value)).filter(([, at]) => !Number.isNaN(Date.parse(at))));
 }
 
 function stringRecord(value: unknown): Record<string, string> {
@@ -376,59 +377,51 @@ export class TeamStore {
     return this.serial(() => fs.rm(this.file(TEAM_FILES.saved), { force: true }));
   }
 
-  /** The newest messages, from the last TEAM_LOG_READ_BYTES of the file.
-   *  A torn or hand-edited line is skipped, not fatal to the whole team. */
+  /** The newest messages, from the last TEAM_LOG_READ_BYTES of the file. A torn or hand-edited line is skipped, not
+   *  fatal to the whole team; only a missing file is an empty log: any other failure throws, as ids count on from it. */
   private async logTail(): Promise<{ entries: TeamMessage[]; size: number }> {
-    let text = "";
+    const file = this.file(TEAM_FILES.log);
+    const entries: TeamMessage[] = [];
     let size = 0;
     try {
-      const handle = await fs.open(this.file(TEAM_FILES.log), "r");
-      try {
-        ({ size } = await handle.stat());
-        // One byte early: a window starting on a line cuts at the "\n" before it, not through that line.
-        const start = Math.max(0, size - TEAM_LOG_READ_BYTES - 1);
-        const buffer = Buffer.alloc(size - start);
-        const { bytesRead } = await readBufferAtMost(handle.read.bind(handle), buffer, buffer.length, start);
-        text = buffer.subarray(0, bytesRead).toString("utf-8");
-        if (start > 0) text = text.slice(text.indexOf("\n") + 1);
-      } finally {
-        await handle.close();
-      }
-    } catch {
-      // no log yet
+      ({ size } = await fs.stat(file));
+      // One byte early: a window starting on a line cuts at the "\n" before it, not through that line.
+      await scanJsonlTail(file, (line) => {
+        try {
+          const entry = JSON.parse(line) as TeamMessage;
+          if (entry && Number.isSafeInteger(entry.id)) entries.push(entry);
+        } catch {
+          // skipped
+        }
+      }, { maxBytes: TEAM_LOG_READ_BYTES + 1 });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
     }
-    const entries: TeamMessage[] = [];
-    for (const line of text.split("\n")) {
-      if (!line) continue;
-      try {
-        const entry = JSON.parse(line) as TeamMessage;
-        if (entry && Number.isSafeInteger(entry.id)) entries.push(entry);
-      } catch {
-        // skipped
-      }
-    }
-    return { entries, size };
+    return { entries: entries.reverse(), size };
   }
 
+  /** Reads show a log that cannot be read as empty; append, which numbers from it, fails instead. */
   async log(): Promise<TeamMessage[]> {
-    return (await this.logTail()).entries;
+    return (await this.logTail().catch(() => ({ entries: [] }))).entries;
   }
 
-  append(message: Omit<TeamMessage, "id" | "time">): Promise<TeamMessage> {
+  /** `limit`: refused with SendLimitError when the sender has `count` entries (`sameText`: with this text) since
+   *  `sinceMs`, counted in this write. */
+  append(message: Omit<TeamMessage, "id" | "time">, limit?: { count: number; sinceMs: number; sameText?: boolean }): Promise<TeamMessage> {
     return this.serial(async () => {
       const { entries: log, size } = await this.logTail();
+      const counted = (m: TeamMessage) => m.from === message.from && (!limit?.sameText || m.text === message.text) && Date.parse(m.time) >= limit!.sinceMs;
+      if (limit && log.filter(counted).length >= limit.count) throw new SendLimitError();
       const entry: TeamMessage = { id: (log.at(-1)?.id ?? 0) + 1, time: new Date().toISOString(), ...message };
       if (message.from !== TEAM_SYSTEM_SENDER) bump(talk, this.dir);
       await fs.mkdir(this.dir, { recursive: true });
       // Trimmed before the file outgrows the read window: past it, its oldest lines could no longer be read at all.
-      if (log.length >= TEAM_LOG_MAX_ENTRIES || size + JSON.stringify(entry).length + 1 > TEAM_LOG_READ_BYTES) {
+      if (log.length >= TEAM_LOG_MAX_ENTRIES || size + Buffer.byteLength(JSON.stringify(entry)) + 1 > TEAM_LOG_READ_BYTES) {
         const unread = unreadIn(await this.readMarks());
         const kept = keptByTrim([...log, entry], (m) => unread(m) && !goesStale(m));
         await replaceJsonl(this.file(TEAM_FILES.log), kept.map((m) => JSON.stringify(m)));
       } else {
-        await fs.appendFile(this.file(TEAM_FILES.log), `${JSON.stringify(entry)}\n`, {
-          mode: OWNER_ONLY_FILE_MODE,
-        });
+        await appendJsonl(this.file(TEAM_FILES.log), entry);
       }
       return entry;
     });
@@ -442,7 +435,7 @@ export class TeamStore {
       const kept = ((await readText(file)) ?? "").split("\n").filter(Boolean);
       await fs.mkdir(this.dir, { recursive: true });
       if (kept.length >= REFUSED_MAX_ENTRIES) await replaceJsonl(file, [...kept.slice(-REFUSED_KEEP_ENTRIES + 1), JSON.stringify(entry)]);
-      else await fs.appendFile(file, `${JSON.stringify(entry)}\n`, { mode: OWNER_ONLY_FILE_MODE });
+      else await appendJsonl(file, entry);
     });
   }
 
@@ -456,10 +449,6 @@ export class TeamStore {
 
   async refusals(): Promise<RefusedSend[]> {
     return parseRefused(await readText(this.file(TEAM_FILES.refused)));
-  }
-
-  async sentSince(from: string, sinceMs: number): Promise<number> {
-    return (await this.log()).filter((m) => m.from === from && Date.parse(m.time) >= sinceMs).length;
   }
 
   async unread(role: string): Promise<TeamMessage[]> {
@@ -546,24 +535,27 @@ export class TeamStore {
       const markBefore = (await this.rawReadMarks())[role];
       const notesBefore = (await this.deliveryNotes())[role] ?? {};
       const last = unread.at(-1)!.id;
+      const giveBack = async () => {
+        const read = await this.rawReadMarks();
+        if (read[role] !== last) return;
+        read[role] = markBefore ?? 0;
+        await this.writeReadMarks(read);
+        const notes = await this.deliveryNotes();
+        const mine = { ...notes[role] };
+        for (const { id } of unread) {
+          if (notesBefore[id]) mine[id] = notesBefore[id];
+          else delete mine[id];
+        }
+        await this.writeDeliveryNotes({ ...notes, [role]: mine });
+        debugLog(this, "owed", { role, change: "given back", after: markBefore ?? 0, upTo: last });
+      };
       await this.raiseReadMark(role, last);
-      await this.writeNotes(role, Object.fromEntries(unread.map((m) => [m.id, { kind: "inbox" } as DeliveryNote])));
-      const giveBack = () =>
-        this.serial(async () => {
-          const read = await this.rawReadMarks();
-          if (read[role] !== last) return;
-          read[role] = markBefore ?? 0;
-          await this.writeReadMarks(read);
-          const notes = await this.deliveryNotes();
-          const mine = { ...notes[role] };
-          for (const { id } of unread) {
-            if (notesBefore[id]) mine[id] = notesBefore[id];
-            else delete mine[id];
-          }
-          await this.writeDeliveryNotes({ ...notes, [role]: mine });
-          debugLog(this, "owed", { role, change: "given back", after: markBefore ?? 0, upTo: last });
-        });
-      return { taken: unread, giveBack };
+      // The mark and its notes are two files: a failed notes write gives the mark back (written first), so none is read unseen.
+      await this.writeNotes(role, Object.fromEntries(unread.map((m) => [m.id, { kind: "inbox" } as DeliveryNote]))).catch(async (err) => {
+        await giveBack();
+        throw err;
+      });
+      return { taken: unread, giveBack: () => this.serial(giveBack) };
     });
   }
 
@@ -602,7 +594,9 @@ export class TeamStore {
     return Math.min(Infinity, ...typing.map(([, mark]) => markId(mark)));
   }
 
-  endTyping(role: string): Promise<void> {
+  /** `kept`: this process lets go of the reservation, its mark left on disk for foldCrashedTyping. */
+  endTyping(role: string, kept = false): Promise<void> {
+    if (kept) return Promise.resolve(void typingNow.delete(this.typingKey(role)));
     return this.serial(() => this.dropTyping(role));
   }
 

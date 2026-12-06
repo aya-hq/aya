@@ -5,6 +5,7 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import { createOpenProjectBuffer } from "./open-project-buffer";
 import { installPromptAttachmentGestures } from "./prompt-attachment-gestures";
+import type { GuiBridge } from "../shared/gui-actions.cjs";
 const E2E_HEADLESS_UI_ACTIVE_ENV = "AYA_E2E_HEADLESS_UI_ACTIVE";
 
 import type {
@@ -83,6 +84,7 @@ const api: AyaApi = {
   acknowledgeHandoverDisplay: (id,generation,token)=>ipcRenderer.invoke("pty-checkpoint:display-ack",id,generation,token),
   ptySpawn: (req) => ipcRenderer.invoke("pty:spawn", req),
   ptyWrite: (ptyId, data) => ipcRenderer.invoke("pty:write", ptyId, data),
+  ptyInitialPrompt: (projectSlug, ptyId, prompt) => ipcRenderer.invoke("pty:initial-prompt", projectSlug, ptyId, prompt),
   ptyResize: (ptyId, cols, rows) =>
     ipcRenderer.invoke("pty:resize", ptyId, cols, rows),
   ptyKill: (ptyId, action) => ipcRenderer.invoke("pty:kill", ptyId, action),
@@ -356,6 +358,7 @@ const api: AyaApi = {
 
   onOpenProject: (handler) => openProjects.subscribe(handler),
   openProjectDone: (directory) => ipcRenderer.send("open-project:done", directory),
+  openProjectFailed: (directory) => ipcRenderer.send("open-project:failed", directory),
 
   webStatus: () => ipcRenderer.invoke("web:status"),
   configureWeb: (req) => ipcRenderer.invoke("web:configure", req),
@@ -365,7 +368,7 @@ const api: AyaApi = {
 contextBridge.exposeInMainWorld("aya", api);
 
 contextBridge.exposeInMainWorld('ayaGui', {
-  invoke: (id: string, action: string, value?: unknown) => ipcRenderer.invoke('codex-gui', id, action, value),
+  invoke: ((id, action, ...value) => ipcRenderer.invoke('codex-gui', id, action, ...value)) satisfies GuiBridge['invoke'],
   onEvent: (id: string, callback: (value: unknown) => void) => {
     const handler = (_event: unknown, panel: string, value: unknown) => { if (panel === id) callback(value); };
     ipcRenderer.on('codex-gui:event', handler);

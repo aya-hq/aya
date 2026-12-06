@@ -68,11 +68,14 @@ const sink={isDestroyed:()=>false,sendPtyEvent:e=>{events.push(e);if(e.type==='d
    if(ready)break;core.abortPtyCoreHandover();await sleep(2);
   }
   assert.equal(checkpoint.adapter.pane.cols,101);assert.equal(checkpoint.adapter.pane.rows,39);
+  const remoteEnd=core.getBufferedRemoteOutput('core').endOffset;
+  assert.equal(checkpoint.output.byteEnd,remoteEnd,'a live export carries the absolute UTF-8 stream offset');
   if(variant==='legacy-modes'){
    assert.ok(output.includes('\x1b[?1003h'));
    assert.deepEqual(checkpoint.output.replayModes.state,vtPaneReplayModeState('core'),'freeze records modes after the mirror applied the PTY output');
    delete checkpoint.output.replayModes;
    assert.ok(checkpoint.output.chunks.join('').length<=core.OUTPUT_BUFFER_MAX);
+   assert.ok(remoteEnd>Buffer.byteLength(checkpoint.output.chunks.join(''),'utf8'),'the offset counts the evicted head too');
    assert.ok(!checkpoint.output.chunks.join('').includes('\x1b[?1003h'));
   }
   const before=core.getBufferedOutput('core'),search=core.searchPtyOutputs('history');
@@ -91,7 +94,7 @@ const sink={isDestroyed:()=>false,sendPtyEvent:e=>{events.push(e);if(e.type==='d
    await shutdownOwnerRuntime();process.send({aborted:true,pid},sendDone);return;
   }
   fs.writeFileSync(path.join(home,'core.json'),JSON.stringify(checkpoint),{mode:0o600});
-  fs.writeFileSync(path.join(home,'expected.json'),JSON.stringify({before,search,output,vt:checkpoint.vt,ownerPid:owner.record.pid,pid}));
+  fs.writeFileSync(path.join(home,'expected.json'),JSON.stringify({before,search,output,vt:checkpoint.vt,ownerPid:owner.record.pid,pid,remoteEnd}));
   await core.detachPtyCoreForHandover();
   process.send({pid,ownerPid:owner.record.pid},sendDone);
  }else{
@@ -106,6 +109,7 @@ const sink={isDestroyed:()=>false,sendPtyEvent:e=>{events.push(e);if(e.type==='d
   await core.restorePtyCorePane(checkpoint,sink);
   assert.equal(core.getPtyPid('core'),expected.pid);assert.equal((await getOwnerRuntime()).record.pid,expected.ownerPid);
   assert.equal(core.getBufferedOutput('core'),expected.before);assert.deepEqual(core.searchPtyOutputs('history'),expected.search);
+  assert.equal(core.getBufferedRemoteOutput('core').endOffset,expected.remoteEnd,'a remote reconnect at the previous offset is not ahead of the restored terminal');
   assert.deepEqual(core.getPtyLaunch('core'),checkpoint.launch);
   if(variant!=='exit-gap'){
    const actual=await checkpointVtPane('core');assert.deepEqual(actual.metadata,expected.vt.metadata);

@@ -58,56 +58,55 @@ async function world() {
   return { ...t, store, w, runner, deps, cleanup: () => (runner.stopAll(), t.cleanup()) };
 }
 
-const pauseTest = (name, ...args) => {
-  const fn = args.pop();
+const pauseTest = (name, fn) =>
   test(name, async () => {
-    const t = await world(...args);
+    const t = await world();
     try {
       await fn(t);
     } finally {
       t.cleanup();
     }
   });
-};
 
 const tests = (w) => w.typed.filter((x) => x.text.includes("Delivery test"));
 const tasks = (w) => w.typed.filter((x) => x.text.includes(TASK));
-const firstPaste = () => true;
 
+// Started, paused, and owing the task; `logged`: a Start that went down after logging it, before typing it.
+const owing = (logged) => async (w) => {
+  await w.runner.start("game", "ux-review");
+  await w.runner.pause("game", "ux-review");
+  await w.store.setPendingTask({ to: "implementer", text: TASK, after: logged ? (await w.store.log()).at(-1).id : undefined });
+  if (logged) await w.store.append({ from: "user", to: "implementer", commit: null, text: TASK, delivered: false });
+};
+const resume = (w) => w.runner.resume("game", "ux-review");
+// Per action: what comes before it, and the action the Pause lands in.
 const ACTIONS = {
-  "Start with a task": async (w) => w.runner.start("game", "ux-review", { text: TASK, to: "implementer" }),
-  "Start without a task": async (w) => w.runner.start("game", "ux-review"),
-  "Resume owing a task": async (w) => {
-    await w.runner.start("game", "ux-review");
-    await w.runner.pause("game", "ux-review");
-    await w.store.setPendingTask({ to: "implementer", text: TASK });
-    w.w.typed.length = 0;
-    return "resume";
-  },
-  // A Start that went down after logging its task, before typing it: Resume types the logged one.
-  "Resume owing a logged task": async (w) => {
-    await w.runner.start("game", "ux-review");
-    await w.runner.pause("game", "ux-review");
-    const after = (await w.store.log()).at(-1).id;
-    await w.store.setPendingTask({ to: "implementer", text: TASK, after });
-    await w.store.append({ from: "user", to: "implementer", commit: null, text: TASK, delivered: false });
-    w.w.typed.length = 0;
-    return "resume";
-  },
-  "introduce on a running team": async (w) => {
-    await w.runner.start("game", "ux-review");
-    w.w.typed.length = 0;
-    return "introduce";
+  "Start with a task": [null, (w) => w.runner.start("game", "ux-review", { text: TASK, to: "implementer" })],
+  "Start without a task": [null, (w) => w.runner.start("game", "ux-review")],
+  "Resume owing a task": [owing(false), resume],
+  "Resume owing a logged task": [owing(true), resume],
+  "introduce on a running team": [(w) => w.runner.start("game", "ux-review"), (w) => w.runner.introduce("game", "ux-review", "benchmarker")],
+};
+
+// Where the Pause lands; Start and Resume write their own unpause first, and one that lands during that write counts.
+const PAUSE_DURING = {
+  "the first paste": (t) => (t.w.onPaste = () => true),
+  "the unpause write": (t) => {
+    const setPaused = TeamStore.prototype.setPaused;
+    TeamStore.prototype.setPaused = function (...args) {
+      TeamStore.prototype.setPaused = setPaused;
+      return [setPaused.apply(this, args), t.runner.pause("game", "ux-review")][0];
+    };
   },
 };
 
-for (const [action, prepare] of Object.entries(ACTIONS)) {
-  pauseTest(`Pause during the first paste | ${action} -> one paste at most, nothing after it, no clock, the task still owed`, async (t) => {
-    const kind = action.startsWith("Start") ? null : await prepare(t);
-    t.w.onPaste = firstPaste;
-    if (kind === "resume") await t.runner.resume("game", "ux-review");
-    else if (kind === "introduce") await t.runner.introduce("game", "ux-review", "benchmarker");
-    else await prepare(t);
+for (const [during, pauseThere] of Object.entries(PAUSE_DURING)) for (const [action, [before, act]] of Object.entries(ACTIONS)) {
+  if (during === "the unpause write" && action.startsWith("introduce")) continue; // introduce writes no unpause
+  pauseTest(`Pause during ${during} | ${action} -> one paste at most, nothing after it, no clock, the task still owed`, async (t) => {
+    await before?.(t);
+    t.w.typed.length = 0;
+    pauseThere(t);
+    await act(t);
     assert.deepEqual(t.w.typed, [], "the Pause came before the first paste went: nothing typed");
     assert.equal(t.w.clocks, 0, "no clock runs on the paused team");
     assert.equal((await t.store.state()).paused, true);
@@ -139,3 +138,4 @@ pauseTest("no Pause | Start with a task -> every test and the task typed, one cl
   assert.equal(tasks(t.w).length, 1);
   assert.equal(t.w.clocks, 1);
 });
+

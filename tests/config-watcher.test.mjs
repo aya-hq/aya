@@ -42,10 +42,10 @@ test("config watcher emits external edits, skips echoes, catches reverts, and st
     const { startConfigWatcher, WATCH_DEBOUNCE_MS } = await import(
       "../dist-electron/config-watcher.js"
     );
-    // Track real async fs work so each tick sees the write before the next one; native watcher events
+    // Track real async fs work (the poll's stat too) so each tick sees the write before the next one; native watcher events
     // still run on the real loop, and the polling fallback gets both its 500 ms looks in this window.
     const pending = new Set();
-    for (const name of ["readFile", "readdir"]) {
+    for (const name of ["readFile", "readdir", "stat"]) {
       const original = fs[name];
       t.mock.method(fs, name, (...args) => {
         const work = original(...args);

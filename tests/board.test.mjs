@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { envWithoutAya } from "./helpers/env.mjs";
@@ -11,6 +11,7 @@ const { startControlServerOn } = await import("../dist-electron/control.js");
 const { registerBoardIpc } = await import("../dist-electron/ipc/board-ipc.js");
 const { TextPastedError } = await import("../dist-electron/team-control.js");
 const { HOLD_NOT_RUNNING } = await import("../dist-electron/pane-holds.js");
+const { pendingBoardNotices } = await import("../dist-electron/board-notices.js");
 const {
   getBoard,
   addBoardCard,
@@ -40,6 +41,8 @@ const {
   MAX_BOARD_COLUMNS,
   MAX_PROJECT_RULES_BYTES,
   PROJECT_RULES_FILE_NAME,
+  dispatchBoardCard,
+  onBoardChanged,
 } = await import("../dist-electron/board.js");
 
 const cli = resolve("bin/aya");
@@ -159,6 +162,7 @@ test("board defaults to user config and prioritizes .aya/board.json when present
 
 test("exportBoardToRepo promotes user board into .aya/board.json", async () => {
   const fx = makeFixture();
+  const umask = process.umask(0o077);
   try {
     await addBoardCard(fx.home, fx.project, { title: "Promote me" });
     const exported = await exportBoardToRepo(fx.home, fx.project);
@@ -168,10 +172,41 @@ test("exportBoardToRepo promotes user board into .aya/board.json", async () => {
     assert.equal(exported.cards[0].title, "Promote me");
     const disk = JSON.parse(readFileSync(join(fx.repoDir, ".aya", "board.json"), "utf8"));
     assert.equal(disk.cards[0].title, "Promote me");
+    assert.equal(statSync(exported.filePath).mode & 0o777, 0o600, "a private umask stays private");
+    chmodSync(exported.filePath, 0o644);
+    await addBoardCard(fx.home, fx.project, { title: "Edit a shared board" });
+    assert.equal(statSync(exported.filePath).mode & 0o777, 0o644, "a repo board keeps the mode it has");
   } finally {
+    process.umask(umask);
     fx.cleanup();
   }
 });
+
+for (const [name, startInRepo] of [["appears", false], ["goes away", true]]) {
+  test(`a change whose read was before .aya/board.json ${name} saves to neither board file`, async () => {
+    const fx = makeDispatchFixture();
+    const repoFile = join(fx.repoDir, ".aya", "board.json");
+    const userFile = join(fx.home, "boards", "demo.json");
+    try {
+      await addBoardCard(fx.home, fx.project, { title: "Task" });
+      if (startInRepo) await exportBoardToRepo(fx.home, fx.project);
+      const { board } = await fx.call("board:reserve-start", { cardId: "t-1", paneId: "pane-1", paneName: "Claude 1" });
+      const other = startInRepo ? userFile : repoFile;
+      mkdirSync(join(fx.repoDir, ".aya"), { recursive: true });
+      const before = readFileSync(userFile, "utf8");
+      const readFrom = () => existsSync(startInRepo ? repoFile : userFile) ? readFileSync(startInRepo ? repoFile : userFile, "utf8") : null;
+      let afterFlip, changed = 0;
+      const stop = onBoardChanged(() => { changed++; });
+      const flip = () => { startInRepo ? rmSync(repoFile) : writeFileSync(repoFile, before); afterFlip = readFrom(); changed = 0; };
+      await assert.rejects(dispatchBoardCard(fx.home, fx.project, "t-1", "pane-1", board.cards[0].claim.since, flip),
+        /confirmation could not be saved/);
+      stop();
+      assert.equal(readFileSync(other, "utf8"), before, "the other board file is untouched");
+      assert.equal(readFrom(), afterFlip, "the file it was read from is untouched too");
+      assert.equal(changed, 1, "an open board is told to reload");
+    } finally { fx.cleanup(); }
+  });
+}
 
 test("card and column CRUD plus terminal claim and release rules", async () => {
   const fx = makeFixture();
@@ -401,6 +436,23 @@ for (const [name, setup, refusal] of [
     } finally { fx.cleanup(); }
   });
 }
+
+for (const [name, error, owner] of [
+  ["wrote nothing", new Error("pane is waiting for user approval"), "pane-1"],
+  ["may have written its task", Object.assign(new Error("input acknowledgement was lost"), { code: "PTY_HOST_INPUT_UNCERTAIN" }), "pane-2"],
+]) test(`a direct send that ${name} leaves the card with ${owner}, and only a taken card tells pane-1 to stop`, async () => {
+  const fx = makeDispatchFixture();
+  try {
+    await addBoardCard(fx.home, fx.project, { title: "Existing task" });
+    await fx.call("board:send-to-pane", { cardId: "t-1", targetId: "pane-1" });
+    fx.setHold(HOLD_NOT_RUNNING); // a held pane keeps its notice queued, where a rolled-back send must have left none
+    fx.failDelivery(error);
+    await assert.rejects(fx.call("board:send-to-pane", { cardId: "t-1", targetId: "pane-2" }), error);
+    assert.equal((await getBoard(fx.home, fx.project)).cards[0].claim.paneId, owner);
+    assert.deepEqual((await pendingBoardNotices(fx.home, fx.project.slug)).map(n => n.paneId), owner === "pane-1" ? [] : ["pane-1"]);
+    assert.equal(fx.sent.length, 1, "only the first task prompt was delivered");
+  } finally { fx.cleanup(); }
+});
 
 test("a held recipient does not block withdrawal; its notice survives restart and is retried", async () => {
   const fx = makeDispatchFixture();

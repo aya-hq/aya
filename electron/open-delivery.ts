@@ -5,7 +5,7 @@ import * as path from "node:path";
 type OpenTarget = Pick<BrowserWindow, "isDestroyed" | "once" | "removeListener"> & {
   webContents: Pick<
     BrowserWindow["webContents"],
-    "isLoading" | "send" | "once" | "on" | "removeListener"
+    "isLoading" | "isCrashed" | "send" | "once" | "on" | "removeListener"
   >;
 };
 
@@ -24,11 +24,55 @@ function sendOpen(webContents: OpenTarget["webContents"], dir: string): void {
   webContents.send("open-project", dir);
 }
 
-/** The page finished creating (or refused) the project `dir`; it need not be sent again. */
+/** Moves waiting for their page to confirm a directory (deliverConfirmedOpen): settled by its done or failed answer. */
+const confirmWaiters = new WeakMap<object, Map<string, { resolve: () => void; reject: (err: Error) => void }>>();
+
+/** The page opened the project `dir`; no open of it, an earlier one that failed included, need be sent again. */
 export function confirmOpen(webContents: object, dir: string): void {
+  unconfirmed.set(webContents, (unconfirmed.get(webContents) ?? []).filter((pending) => pending !== dir));
+  confirmWaiters.get(webContents)?.get(dir)?.resolve();
+}
+
+function forgetOpen(webContents: object, dir: string): void {
   const list = unconfirmed.get(webContents) ?? [];
   const at = list.indexOf(dir);
   if (at !== -1) list.splice(at, 1);
+}
+
+/** The page could not open `dir`. */
+export function failOpen(webContents: object, dir: string): void {
+  confirmWaiters.get(webContents)?.get(dir)?.reject(new Error("the other window could not open the project"));
+}
+
+/** Hands `dir` to a page and resolves only once the page confirms it saved the project (a project moving between
+ *  windows is released by its source then). A crashed page, a closed window or a page gone first rejects, and the
+ *  open is dropped from the replay list, so it cannot land there later while the source still shows it. */
+export async function deliverConfirmedOpen(win: OpenTarget, dir: string): Promise<void> {
+  const { webContents } = win;
+  const waiters = confirmWaiters.get(webContents) ?? new Map<string, { resolve: () => void; reject: (err: Error) => void }>();
+  confirmWaiters.set(webContents, waiters);
+  // One move per directory and page: a second would take the first one's answer.
+  if (waiters.has(dir)) throw new Error("the project is already moving to that window");
+  let onGone = () => {};
+  const confirmed = new Promise<void>((resolve, reject) => {
+    waiters.set(dir, { resolve, reject });
+    onGone = () => reject(new Error("the other window went away before it took the project"));
+  });
+  confirmed.catch(() => {});
+  win.once("closed", onGone);
+  webContents.on("render-process-gone", onGone);
+  try {
+    if (webContents.isCrashed()) throw new Error("the other window's page has crashed");
+    await deliverOpenProject(win, dir);
+    await confirmed;
+  } catch (err) {
+    forgetOpen(webContents, dir);
+    throw err;
+  } finally {
+    waiters.delete(dir);
+    win.removeListener("closed", onGone);
+    webContents.removeListener("render-process-gone", onGone);
+  }
 }
 
 export function replayOpensOnLoad(win: Pick<BrowserWindow, "webContents">): void {

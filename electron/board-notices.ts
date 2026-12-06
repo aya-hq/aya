@@ -5,7 +5,7 @@ import { writeFileAtomic } from "./atomic-write";
 import { boardWithdrawalNotice } from "./board-instructions";
 import { oneAtATime } from "./keyed-queue";
 import { HOLD_BUSY } from "./pane-holds";
-import { inputMayHaveBeenWritten } from "./pane-input-outcome";
+import { inputMayHaveBeenWritten } from "./team-control";
 import { BYTES_PER_MIB } from "../shared/units.cjs";
 
 export interface BoardNotice {

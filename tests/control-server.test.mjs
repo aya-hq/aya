@@ -17,7 +17,9 @@ const {
   PASTE_END,
   PASTE_START,
   deliverTeamMessage,
+  typeInitialPrompt,
 } = await import("../dist-electron/control.js");
+const { HOLD_APPROVAL, HOLD_BUSY, HOLD_CHOICE, HOLD_DRAFT, HOLD_NOT_RUNNING, HOLD_SHELL, HOLD_STARTING } = await import("../dist-electron/pane-holds.js");
 const { TextPastedError } = await import("../dist-electron/team-control.js");
 
 function mkSocketPath() {
@@ -792,6 +794,39 @@ test("deliverTeamMessage types the text as a bracketed paste, then Enter", async
     ["pane-1", "\x1b[200~hello\x1b[201~"],
     ["pane-1", "\r"],
   ]);
+});
+
+/** typeInitialPrompt on the real pane-send path: `holds` answers the hold reads without pasted text (the start
+ *  wait, then the check under the pane lock; the last one repeats), `enter` the read before Enter. */
+async function typeTask(holds, { prompt = "task", enter = HOLD_DRAFT, delivered = true, startWaitMs = 0, userOnly } = {}) {
+  const { options, writes } = paneOptions({ delivered });
+  if (userOnly) options.paneInputProtection = async (_id, pasted) => (pasted === undefined ? null : userOnly);
+  const holdReason = async (_id, pasted) => (pasted === undefined ? (holds.length > 1 ? holds.shift() : holds[0]) : enter);
+  const why = await typeInitialPrompt({ ...options, holdReason, startWaitMs }, "aya", "term-7", prompt);
+  return { why, writes: writes.map(([, data]) => data) };
+}
+
+test("typeInitialPrompt waits for the agent, types into a ready one or a shell only, rechecks before Enter, never retries, says why not", async () => {
+  for (const [holds, over, why, writes] of [
+    [[HOLD_STARTING, HOLD_STARTING, null], { prompt: "one\ntwo", startWaitMs: Infinity }, null, [`${PASTE_START}one\ntwo${PASTE_END}`, "\r"]],
+    [[HOLD_STARTING], {}, "starting", []],
+    [[HOLD_NOT_RUNNING], {}, "not-running", []],
+    [[null, HOLD_DRAFT], {}, "draft", []],
+    [[HOLD_BUSY], {}, "busy", []],
+    [[HOLD_CHOICE], {}, "other", []],
+    [[null], { enter: HOLD_CHOICE }, "choice", ["task"]],
+    [[null], { enter: HOLD_BUSY }, "not-sent", ["task"]],
+    [[null], { enter: HOLD_APPROVAL }, "dialog", ["task"]],
+    [[null], { userOnly: "a user-only dialog" }, "not-sent", ["task"]],
+    [[null], { delivered: false }, "other", ["task"]],
+    [[HOLD_SHELL], { enter: HOLD_SHELL }, null, ["task", "\r"]],
+  ]) {
+    const result = await typeTask(holds, over);
+    assert.deepEqual(result, { why, writes }, `${holds} ${JSON.stringify(over)}`);
+  }
+  const { taskNotTypedNotice } = await import("../dist-test/components/TerminalPresentation.js");
+  assert.equal(taskNotTypedNotice("dialog", "Agent"), 'Your task was typed into "Agent" but not sent, because it is asking you something. Answer that first, then check the text and press Enter.');
+  assert.equal(taskNotTypedNotice("not-sent", "Agent"), 'Your task was typed into "Agent" but not sent. When "Agent" is ready, check the text and press Enter.');
 });
 
 test("control server: aya team without the team deps reports teams are unavailable", async () => {

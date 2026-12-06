@@ -46,9 +46,9 @@ export async function startTestServer(overrides = {}) {
 }
 
 /** Opens `url`; `next()` resolves with the next JSON frame, buffered or not. */
-export function wsOpen(url, cookie) {
+export function wsOpen(url, cookie, headers = {}) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url, { headers: cookie ? { cookie } : {} });
+    const ws = new WebSocket(url, { headers: { ...headers, ...(cookie ? { cookie } : {}) } });
     const frames = [];
     const waiters = [];
     ws.on("message", (raw) => {
@@ -57,12 +57,14 @@ export function wsOpen(url, cookie) {
       if (waiter) waiter(frame);
       else frames.push(frame);
     });
+    // A closed socket answers every wait with null, so a test fails instead of hanging.
+    ws.on("close", () => waiters.splice(0).forEach((waiter) => waiter(null)));
     ws.on("open", () => resolve({
       ws,
       next: () =>
         new Promise((resolveNext) => {
           const buffered = frames.shift();
-          if (buffered) resolveNext(buffered);
+          if (buffered || ws.readyState === ws.CLOSED) resolveNext(buffered ?? null);
           else waiters.push(resolveNext);
         }),
     }));

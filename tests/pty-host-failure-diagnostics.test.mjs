@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import cp from 'node:child_process';
 import {createRequire} from 'node:module';
-import {isolateHome} from './helpers/isolate-home.mjs';
-fs.mkdirSync('test-results',{recursive:true});const root=fs.mkdtempSync(path.resolve('test-results/failure-evidence-'));isolateHome(root);
+import {isolateHome,shortTmp} from './helpers/isolate-home.mjs';
+const root=shortTmp('failure-evidence-');isolateHome(root);
 const require=createRequire(import.meta.url),diagnostics=require('./helpers/pty-host-failure-diagnostics.cjs');
 test('failure evidence retains bounded process/file/proof metadata without capability or ticket payloads',()=>{
  const home=process.env.AYA_HOME,secret='NEVER_PRINT_PRIVATE_CAPABILITY';fs.mkdirSync(path.join(home,'pty-hosts'),{recursive:true});fs.mkdirSync(path.join(home,'pty-owner'));

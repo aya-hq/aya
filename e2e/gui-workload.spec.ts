@@ -1,7 +1,7 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { GUI_WORKLOAD, seedGuiWorkload } from './helpers/gui-workload';
 import { fireShortcut } from './helpers/shortcut';
-import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 
@@ -63,5 +63,5 @@ test('large GUI workload records opening, input-to-frame latency and memory whil
     }
     const output = resolve(process.env.AYA_GUI_BENCHMARK_OUTPUT || '.gui-verification/gui-workload.json.log'); mkdirSync(dirname(output), { recursive: true });
     writeFileSync(output, JSON.stringify({ workload: GUI_WORKLOAD, platform: process.platform, arch: process.arch, openingMs, artifactOpenMs, inputToFrameMs: { samples, median: sorted[Math.floor(sorted.length / 2)], p95: sorted[Math.ceil(sorted.length * .95) - 1] }, rendererHeapBytes: heap, electronProcesses: processes, skippedOffscreenMessages: skipped, notes: ['Includes Electron startup and four shell terminals.', 'Input timing is a Playwright key command to the next frame, including automation transport overhead.', 'Process memory is reported by Electron in KiB; shared pages can overlap, external PTY owner memory is not included.', 'Hardware-dependent measurements; correctness checks are enforced, no machine-specific speed threshold.'] }, null, 2));
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

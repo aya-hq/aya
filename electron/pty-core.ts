@@ -102,10 +102,13 @@ interface OutputBuffer {
   replayModesKnown: boolean;
 }
 const outputBuffers = new Map<string, OutputBuffer>();
+const emptyOutputBuffer = (): OutputBuffer => ({chunks: [], total: 0, byteEnd: 0, version: 0, end: 0, replayModes: initialReplayModeTracker(), replayModesKnown: true});
+const outputDto = ({chunks, total, version, end, byteEnd, replayModes}: OutputBuffer, modes: boolean): PaneCoreCheckpoint["output"] =>
+  ({chunks: [...chunks], total, version, end, byteEnd, ...(modes ? {replayModes: structuredClone(replayModes)} : {})});
 function restoreOutputBuffer(value: PaneCoreCheckpoint["output"], legacyCurrentModes?: ReplayModeState): OutputBuffer {
   const legacyModes = value.replayModes ? undefined : legacyCurrentModes
     ? legacyReplayModeTracker(legacyCurrentModes, value.chunks.join("")) : undefined;
-  return { chunks: [...value.chunks], total: value.total, byteEnd: Buffer.byteLength(value.chunks.join(""), "utf8"), version: value.version, end: value.end,
+  return { chunks: [...value.chunks], total: value.total, byteEnd: value.byteEnd ?? Buffer.byteLength(value.chunks.join(""), "utf8"), version: value.version, end: value.end,
     replayModes: value.replayModes ? validateReplayModeTracker(value.replayModes) :
       legacyModes ?? initialReplayModeTracker(),
     replayModesKnown: value.replayModes !== undefined || (legacyCurrentModes !== undefined && legacyModes !== null) };
@@ -162,23 +165,14 @@ function newFlight(): [SpawnFlight, () => void] {
   const done = new Promise<void>((resolve) => (settle = resolve));
   return [{ abort: new AbortController(), cancelled: false, done }, settle];
 }
-// Waiters for input parked on an in-flight spawn. Buffering is not delivery: a
-// failed spawn discards the queue, so each waiter gets the real outcome.
-const spawnWaiters = new Map<string, ((delivered: boolean) => void)[]>();
-
-/** Settle the parked waiters; `delivered` = the queue reached a live PTY. */
-function settleSpawnWaiters(ptyId: string, delivered: boolean): void {
-  const waiters = spawnWaiters.get(ptyId);
-  if (!waiters) return;
-  spawnWaiters.delete(ptyId);
-  for (const resolve of waiters) resolve(delivered);
-}
 // Keystrokes that arrived while a spawn was still in flight. A real tty buffers
 // what you type before the shell has read it; dropping it here instead meant a
 // command typed into a pane that looked ready vanished with no echo and no
 // error. Held only across the spawn window: once the PTY registers, these are
 // written in order and the map entry is gone (see spawnPty's flush + finally).
-const pendingWrites = new Map<string, string[]>();
+// Buffering is not delivery: each chunk answers as a live write would - true, or its write's own
+// error (which may say part of it arrived) - and a chunk never handed to a PTY settles false.
+const pendingWrites = new Map<string, { data: string; settle: (delivered: boolean) => void; fail: (error: unknown) => void }[]>();
 // Bound per id, so a spawn that never completes (or a paste into a pane whose
 // command hangs in preflight) cannot grow the host's memory without limit.
 // Well above any realistic burst of typing; a chunk past it is refused whole.
@@ -217,30 +211,33 @@ export async function freezePtyCore(timeoutMs = 1000, maxBytes = MAX_CHECKPOINT_
   if (handoverGated || handoverFreezing || shuttingDown) throw new Error("A terminal handover is already in progress");
   handoverGated = true; handoverFreezing = true;
   const epoch = ++handoverEpoch;
+  const current = (): void => { if (!handoverGated || epoch !== handoverEpoch) throw new Error("Terminal handover was cancelled"); };
+  const ineligible = (id: string, child: OwnerPty, error: unknown): void => {
+    child.resumeAfterHandoverAbort();
+    if (handoverGated && epoch === handoverEpoch && ptys.get(id) === child) ineligiblePanes.set(id, error instanceof Error ? error.message : "The pane cannot move at this moment");
+  };
   try {
     await bounded(Promise.all([...spawning.values()].map(flight => flight.done).concat([...killing])), timeoutMs);
-    if (!handoverGated || epoch !== handoverEpoch) throw new Error("Terminal handover was cancelled");
+    current();
     if (pendingWrites.size || pendingKills.size) throw new Error("Pending terminal operations have not settled");
     let endedBytes=0;
     for(const [id,pane] of restoredPanes){
       if(pane.exitCode===undefined||ptys.has(id))continue;
-      const output=outputBuffers.get(id)??{chunks:[],total:0,byteEnd:0,version:0,end:0,replayModes:initialReplayModeTracker(),replayModesKnown:true};
+      const output=outputBuffers.get(id)??emptyOutputBuffer();
       const nativeExit=pendingOwnerExits.get(id);
-      const outputDto={chunks:output.chunks,total:output.total,version:output.version,end:output.end,...(output.replayModesKnown?{replayModes:structuredClone(output.replayModes)}:{})};
-      const dto:EndedCoreCheckpoint={format:1,kind:"ended",id,generation:pane.generation,exitCode:pane.exitCode,...(nativeExit?{ownerExit:{generation:nativeExit.generation,event:nativeExit.event}}:{}),output:outputDto};
+      const dto:EndedCoreCheckpoint={format:1,kind:"ended",id,generation:pane.generation,exitCode:pane.exitCode,...(nativeExit?{ownerExit:{generation:nativeExit.generation,event:nativeExit.event}}:{}),output:outputDto(output,output.replayModesKnown)};
       await validateCoreHandoverPart(dto);
-      if(!handoverGated||epoch!==handoverEpoch)throw Error("Terminal handover was cancelled");
+      current();
       endedBytes+=Buffer.byteLength(JSON.stringify(dto));
       if(endedBytes>maxBytes)throw Error("Retained terminal exits exceed the aggregate core checkpoint budget");
       frozenEndedPanes.set(id,dto);
     }
     if(frozenEndedPanes.size+ptys.size>MAX_PTY_PANES)throw Error("Too many terminal checkpoint records");
-    if(!handoverGated||epoch!==handoverEpoch)throw Error("Terminal handover was cancelled");
+    current();
     const candidates=await Promise.all([...ptys].map(async([id,child])=>{
       try{return {id,child,adapter:await child.freezeForHandover(timeoutMs)};}
       catch(error){
-        child.resumeAfterHandoverAbort();
-        if(handoverGated&&epoch===handoverEpoch&&ptys.get(id)===child)ineligiblePanes.set(id,error instanceof Error?error.message:"The pane cannot move at this moment");
+        ineligible(id,child,error);
         return null;
       }
     }));
@@ -251,26 +248,24 @@ export async function freezePtyCore(timeoutMs = 1000, maxBytes = MAX_CHECKPOINT_
       if(!candidate)continue;
       const {id,child,adapter}=candidate;
       try {
-        if(!handoverGated||epoch!==handoverEpoch)throw new Error("Terminal handover was cancelled");
+        current();
         const vt: VtCheckpoint = await checkpointVtPane(id);
         if (ptys.get(id) !== child || !spawnRequests.has(id) || !launches.has(id)) throw new Error("The pane changed during handover");
-        const output = outputBuffers.get(id) ?? {chunks: [], total: 0, byteEnd:0, version: 0, end: 0, replayModes: initialReplayModeTracker(), replayModesKnown:true};
         const dto: PaneCoreCheckpoint = {
           format: 1, id, adapter, request: spawnRequests.get(id)!, launch: launches.get(id)!, spawnedAt: spawnTimes.get(id)!,
-          output: {chunks: [...output.chunks], total: output.total, version: output.version, end: output.end, replayModes: structuredClone(output.replayModes)},
+          output: outputDto(outputBuffers.get(id) ?? emptyOutputBuffer(), true),
           oscCarry: oscCarryBuffers.get(id) ?? "", vt,
         };
         const json=JSON.stringify(dto),bytes=Buffer.byteLength(json);
         if(bytes>MAX_VT_SNAPSHOT_BYTES||bytes>maxBytes-retained)throw new Error("The pane exceeds the aggregate core checkpoint budget");
         const checked = await validatePaneCoreCheckpoint(JSON.parse(json));
-        if (!handoverGated || epoch !== handoverEpoch) throw new Error("Terminal handover was cancelled");
+        current();
         retained+=bytes;frozenPanes.set(id, checked);
       } catch (error) {
-        child.resumeAfterHandoverAbort();
-        if (handoverGated && epoch === handoverEpoch && ptys.get(id) === child) ineligiblePanes.set(id, error instanceof Error ? error.message : "The pane cannot move at this moment");
+        ineligible(id, child, error);
       }
     }
-    if (!handoverGated || epoch !== handoverEpoch) throw new Error("Terminal handover was cancelled");
+    current();
     const owner = currentOwnerRuntime();
     for (const id of owner?.disconnected.keys() ?? []) if (!ptys.has(id)) ineligiblePanes.set(id, "The pane's owner connection is unavailable");
     return {
@@ -365,7 +360,6 @@ export async function restorePtyCorePane(value: unknown, sink: PtyEventSink): Pr
     }
     outputBuffers.set(pane.id,restoreOutputBuffer(pane.output));holdEndedPane(pane.id,pane.generation,pane.exitCode);return;
   }
-  if (ptys.has(pane.id) || spawning.size || shuttingDown) throw new Error("PTY restore target is not empty");
   await restoreVtPane(pane.id, pane.vt, (waiting, dialog) => {
     if (!sink.isDestroyed()) sink.sendPtyEvent(vtStatusEvent(pane.id, waiting, dialog));
   });
@@ -395,7 +389,7 @@ export async function recoverPtyCorePane(pane:RecoveryPane,sink:PtyEventSink):Pr
   try{child=await OwnerPty.attach({pane:actual,process:pane.launch.command,readBytes:0,decoderCarry:""});}
   catch(error){closeVtPane(pane.id);throw error;}
   ptys.set(pane.id,child);launches.set(pane.id,pane.launch);spawnRequests.set(pane.id,pane.request);spawnTimes.set(pane.id,pane.spawnedAt);
-  outputBuffers.set(pane.id,{chunks:[],total:0,byteEnd:0,version:0,end:0,replayModes:initialReplayModeTracker(),replayModesKnown:true});
+  outputBuffers.set(pane.id,emptyOutputBuffer());
   restoredPanes.set(pane.id,{generation:snapshotOf(mirror).generation,attached:false});
   if(!actual.exited){child.resize(Math.max(2,actual.cols-1),actual.rows);child.resize(actual.cols,actual.rows);}
   installChildObservers(pane.request,child,sink,()=>{});
@@ -426,7 +420,7 @@ export interface PtyEventSink {
 function appendToOutputBuffer(ptyId: string, chunk: string): number {
   let buffer = outputBuffers.get(ptyId);
   if (!buffer) {
-    buffer = { chunks: [], total: 0, byteEnd: 0, version: 0, end: 0, replayModes: initialReplayModeTracker(), replayModesKnown:true };
+    buffer = emptyOutputBuffer();
     outputBuffers.set(ptyId, buffer);
   }
   const streamOffset = buffer.byteEnd;
@@ -455,7 +449,7 @@ export function __testClearOutputBuffers(): void {
  *  the spawn is still in flight. */
 export function __testPendingWrites(ptyId: string): [number, number] {
   const queued = pendingWrites.get(ptyId) ?? [];
-  return [queued.length, queued.reduce((n, s) => n + Buffer.byteLength(s), 0)];
+  return [queued.length, queued.reduce((n, w) => n + Buffer.byteLength(w.data), 0)];
 }
 
 export function getBufferedOutput(ptyId: string): string {
@@ -728,22 +722,10 @@ export async function spawnPty(req: SpawnRequest, sink: PtyEventSink, services: 
       return;
     }
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") {
-      reportSpawnFailure(
-        sink,
-        req.ptyId,
-        "cwd-missing",
-        `directory does not exist: ${cwd}\nClose the project (top-bar ✕) to clean up.`,
-      );
-      return;
-    }
-    reportSpawnFailure(
-      sink,
-      req.ptyId,
-      "cwd-unreadable",
-      `cannot read ${cwd}: ${String(err)}`,
-    );
+    const missing = (err as NodeJS.ErrnoException).code === "ENOENT";
+    reportSpawnFailure(sink, req.ptyId, missing ? "cwd-missing" : "cwd-unreadable", missing
+      ? `directory does not exist: ${cwd}\nClose the project (top-bar ✕) to clean up.`
+      : `cannot read ${cwd}: ${String(err)}`);
     return;
   }
 
@@ -802,11 +784,9 @@ export async function spawnPty(req: SpawnRequest, sink: PtyEventSink, services: 
     launches.set(req.ptyId, launch);
     spawnTimes.set(req.ptyId, prepared.spawnedAt);
     spawnRequests.set(req.ptyId, { ...req });
-    // Replay anything typed during the spawn window, in order, before the pane
-    // takes live input. Writes arriving after this point find the PTY through
-    // `ptys` on the normal path, so there is no gap between flush and cleanup.
+    // Replay what was typed during the spawn window before live input: the owner keeps the order, each
+    // chunk answers on its own, and later writes find the PTY through `ptys`, so nothing falls in a gap.
     const queued = pendingWrites.get(req.ptyId);
-    const flushed: Promise<void>[] = [];
     if (queued?.length) {
       pendingWrites.delete(req.ptyId);
       ptyLog.append("pending-write-flush", {
@@ -814,7 +794,7 @@ export async function spawnPty(req: SpawnRequest, sink: PtyEventSink, services: 
         chunks: queued.length,
       });
       // PTY input is the user's own shell input; no code-injection boundary.
-      for (const chunk of queued) flushed.push(child.writeAsync(chunk)); // lgtm[js/code-injection]
+      for (const { data, settle, fail } of queued) void child.writeAsync(data).then(() => settle(true), fail); // lgtm[js/code-injection]
     }
     // Mirror of the pane's screen, used to tell what it SHOWS (see vt-state.ts).
     // Fires on both edges, so a prompt appearing AND being answered both
@@ -848,7 +828,6 @@ export async function spawnPty(req: SpawnRequest, sink: PtyEventSink, services: 
     const stopSessionWatch = services.opened?.(req, child.pid, prepared, sink) ?? (() => {});
 
     installChildObservers(req, child, sink, stopSessionWatch);
-    await Promise.all(flushed);
   } finally {
     // A restart may have taken the id over while this (cancelled) spawn was in
     // preflight: the entry and any input queued since belong to it then.
@@ -934,11 +913,10 @@ function installChildObservers(req: SpawnRequest, child: OwnerPty, sink: PtyEven
 
 }
 
-/** Drop input held for a spawn window that is over; a live PTY means the flush
- *  ran, anything else discarded the queue. */
+/** Drop input held for a spawn window that is over: nothing left here was written. */
 function endSpawnWindow(ptyId: string): void {
+  for (const { settle } of pendingWrites.get(ptyId) ?? []) settle(false);
   pendingWrites.delete(ptyId);
-  settleSpawnWaiters(ptyId, ptys.has(ptyId));
 }
 
 async function takeOverCancelledFlight(
@@ -956,18 +934,14 @@ async function takeOverCancelledFlight(
     if (spawning.get(req.ptyId) === flight) spawning.delete(req.ptyId);
     settleFlight();
   }
-  if (flight.cancelled) {
-    // Killed again while waiting (the tab closed after all): start nothing.
-    ptyLog.append("spawn-cancelled", { ptyId: req.ptyId });
-    if (!spawning.has(req.ptyId)) endSpawnWindow(req.ptyId);
-    return;
-  }
+  // Killed again while waiting (the tab closed after all): start nothing.
+  if (flight.cancelled) ptyLog.append("spawn-cancelled", { ptyId: req.ptyId });
   // Synchronous up to its first await, so nothing interleaves between the
   // delete above and it claiming the id again; input typed while this waited
   // stays queued for it.
-  await spawnPty(req, sink, services);
-  // An early return before its claim (attach-only, bad cwd) leaves no window
-  // to flush the queue; unless a newer spawn owns the id by now, end it here.
+  else await spawnPty(req, sink, services);
+  // A cancelled wait or an early return before the claim (attach-only) leaves no
+  // window to flush the queue; unless a newer spawn owns the id by now, end it here.
   if (!spawning.has(req.ptyId)) endSpawnWindow(req.ptyId);
 }
 
@@ -1010,15 +984,8 @@ export async function writePty(ptyId: string, data: string, fence?: VtSnapshotFe
   if (!p) {
     // No PTY yet, but one is on its way: hold the input rather than discard it.
     // Anything else (an exited or unknown id) still drops, as before.
-    if (spawning.has(ptyId)) {
-      if (!bufferPendingWrite(ptyId, data)) return false;
-      // Queued is not delivered: answer only once the spawn settles.
-      return new Promise<boolean>((resolve) => {
-        const waiters = spawnWaiters.get(ptyId) ?? [];
-        waiters.push(resolve);
-        spawnWaiters.set(ptyId, waiters);
-      });
-    }
+    // Queued is not delivered: the answer waits for this chunk's own write.
+    if (spawning.has(ptyId)) return new Promise<boolean>((settle, fail) => bufferPendingWrite(ptyId, data, settle, fail));
     return false;
   }
   // Writing to the user's own PTY is the whole point of a terminal: the
@@ -1028,19 +995,18 @@ export async function writePty(ptyId: string, data: string, fence?: VtSnapshotFe
   return true;
 }
 
-/** Queue input for an in-flight spawn, capped at PENDING_WRITE_MAX_BYTES. False when the chunk
- *  was not queued WHOLE: a cut paste would leave the pane mid-paste. */
-function bufferPendingWrite(ptyId: string, data: string): boolean {
+/** Queue input for an in-flight spawn, capped at PENDING_WRITE_MAX_BYTES. Settles false at once
+ *  when the chunk cannot be queued WHOLE: a cut paste would leave the pane mid-paste. */
+function bufferPendingWrite(ptyId: string, data: string, settle: (delivered: boolean) => void, fail: (error: unknown) => void): void {
   const queued = pendingWrites.get(ptyId) ?? [];
-  const used = queued.reduce((n, s) => n + Buffer.byteLength(s), 0);
+  const used = queued.reduce((n, w) => n + Buffer.byteLength(w.data), 0);
   const bytes = Buffer.byteLength(data);
   if (bytes > PENDING_WRITE_MAX_BYTES - used) {
     ptyLog.append("pending-write-dropped", { ptyId, bytes });
-    return false;
+    return settle(false);
   }
-  queued.push(data);
+  queued.push({ data, settle, fail });
   pendingWrites.set(ptyId, queued);
-  return true;
 }
 
 export function resizePty(ptyId: string, cols: number, rows: number): void {

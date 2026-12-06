@@ -201,6 +201,14 @@ describe("command probes with isolated processes", { concurrency: 4 }, () => {
     assert.equal(shellCalls(), 1);
   });
 
+  test("spawn | a preset's command with arguments is judged by its binary alone", async () => {
+    const name = `cli-${++seq}`;
+    stub(pathBin, name);
+    setup("idle", true);
+    assert.equal(await presetInstalled({ command: `${name} --flag` }), true);
+    assert.equal(await presetInstalled({ command: `cli-${++seq} --flag` }), false);
+  });
+
   test("spawn | a command that is not a plain binary needs no probe", async () => {
     setup("idle", false);
     assert.equal(await presetInstalled({ command: "$SHELL" }), true);

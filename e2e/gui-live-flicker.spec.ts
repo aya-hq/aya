@@ -1,8 +1,8 @@
 // Opt-in: exercises the real installed Codex and account in a disposable Aya
 // workspace. Copy only its auth file; all test session data stays in the seed.
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedEnv } from './helpers/seed';
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -108,5 +108,5 @@ test('real Codex streams a response without losing the conversation surface', as
       expect(Math.max(...settled) - Math.min(...settled)).toBeLessThan(8);
     }
     await expect(gui.locator('article.assistant').last()).not.toBeEmpty();
-  } finally { try { if (app) await closeAndWait(app); } finally { rmSync(seed.root, { recursive: true, force: true }); } }
+  } finally { await cleanUpSeeded(seed, app); }
 });

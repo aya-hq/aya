@@ -187,6 +187,7 @@ export function createEmulatorAya(scenario: EmScenario): AyaApi {
       return undefined as never;
     },
     ptyWrite: noopAsync,
+    ptyInitialPrompt: noopAsync,
     ptyRemoteReconnect: async () => false,
     e2eDropRemoteBridge: async () => false,
     ptyResize: noopAsync,
@@ -694,6 +695,7 @@ export function createEmulatorAya(scenario: EmScenario): AyaApi {
     onShortcut: noopSubscription,
     onOpenProject: noopSubscription,
     openProjectDone: () => {},
+    openProjectFailed: () => {},
 
     // web sharing (Settings-only)
     webStatus: noopAsync,

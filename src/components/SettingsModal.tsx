@@ -152,7 +152,7 @@ export function SettingsModal({
     });
   }, []);
   const {draft, activePresetKey, setActivePresetKey, snippetDraft, themes, activeThemeId, themesDirty, presetsDirty, snippetsDirty, snippetsSaveError, importError, saving, errors, updateRow, updateAgentFields, removeRow, addRow, addClaudeAccount, addSuggestion, addCodexAccount, updateSnippetRow, removeSnippetRow, addSnippetRow, resetPresetsToDefaults, setActiveTheme, deleteTheme, importTheme, handleSave} = useSettingsDrafts({ presets, defaults, snippets, initialThemes, initialActiveThemeId, onSave, onSaveSnippets, onSaveThemes, onImportTheme, onClose, setActiveTab });
-  const { usageHook, usageHookBusy, enableUsageHook, disableUsageHook, statusHook, statusHookBusy, enableStatusHook, disableStatusHook } = useAgentHooks();
+  const { usageHook, usageHookBusy, enableUsageHook, disableUsageHook, statusHook, statusHookBusy, statusHookError, enableStatusHook, disableStatusHook } = useAgentHooks();
   const [showUsageConsent, setShowUsageConsent] = useState(false);
   const [showStatusConsent, setShowStatusConsent] = useState(false);
   const [omarchy, setOmarchy] = useState<OmarchyStatus | null>(null);
@@ -390,6 +390,7 @@ export function SettingsModal({
                 disableStatusHook={disableStatusHook}
                 setShowStatusConsent={setShowStatusConsent}
                 statusHookBusy={statusHookBusy}
+                statusHookError={statusHookError}
                 terminalSoundsEnabled={terminalSoundsEnabled}
                 onTerminalSoundsEnabledChange={onTerminalSoundsEnabledChange}
                 customWaitingSound={customWaitingSound}

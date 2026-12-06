@@ -41,6 +41,12 @@ test('a registered reader blocks creation even when there is no group-leading ho
  assert.equal(hostCreationProof(registry,()=>observation(true,'new')).state,'gone');
  assert.equal(hostCreationProof(registry,()=>observation(false,null,true)).state,'unknown');
 });
+test('a reader that removes its owner record and exits while it is probed is gone, not unknown; a record that keeps changing stays unknown',async()=>{
+ reset();fs.mkdirSync(ownerDir,{mode:0o700});fs.writeFileSync(ownerFile,JSON.stringify({jsPid:process.pid,jsStartTime:'same'}),{mode:0o600});
+ assert.equal((await hostCreationPermit(registry,()=>{fs.rmSync(ownerFile,{force:true});return observation(false,null);})).state,'gone');
+ const file=record(process.pid,'same');let writes=0;
+ assert.equal((await hostCreationPermit(registry,()=>{fs.writeFileSync(file,JSON.stringify({pid:process.pid,pgid:process.pid,startTime:'same',version:String(++writes)}));return observation(false,null);})).state,'unknown');
+});
 test('read failures, malformed/private-file failures and incomplete temporary records are unknown, never deleted',()=>{
  reset();const file=record(),read=fs.readdirSync;
  try{fs.readdirSync=(directory,...args)=>{if(directory===registry)throw Object.assign(Error('injected private read denial'),{code:'EACCES'});return read(directory,...args);};assert.equal(hostCreationProof().state,'unknown');}
@@ -63,6 +69,19 @@ test('a recorded live PID followed by ps EAGAIN is unknown for both absent and r
    await assert.rejects(client.connectWithHostStart(),error=>error.code==='PTY_HOST_START_BLOCKED'&&error.proof.state==='unknown');
    assert.equal(starts,0);assert.equal(fs.existsSync(path.join(home,'pty-host-auth')),false);
   }finally{restore();client.dispose();}
+ }
+});
+test('a ps miss on a pid the kernel still signals (an exiting process) is observed again; other ps failures are not',async()=>{
+ const {readProcInfoAsync}=require('../dist-electron/pty-host-registry.js'),row='Sun Dec  6 05:00:00 2026 node\n';
+ for(const read of [readProcInfo,readProcInfoAsync]){
+  let calls=0,restore=fakePs(()=>{if(calls++===0)throw Object.assign(Error('Command failed: ps'),{status:1,code:1});return row;});
+  try{assert.deepEqual(await read(process.pid),{alive:true,probeFailed:false,startTime:'Sun Dec  6 05:00:00 2026',command:'node'});assert.equal(calls,2);}finally{restore();}
+  calls=0;restore=fakePs(()=>{calls++;throw Object.assign(Error('Command failed: ps'),{status:1,code:1});});
+  try{assert.equal((await read(process.pid)).probeFailed,true);assert.equal(calls,3,'a miss that persists stays unknown');}finally{restore();}
+  calls=0;restore=fakePs(()=>{calls++;throw Object.assign(Error('spawn ps EAGAIN'),{code:'EAGAIN'});});
+  try{assert.equal((await read(process.pid)).probeFailed,true);assert.equal(calls,1);}finally{restore();}
+  const bounds=[];restore=fakePs((_command,_args,options)=>{bounds.push(options.timeout);const end=Date.now()+60;while(Date.now()<end);throw Object.assign(Error('Command failed: ps'),{status:1,code:1});});
+  try{assert.equal((await read(process.pid,100)).probeFailed,true);assert.equal(bounds.length,2,'no repeat once the bound is spent');assert.equal(bounds[0],100);assert.ok(bounds[1]>0&&bounds[1]<=40,`a repeat gets only what is left: ${bounds[1]}`);}finally{restore();}
  }
 });
 test('absent/refused socket with a proven live record or unreadable registry never reaches startHost',async()=>{

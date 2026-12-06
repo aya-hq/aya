@@ -57,14 +57,15 @@ function set(id: string, next: PaneModeState) {
   for (const listener of listeners) listener();
 }
 const get = (id: string) => states.get(id) ?? EMPTY;
-export function subscribePaneMode(listener: () => void) {
+/** For useSyncExternalStore (src/hooks/usePaneModeTransition.ts). */
+export function subscribePaneModes(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
-
 let lastSnapshot: Map<string, PaneModeState> = new Map();
 let lastVersion = "";
-export function paneModeSnapshot() {
+/** Every pane with a switch running, for the veils: the same Map while nothing changed. */
+export function paneModeSnapshot(): ReadonlyMap<string, PaneModeState> {
   const version = [...states].map(([id, s]) => `${id}:${s.transition?.phase ?? "-"}:${s.transition?.to ?? ""}:${s.transition?.detail ?? ""}`).join("|");
   if (version !== lastVersion) { lastVersion = version; lastSnapshot = new Map(states); }
   return lastSnapshot;

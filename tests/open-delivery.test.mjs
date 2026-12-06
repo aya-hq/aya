@@ -11,11 +11,12 @@ import { join, relative } from "node:path";
 const { deliverOpenProject, dispatchOpenProject, findDirInArgv, logOpenFailure } = await import("../dist-electron/open-delivery.js");
 
 /** A BrowserWindow stand-in: emits "closed", its webContents emits load events. */
-function fakeWindow({ loading = false, destroyed = false } = {}) {
+function fakeWindow({ loading = false, destroyed = false, crashed = false } = {}) {
   const win = new EventEmitter();
   const sent = [];
   win.webContents = new EventEmitter();
   win.webContents.isLoading = () => loading;
+  win.webContents.isCrashed = () => crashed;
   win.webContents.send = (channel, dir) => sent.push([channel, dir]);
   win.isDestroyed = () => destroyed;
   return {
@@ -122,7 +123,7 @@ test("a destroyed window rejects at once", async () => {
   assert.deepEqual(sent, []);
 });
 
-test("an open the page never confirmed is sent again after its next load, a confirmed one is not", async () => {
+test("an open the page never confirmed is sent again after its next load; a confirmed directory is not, though an earlier open of it failed", async () => {
   const { confirmOpen, replayOpensOnLoad } = await import("../dist-electron/open-delivery.js");
   const w = fakeWindow();
   replayOpensOnLoad(w.win);
@@ -132,7 +133,7 @@ test("an open the page never confirmed is sent again after its next load, a conf
   confirmOpen(w.win.webContents, "/a");
   w.sent.length = 0;
   w.finishLoad();
-  assert.deepEqual(w.sent, [["open-project", "/b"], ["open-project", "/a"]]);
+  assert.deepEqual(w.sent, [["open-project", "/b"]]);
   confirmOpen(w.win.webContents, "/b");
   confirmOpen(w.win.webContents, "/a");
   w.sent.length = 0;
@@ -159,6 +160,66 @@ test("confirming an open never sent keeps the others to replay", async () => {
   w.sent.length = 0;
   w.finishLoad();
   assert.deepEqual(w.sent, [["open-project", "/a"]]);
+});
+
+test("a move waits for the page to confirm the directory, then leaves nothing to replay", async () => {
+  const { confirmOpen, deliverConfirmedOpen, replayOpensOnLoad } = await import("../dist-electron/open-delivery.js");
+  const w = fakeWindow();
+  replayOpensOnLoad(w.win);
+  const replayListener = listenerTotal(w.win);
+  let settled = false;
+  const move = deliverConfirmedOpen(w.win, "/m").then(() => (settled = true));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual([w.sent, settled], [[["open-project", "/m"]], false]);
+  confirmOpen(w.win.webContents, "/m");
+  await move;
+  assert.equal(listenerTotal(w.win), replayListener);
+});
+
+test("a move rejects when the page goes or crashed, and is not replayed into it later", async () => {
+  const { deliverConfirmedOpen, replayOpensOnLoad } = await import("../dist-electron/open-delivery.js");
+  for (const end of ["render-process-gone", "closed"]) {
+    const w = fakeWindow();
+    replayOpensOnLoad(w.win);
+    const replayListener = listenerTotal(w.win);
+    const move = deliverConfirmedOpen(w.win, "/m");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (end === "closed") w.win.emit("closed"); else w.win.webContents.emit(end, {}, { reason: "crashed" });
+    await assert.rejects(move, /went away before it took the project/);
+    w.sent.length = 0;
+    w.finishLoad();
+    assert.deepEqual([w.sent, listenerTotal(w.win)], [[], replayListener]);
+  }
+  const crashed = fakeWindow({ crashed: true });
+  let refusal;
+  const refused = deliverConfirmedOpen(crashed.win, "/m").catch((err) => (refusal = err));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(crashed.sent, []);
+  await refused;
+  assert.match(refusal.message, /page has crashed/);
+});
+
+test("a page that could not open the directory fails the move, which is then not replayed", async () => {
+  const { deliverConfirmedOpen, failOpen, replayOpensOnLoad } = await import("../dist-electron/open-delivery.js");
+  const w = fakeWindow();
+  replayOpensOnLoad(w.win);
+  const move = deliverConfirmedOpen(w.win, "/m");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  failOpen(w.win.webContents, "/m");
+  await assert.rejects(move, /could not open the project/);
+  w.sent.length = 0;
+  w.finishLoad();
+  assert.deepEqual(w.sent, []);
+});
+
+test("a second move of a directory to the same page is refused while the first waits, which still gets its answer", async () => {
+  const { confirmOpen, deliverConfirmedOpen } = await import("../dist-electron/open-delivery.js");
+  const w = fakeWindow();
+  const first = deliverConfirmedOpen(w.win, "/m");
+  await assert.rejects(deliverConfirmedOpen(w.win, "/m"), /already moving/);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  confirmOpen(w.win.webContents, "/m");
+  await first;
 });
 
 test("argv opening skips the executable, flags, Electron paths, files and missing paths, then takes the first directory", (t) => {

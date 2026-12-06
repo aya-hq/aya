@@ -30,7 +30,7 @@ import {
 	writePty,
 	type PtyEventSink,
 } from "./pty-core";
-import { PTY_HOST_UNKNOWN_REQUEST } from "./pty-core-constants";
+import { PTY_HOST_UNKNOWN_REQUEST, forwardedCode } from "./pty-core-constants";
 import { createPtyDataCoalescer } from "./pty-event-coalescer";
 import { preflightCoreHandover,readCoreHandover,readHandoverBootstrap } from "./pty-handover-bootstrap";
 import { plannedContinuityReceipt } from "./pty-handover-continuity";
@@ -525,10 +525,8 @@ function attachAuthenticatedClient(socket:net.Socket,initialBuffer:string):void 
           let requestId = -1;
           try {
             const parsed = JSON.parse(line) as unknown;
-            if (parsed && typeof parsed === "object") {
-              const maybeId = (parsed as { id?: unknown }).id;
-              if (typeof maybeId === "number") requestId = maybeId;
-            }
+            const id = (parsed as { id?: unknown } | null)?.id;
+            if (typeof id === "number") requestId = id;
             if (!isPtyHostRequest(parsed)) throw new Error("invalid request");
             const result = await handle(parsed, socket, preparations);
             sendLine(socket, { id: parsed.id, ok: true, result });
@@ -544,7 +542,7 @@ function attachAuthenticatedClient(socket:net.Socket,initialBuffer:string):void 
               id: requestId,
               ok: false,
               error: err instanceof Error ? err.message : String(err),
-              ...(["PTY_HOST_STALE_REVISION","PTY_HOST_RULES_CHANGED"].includes((err as {code?:string})?.code??"") ? {code:(err as {code:"PTY_HOST_STALE_REVISION"|"PTY_HOST_RULES_CHANGED"}).code} : {}),
+              ...(forwardedCode(err) ? { code: forwardedCode(err) } : {}),
             });
           }
         })();

@@ -8,13 +8,14 @@ import { HOLD_DRAFT, HOLD_NOT_RUNNING, HOLD_STARTING, NO_PANE_HOLD } from "./pan
 import { loadTeam, paneTeamRole } from "./team-files";
 import { debugLog } from "./team-debug";
 import { noteTyped } from "./team-progress";
-import { goesStale, type TeamStore, type TeamMessage } from "./team-store";
+import { goesStale, SendLimitError, type TeamStore, type TeamMessage } from "./team-store";
 import { TEAM_SYSTEM_SENDER } from "./team-definition";
 import type { ProjectConfig, TeamDefinition, TeamRole } from "./types";
 import { clock, WALL_MINUTE_MS } from "./team-times";
 import { whoamiText } from "./team-whoami";
 import { teamLiveGuidance } from "./team-live-guidance";
 import { oneLine } from "./printable";
+import { PTY_HOST_INPUT_UNCERTAIN } from "./pty-core-constants";
 
 export interface TeamControlDeps {
   teamHome: string;
@@ -120,6 +121,12 @@ export const ENTER_FAILED = "typed, but Enter did not go through (the pane may h
 /** The text went in, but Enter did not: it may sit in the composer as a draft, so it must not be typed again. */
 export class TextPastedError extends Error {}
 
+/** Unknown host receipts must be treated like a paste that may already exist. */
+export function inputMayHaveBeenWritten(error: unknown): boolean {
+  return error instanceof TextPastedError || error instanceof PaneHeldError && error.typed ||
+    !!error && typeof error === "object" && "code" in error && error.code === PTY_HOST_INPUT_UNCERTAIN;
+}
+
 /** The role's pane and why a message must not be typed into it now, or null. */
 export async function roleHold(
   deps: Pick<TeamControlDeps, "holdReason">,
@@ -135,7 +142,8 @@ export function typedTeamMessage(team: string, from: string, time: string, commi
   return oneLine(`[team ${team} | from ${from} | ${clock(time)}${commit ? ` | ${commit}` : ""}] ${text}`);
 }
 
-const notRecorded = (to: string, err: unknown) => new Error(`${to}: the message was typed into its pane, but Aya could not log it`, { cause: err });
+/** A record that failed after the text `reached` the pane: the sender must not send it again. */
+const notRecorded = (to: string, err: unknown, reached = true) => (reached ? new Error(`${to}: the message was typed into its pane, but Aya could not log it`, { cause: err }) : err);
 
 /** A draft in the pane may be a team message whose Enter was withheld: say so. */
 async function withDraftOwner(store: TeamStore, role: string, hold: string): Promise<string> {
@@ -189,7 +197,9 @@ export async function typeMessage(
     } else {
       // The write error is written for the CLI; the team log and window get the gist.
       console.warn("[aya] team message to %s not typed:", message.to, err);
-      failure = "did not take the text (it may have exited)";
+      // Some bytes may be in the pane: never owed again, so no automatic retry types it twice; the reason says so itself.
+      typed = afterEnter = inputMayHaveBeenWritten(err);
+      failure = typed ? "cut off while it was typed: part of it may sit in the composer; check the pane, Aya did not resend it" : "did not take the text (it may have exited)";
     }
   }
   debugLog(store, failure ? "hold" : "turn", { to: message.to, from: message.from, id: message.id ?? null, ...(failure ? { reason: failure, typed } : { seen: unseen === null, why: unseen }) });
@@ -224,19 +234,20 @@ export async function typeLogged(
   { cancelled, late }: { cancelled?: () => boolean; late?: { now: () => number } } = {},
 ): Promise<Typed & { entered: boolean }> {
   const result = await typeMessage(deps, project, store, { team, ...entry }, () => store.beginTyping(entry.to, entry.id), cancelled);
-  const { failure, typed, afterEnter, unseen, reserved } = result;
-  if (failure && !typed) await store.noteDelivery(entry.to, entry.id, { kind: "held", reason: failure });
-  if (!reserved) return { ...result, entered: false };
+  const { failure, typed, afterEnter, unseen, reserved, reached } = result;
   // Its text went in without a turn: the delivery note says why.
   const withheld = typed ? failure : unseen;
   try {
-    if (!failure || typed) await store.markRead(entry.to, entry.id);
-    if (withheld) await store.noteDelivery(entry.to, entry.id, { kind: "withheld", reason: withheld, ...(afterEnter ? { afterEnter } : {}) });
-    await store.endTyping(entry.to);
+    if (failure && !typed) await store.noteDelivery(entry.to, entry.id, { kind: "held", reason: failure });
+    if (reserved && reached) await store.markRead(entry.to, entry.id);
+    if (reserved && withheld) await store.noteDelivery(entry.to, entry.id, { kind: "withheld", reason: withheld, ...(afterEnter ? { afterEnter } : {}) });
+    if (reserved) await store.endTyping(entry.to);
   } catch (err) {
-    if (failure && !typed) throw err;
-    throw notRecorded(entry.to, err);
+    // Not recorded, the reservation is let go: one pasted stays on disk as a crash would leave it, folded as typed.
+    if (reserved) await store.endTyping(entry.to, reached).catch(() => {});
+    throw notRecorded(entry.to, err, reached);
   }
+  if (!reserved) return { ...result, entered: false };
   // Typed later: talk now, as it would have been had it gone in at once (the clock saw it held).
   if (late && !failure && !unseen) await noteTyped(store, entry, new Date(late.now()).toISOString());
   return { ...result, entered: !failure };
@@ -251,9 +262,10 @@ export async function deliverAndLog(
   message: { team: string; from: string; to: string; text: string },
   logged?: () => Promise<void>,
   cancelled?: () => boolean,
+  limit?: Parameters<TeamStore["append"]>[1],
 ): Promise<{ entry: TeamMessage; failure: string | null; typed: boolean; unseen: string | null }> {
   const commit = await deps.headCommit(project.directory);
-  const entry = await store.append({ from: message.from, to: message.to, commit, text: oneLine(message.text), delivered: false });
+  const entry = await store.append({ from: message.from, to: message.to, commit, text: oneLine(message.text), delivered: false }, limit);
   debugLog(store, "owed", { role: entry.to, id: entry.id, from: entry.from, change: "added", text: entry.text });
   await logged?.();
   const typed = await typeLogged(deps, project, store, message.team, entry, { cancelled });
@@ -275,16 +287,8 @@ export async function typeFromAya(
   const record = async () => {
     if (at.entered) return;
     at.entered = true;
-    try {
-      await onEnter();
-    } catch (err) {
-      at.lost = err;
-    }
-    try {
-      at.entry = await store.append({ from: message.from, to: message.to, commit, text: oneLine(message.text), delivered: true });
-    } catch (err) {
-      at.lost ??= err;
-    }
+    await onEnter().catch((err: unknown) => (at.lost = err));
+    at.entry = await store.append({ from: message.from, to: message.to, commit, text: oneLine(message.text), delivered: true }).catch((err: unknown) => void (at.lost ??= err));
   };
   const typed = await typeMessage({ ...deps, deliver: (pane, text, cancel, _entered, pasting) => deps.deliver(pane, text, cancel, record, pasting) }, project, store, { ...message, commit }, undefined, cancelled);
   // A deliver that does not say when its Enter went: recorded once it returns.
@@ -304,8 +308,7 @@ export function logTyped(
   return store
     .append({ from: message.from, to: message.to, commit: typed.commit, text: oneLine(message.text), ...shownDelivery(typed) })
     .catch((err: unknown) => {
-      if (!typed.reached) throw err;
-      throw notRecorded(message.to, err);
+      throw notRecorded(message.to, err, typed.reached);
     });
 }
 
@@ -316,12 +319,11 @@ export const TEAM_SENDS_PER_MINUTE = 10;
 /** A line from Aya in the team log, addressed to `to` and never typed. */
 export const systemLine = (store: TeamStore, to: string, text: string) => store.append({ from: TEAM_SYSTEM_SENDER, to, commit: null, text, delivered: true });
 
-/** One line in the team log per minute of refusals, so the window shows what the tool output alone said. */
+/** One line in the team log per minute of refusals, counted in its write: a burst of refused sends logs one. */
 async function logRefusedSend({ role, store }: Membership, to: string): Promise<void> {
   const text = `${role.id}'s message to ${to} was refused: ${TEAM_SENDS_PER_MINUTE} messages in the last minute`;
-  const since = Date.now() - WALL_MINUTE_MS;
-  const told = (await store.log()).some((l) => l.from === TEAM_SYSTEM_SENDER && l.text === text && Date.parse(l.time) >= since);
-  if (!told) await systemLine(store, role.id, text);
+  const once = { count: 1, sinceMs: Date.now() - WALL_MINUTE_MS, sameText: true };
+  await store.append({ from: TEAM_SYSTEM_SENDER, to: role.id, commit: null, text, delivered: true }, once).catch((err: unknown) => { if (!(err instanceof SendLimitError)) throw err; });
 }
 
 /** Records a refused send for the lead's round (refused.jsonl) and returns the error to throw; a failed record must
@@ -334,22 +336,19 @@ async function refused(m: Membership, to: string, text: string, reason: string, 
 async function send(m: Membership, to: string, text: string, deps: TeamControlDeps): Promise<string> {
   const paused = m.store.pausedSince();
   if ((await m.store.state()).paused) throw await refused(m, to, text, "team paused", `team ${m.team.name} is paused; nothing was sent`);
-  if ((await m.store.sentSince(m.role.id, Date.now() - WALL_MINUTE_MS)) >= TEAM_SENDS_PER_MINUTE) {
-    await logRefusedSend(m, to);
-    throw await refused(
-      m,
-      to,
-      text,
-      `${TEAM_SENDS_PER_MINUTE} sends in a minute`,
-      `${m.role.id} sent ${TEAM_SENDS_PER_MINUTE} messages in the last minute; nothing was sent. If two roles keep answering each other, stop and report to the user`,
-    );
-  }
   if (!m.role.sendsTo.some((r) => r.to === to)) {
     const reason = m.team.roles.some((r) => r.id === to) ? "not in its sends-to" : "no such role";
     throw await refused(m, to, text, reason, `${m.role.id} does not send to ${to}; sends to: ${m.role.sendsTo.map((r) => r.to).join(", ") || "nobody"}`);
   }
+  // The limit is counted in the log's write with the entry: sends that arrive at once cannot all pass it.
+  const limit = { count: TEAM_SENDS_PER_MINUTE, sinceMs: Date.now() - WALL_MINUTE_MS };
   // A Pause while this waits for the receiver's pane (another message is being typed there) stops it there too.
-  const { entry, failure, typed, unseen } = await deliverAndLog(deps, m.project, m.store, { team: m.team.name, from: m.role.id, to, text }, undefined, paused);
+  const { entry, failure, typed, unseen } = await deliverAndLog(deps, m.project, m.store, { team: m.team.name, from: m.role.id, to, text }, undefined, paused, limit).catch(async (err: unknown) => {
+    if (!(err instanceof SendLimitError)) throw err;
+    await logRefusedSend(m, to);
+    const why = `${m.role.id} sent ${TEAM_SENDS_PER_MINUTE} messages in the last minute; nothing was sent. If two roles keep answering each other, stop and report to the user`;
+    throw await refused(m, to, text, `${TEAM_SENDS_PER_MINUTE} sends in a minute`, why);
+  });
   // Its Enter went: the sender must not send it again, only learn that nothing showed it was taken.
   if (unseen) return `written to ${to}'s pane (message ${entry.id}), but ${unseen.replace(/^typed, /, "")}; it is not resent\n`;
   if (failure && typed) throw new Error(`${to}: ${failure}; message ${entry.id} is not resent`);

@@ -2,6 +2,7 @@ import { releaseSpawn } from "../spawnSession";
 import { PRESET_ID_BOARD } from "../preset-ids";
 import {
   useCallback,
+  useRef,
   type Dispatch,
   type RefObject,
   type SetStateAction,
@@ -10,9 +11,9 @@ import { cancelPendingTerminalAttach } from "../pending-terminal-attach";
 import {
   activeProjectAfterClose,
   dedupeSlugs,
-  defaultTabName,
   mergeGitInfo,
   uniqueProjectName,
+  withFirstTab,
   type MissingDirEntry,
   type NewProjectModalState,
 } from "../project-helpers";
@@ -24,9 +25,7 @@ import {
   type ProjectGitInfo,
   type RemoteProjectCreateResult,
   type TerminalState,
-  type WorkingTab,
 } from "../types";
-import { uuid } from "../uuid";
 import { terminalKillRefusal } from "../terminal-kill-refusal";
 
 interface ProjectActionsOptions {
@@ -50,7 +49,7 @@ interface ProjectActionsOptions {
   setMissingDirQueue: Dispatch<SetStateAction<MissingDirEntry[]>>;
   homeDir: string;
   updateProjectCollection: (next: ProjectCollectionState) => void;
-  persistProject: (slug: string, nextTerminals: Record<string, TerminalState>) => void;
+  persistProject: (slug: string, nextTerminals: Record<string, TerminalState>) => Promise<void>;
   hydrateProjectTerminals: (project: ProjectConfig, effectiveCwd: string) => void;
 }
 
@@ -121,7 +120,7 @@ export function useProjectActions({
         for (const [id, t] of Object.entries(prev)) {
           if (!(id in next)) next[id] = t;
         }
-        persistProject(slug, next);
+        void persistProject(slug, next).catch(error => console.error("Could not save terminal changes", error));
         return next;
       });
     },
@@ -152,104 +151,18 @@ export function useProjectActions({
     [projectsRef, setAllProjects, setProjects],
   );
 
-  /** Close the project tab without deleting its JSON config. Closed projects
-   *  stay available from search / recent projects but do not auto-reopen. */
-  const closeProject = useCallback(async (slug: string) => {
-    const owned = Object.values(terminalsRef.current).filter(
-      (t) => t.projectSlug === slug,
-    );
-    const releaseAttachCloses = owned.map(t => cancelPendingTerminalAttach(t.id));
-    const kills = await Promise.allSettled(
-      owned.map(async (t) =>
-        t.presetId === PRESET_ID_BOARD ? undefined : window.aya.ptyKill(t.id),
-      ),
-    ).finally(() => releaseAttachCloses.forEach(release => release()));
-    const refused = kills.flatMap((result, i) => result.status === "rejected" ? [`${owned[i].name}: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`] : []);
-    if (refused.length) {
-      const stopped = new Set(owned.filter((_t, i) => kills[i].status === "fulfilled").map(t => t.id));
-      setTerminals(prev => Object.fromEntries(Object.entries(prev).map(([id, t]) => [id, stopped.has(id)
-        ? { ...t, stopped: true, disconnected: undefined, exitCode: null, status: "idle", bell: false } : t])));
-      window.alert(terminalKillRefusal("close", projectsRef.current.find(p => p.slug === slug)?.name ?? slug, refused.join("\n"), "project"));
-      return;
-    }
-    for (const terminal of owned) releaseSpawn(terminal.id);
-    setTerminals((prev) => {
-      const next = { ...prev };
-      for (const t of owned) delete next[t.id];
-      return next;
-    });
-      setActiveTabByProject((prev) => {
-        const next = { ...prev };
-        delete next[slug];
-        return next;
-      });
-    setSingleViewByProject((prev) => {
-      const next = { ...prev };
-      delete next[slug];
-      return next;
-    });
-    setWarmProjectSlugs((prev) => prev.filter((s) => s !== slug));
-    const remaining = projectsRef.current.filter((p) => p.slug !== slug);
-    setProjects(remaining);
-    updateProjectCollection({
-      ...projectStateRef.current,
-      open: remaining.map((p) => p.slug),
-      recent: dedupeSlugs([slug, ...projectStateRef.current.recent]),
-    });
-    setActiveProjectId((cur) => {
-      return activeProjectAfterClose(cur, slug, remaining);
-    });
-    setGit((prev) => {
-      const next = { ...prev };
-      delete next[slug];
-      const project = projectsRef.current.find(p => p.slug === slug);
-      const directories = new Set([
-        project?.directory,
-        ...(project?.tabs.map(t => t.cwd) ?? []),
-        ...owned.map(t => t.cwd),
-      ]);
-      const retained = projectsRef.current.filter(p => p.slug !== slug);
-      for (const directory of directories) {
-        if (
-          directory &&
-          !retained.some(
-            p => p.directory === directory || p.tabs.some(t => t.cwd === directory),
-          )
-        ) {
-          delete next[directory];
-        }
-      }
-      return next;
-    });
-    setProjectFallbacks((prev) => {
-      const next = { ...prev };
-      delete next[slug];
-      return next;
-    });
-  }, [
-    updateProjectCollection,
-    setGit,
-    projectStateRef,
-    projectsRef,
-    setActiveProjectId,
-    setActiveTabByProject,
-    setProjectFallbacks,
-    setProjects,
-    setSingleViewByProject,
-    setTerminals,
-    setWarmProjectSlugs,
-    terminalsRef,
-  ]);
-
   /** Hand a project to another window: drop ALL local state for it WITHOUT
    *  killing its PTYs (they live in the detached host; the adopting window
-   *  re-attaches like after an app restart) and WITHOUT touching recent (the
-   *  project stays open - just elsewhere). Mirrors closeProject minus the
-   *  ptyKill loop and the recent bump. */
-  const releaseProject = useCallback((slug: string) => {
-    const owned = Object.values(terminalsRef.current).filter(
+   *  re-attaches like after an app restart) and keeping recent (the project
+   *  stays open - just elsewhere). closeProject runs it once the project's
+   *  PTYs are stopped, with the project first in recent. */
+  const releaseProject = useCallback((
+    slug: string,
+    owned = Object.values(terminalsRef.current).filter(
       (t) => t.projectSlug === slug,
-    );
+    ),
+    recent = projectStateRef.current.recent,
+  ) => {
     for (const terminal of owned) releaseSpawn(terminal.id);
     setTerminals((prev) => {
       const next = { ...prev };
@@ -272,6 +185,7 @@ export function useProjectActions({
     updateProjectCollection({
       ...projectStateRef.current,
       open: remaining.map((p) => p.slug),
+      recent,
     });
     setActiveProjectId((cur) => {
       return activeProjectAfterClose(cur, slug, remaining);
@@ -318,27 +232,76 @@ export function useProjectActions({
     terminalsRef,
   ]);
 
+  /** Close the project tab without deleting its JSON config. Closed projects
+   *  stay available from search / recent projects but do not auto-reopen. */
+  const closeProject = useCallback(async (slug: string) => {
+    const owned = Object.values(terminalsRef.current).filter(
+      (t) => t.projectSlug === slug,
+    );
+    const releaseAttachCloses = owned.map(t => cancelPendingTerminalAttach(t.id));
+    const kills = await Promise.allSettled(
+      owned.map(async (t) =>
+        t.presetId === PRESET_ID_BOARD ? undefined : window.aya.ptyKill(t.id),
+      ),
+    ).finally(() => releaseAttachCloses.forEach(release => release()));
+    const refused = kills.flatMap((result, i) => result.status === "rejected" ? [`${owned[i].name}: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`] : []);
+    if (refused.length) {
+      const stopped = new Set(owned.filter((_t, i) => kills[i].status === "fulfilled").map(t => t.id));
+      setTerminals(prev => Object.fromEntries(Object.entries(prev).map(([id, t]) => [id, stopped.has(id)
+        ? { ...t, stopped: true, disconnected: undefined, exitCode: null, status: "idle", bell: false } : t])));
+      window.alert(terminalKillRefusal("close", projectsRef.current.find(p => p.slug === slug)?.name ?? slug, refused.join("\n"), "project"));
+      return;
+    }
+    releaseProject(slug, owned, dedupeSlugs([slug, ...projectStateRef.current.recent]));
+  }, [releaseProject, projectStateRef, projectsRef, setTerminals, terminalsRef]);
+
   /** Move a project (its tab + running terminals) to another Aya window, or
    *  tear it out into a new one. Local projects only for now - a remote
    *  project's directory lives on the remote host, so the adopt-by-directory
-   *  flow can't resolve it there. */
+   *  flow can't resolve it there. The project stays here until the target
+   *  window has saved it, so a failed move loses nothing. */
+  const movingSlugs = useRef(new Set<string>());
   const moveProjectToWindow = useCallback(
     (slug: string, target: number | "new", at?: { x: number; y: number }) => {
       const project = projectsRef.current.find((p) => p.slug === slug);
-      if (!project || project.remote) return;
-      // Chrome semantics: a window that loses its last tab closes itself.
-      // Without this the emptied window lingers (often hidden behind another)
-      // and keeps showing up as a phantom "Move to window…" target.
-      const emptiesThisWindow =
-        projectsRef.current.filter((p) => p.slug !== slug).length === 0;
-      releaseProject(slug);
-      void window.aya
-        .adoptProjectInWindow(project.directory, target, at)
-        .then(() => {
+      // A project already on its way waits for that move to finish.
+      if (!project || project.remote || movingSlugs.current.has(slug)) return;
+      movingSlugs.current.add(slug);
+      void window.aya.adoptProjectInWindow(project.directory, target, at).then(
+        () => {
+          // Chrome semantics: a window that loses its last tab closes itself.
+          // Without this the emptied window lingers (often hidden behind another)
+          // and keeps showing up as a phantom "Move to window…" target.
+          const emptiesThisWindow = projectsRef.current.every((p) => p.slug === slug);
+          releaseProject(slug);
           if (emptiesThisWindow) void window.aya.closeWindow();
-        });
+        },
+        (error) => {
+          console.warn(`[aya] could not move ${project.directory} to another window:`, error);
+          window.alert(`Aya could not move ${project.name} to the other window, so it stays here.`);
+        },
+      ).finally(() => movingSlugs.current.delete(slug));
     },
     [releaseProject, projectsRef],
+  );
+
+  /** Puts `project` among this window's open projects (replacing an entry with its slug) and makes it the active one. */
+  const showProject = useCallback(
+    (project: ProjectConfig) => {
+      const nextProjects = [
+        ...projectsRef.current.filter((p) => p.slug !== project.slug),
+        project,
+      ];
+      setProjects(nextProjects);
+      setActiveProjectId(project.slug);
+      updateProjectCollection({
+        ...projectStateRef.current,
+        order: dedupeSlugs([...projectStateRef.current.order, project.slug]),
+        open: nextProjects.map((p) => p.slug),
+        recent: dedupeSlugs([project.slug, ...projectStateRef.current.recent]),
+      });
+    },
+    [updateProjectCollection, projectStateRef, projectsRef, setActiveProjectId, setProjects],
   );
 
   const openKnownProject = useCallback(
@@ -350,15 +313,7 @@ export function useProjectActions({
         setActiveProjectId(alreadyOpen.slug);
         return;
       }
-      const nextProjects = [...projectsRef.current, project];
-      setProjects(nextProjects);
-      setActiveProjectId(project.slug);
-      updateProjectCollection({
-        ...projectStateRef.current,
-        order: dedupeSlugs([...projectStateRef.current.order, project.slug]),
-        open: nextProjects.map((p) => p.slug),
-        recent: dedupeSlugs([project.slug, ...projectStateRef.current.recent]),
-      });
+      showProject(project);
 
       if (project.remote) {
         // No git entry for remotes: activeGitDirectory is null for them, so the
@@ -394,13 +349,11 @@ export function useProjectActions({
     },
     [
       hydrateProjectTerminals,
-      updateProjectCollection,
+      showProject,
       setGit,
-      projectStateRef,
       projectsRef,
       setActiveProjectId,
       setMissingDirQueue,
-      setProjects,
       setRemotePresetsByProject,
     ],
   );
@@ -409,23 +362,10 @@ export function useProjectActions({
     async (name: string, directory: string) => {
       try {
         const project = await window.aya.createProject(name, directory);
-        const fallbackPreset = presetsRef.current[0] ?? BUILTIN_SHELL;
-        const shellTab: WorkingTab = {
-          id: uuid(),
-          presetId: fallbackPreset.id,
-          name: defaultTabName(fallbackPreset),
-        };
-        const withTabs: ProjectConfig = { ...project, tabs: [shellTab] };
+        const withTabs = withFirstTab(project, presetsRef.current[0] ?? BUILTIN_SHELL);
+        const [shellTab] = withTabs.tabs;
         void window.aya.updateProject(withTabs);
         setAllProjects((prev) => [...prev, withTabs]);
-        const nextProjects = [...projectsRef.current, withTabs];
-        setProjects(nextProjects);
-        updateProjectCollection({
-          ...projectStateRef.current,
-          order: dedupeSlugs([...projectStateRef.current.order, withTabs.slug]),
-          open: nextProjects.map((p) => p.slug),
-          recent: dedupeSlugs([withTabs.slug, ...projectStateRef.current.recent]),
-        });
         setTerminals((prev) => ({
           ...prev,
           [shellTab.id]: {
@@ -443,27 +383,37 @@ export function useProjectActions({
           ...prev,
           [withTabs.slug]: shellTab.id,
         }));
-        setActiveProjectId(withTabs.slug);
+        showProject(withTabs);
         void window.aya.getGitInfo(withTabs.directory).then((info) =>
           setGit((g) => mergeGitInfo(g, withTabs.directory, info)),
         );
         setNewProjectModal(null);
+        return true;
       } catch (err) {
+        // A replayed aya open after a reload: the old page's create of this directory can reach main after this page
+        // read the project list, so the name is taken by the very project to open, which may still have no tab.
+        const found = (await window.aya.listProjects().catch(() => [])).find((p) => !p.remote && p.directory === directory);
+        if (found) {
+          const existing = withFirstTab(found, presetsRef.current[0] ?? BUILTIN_SHELL);
+          if (existing !== found) void window.aya.updateProject(existing);
+          setAllProjects((prev) => [...prev.filter((p) => p.slug !== existing.slug), existing]);
+          await openKnownProject(existing);
+          setNewProjectModal(null);
+          return true;
+        }
         console.error(err);
         alert(err instanceof Error ? err.message : String(err));
+        return false;
       }
     },
     [
-      updateProjectCollection,
+      openKnownProject,
+      showProject,
       setGit,
       presetsRef,
-      projectStateRef,
-      projectsRef,
-      setActiveProjectId,
       setActiveTabByProject,
       setAllProjects,
       setNewProjectModal,
-      setProjects,
       setTerminals,
     ],
   );
@@ -486,28 +436,11 @@ export function useProjectActions({
           ...prev.filter((p) => p.slug !== localProject.slug),
           localProject,
         ]);
-        const nextProjects = [
-          ...projectsRef.current.filter((p) => p.slug !== localProject.slug),
-          localProject,
-        ];
-        setProjects(nextProjects);
-        updateProjectCollection({
-          ...projectStateRef.current,
-          order: dedupeSlugs([
-            ...projectStateRef.current.order,
-            localProject.slug,
-          ]),
-          open: nextProjects.map((p) => p.slug),
-          recent: dedupeSlugs([
-            localProject.slug,
-            ...projectStateRef.current.recent,
-          ]),
-        });
         setRemotePresetsByProject((prev) => ({
           ...prev,
           [localProject.slug]: result.presets,
         }));
-        setActiveProjectId(localProject.slug);
+        showProject(localProject);
         setNewProjectModal(null);
       } catch (err) {
         console.error(err);
@@ -515,13 +448,9 @@ export function useProjectActions({
       }
     },
     [
-      updateProjectCollection,
-      projectStateRef,
-      projectsRef,
-      setActiveProjectId,
+      showProject,
       setAllProjects,
       setNewProjectModal,
-      setProjects,
       setRemotePresetsByProject,
     ],
   );
@@ -571,42 +500,37 @@ export function useProjectActions({
     });
   }, [setNewProjectModal]);
 
+  /** Opens the project for `absDir`, or else creates one named after the directory (with a numeric suffix if that
+   *  name is taken; it can be renamed later), silently. "known" when the project was already known, else whether
+   *  it was created (a failure was shown already). */
+  const openOrCreate = useCallback(
+    async (absDir: string): Promise<"known" | boolean> => {
+      const existing = allProjectsRef.current.find((p) => p.directory === absDir);
+      if (existing) {
+        await openKnownProject(existing);
+        return "known";
+      }
+      return onCreateProject(uniqueProjectName(allProjectsRef.current, absDir), absDir);
+    },
+    [onCreateProject, openKnownProject, allProjectsRef],
+  );
+
   const submitProjectFromModal = useCallback(
     async (directory: string) => {
       const exists = await window.aya.dirExists(directory);
       if (!exists) {
         throw new Error("Directory does not exist.");
       }
-      const absDir = await window.aya.expandPath(directory);
-      const existing = allProjectsRef.current.find(
-        (p) => p.directory === absDir,
-      );
-      if (existing) {
-        await openKnownProject(existing);
-        setNewProjectModal(null);
-        return;
-      }
-      await onCreateProject(
-        uniqueProjectName(allProjectsRef.current, absDir),
-        absDir,
-      );
+      // onCreateProject closes the modal itself once the project is made.
+      if ((await openOrCreate(await window.aya.expandPath(directory))) === "known") setNewProjectModal(null);
     },
-    [onCreateProject, openKnownProject, allProjectsRef, setNewProjectModal],
+    [openOrCreate, setNewProjectModal],
   );
 
   const openProject = async (rawDir: string) => {
     const absDir = await window.aya.expandPath(rawDir);
-    // 1. Exact directory match: just switch (no-op if already active).
-    const existing = allProjectsRef.current.find((p) => p.directory === absDir);
-    if (existing) {
-      await openKnownProject(existing);
-      return;
-    }
-    // 2. Auto-create silently from basename. If the slug would collide with
-    //    another project, append a numeric suffix. The top tab can be renamed
-    //    later, so no modal is needed for the common path.
-    const name = uniqueProjectName(allProjectsRef.current, absDir);
-    await onCreateProject(name, absDir);
+    // A failed create was shown already; it still has to fail the open, so the open stays unconfirmed.
+    if (!(await openOrCreate(absDir))) throw new Error(`no project for ${absDir}`);
   };
 
   return {

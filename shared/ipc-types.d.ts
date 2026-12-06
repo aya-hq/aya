@@ -40,9 +40,11 @@ export interface DiffComment {
   id: string;
   file: string;
   hunk: string;
+  /** Includes the leading +, - or space that identifies the diff row. */
   line: string;
   newLine: number | null;
   oldLine: number | null;
+  /** Occurrence of this exact row in its hunk; used if duplicates exist. */
   occurrence: number;
   checkout: string;
   note: string;
@@ -172,6 +174,9 @@ export interface OmarchyStatus {
   themeName: string | null;
 }
 
+
+/** Why a worktree task was not typed and sent into its new pane; "choice", "dialog" and "not-sent": typed, Enter held back. */
+export type TaskNotTyped = "starting" | "draft" | "busy" | "choice" | "dialog" | "not-sent" | "not-running" | "other";
 
 export interface ThemeColors {
   background: string;
@@ -381,6 +386,7 @@ export type GitMutationResult =
 export interface GitChangedFile {
   status: string;
   path: string;
+  originalPath?: string;
 }
 
 
@@ -784,7 +790,9 @@ export interface HarnessSearchResult {
   hits: HarnessSearchHit[];
   coverage: {
     partial: boolean;
+    /** Oldest message timestamp examined, or the session's modified time. */
     searchedBackTo?: string;
+    /** Some messages exceeded the safe per-line search limit. */
     longMessagesSkipped?: boolean;
     cancelled?: boolean;
     /** The global hit cap stopped the search; value is the number returned. */
@@ -865,6 +873,9 @@ export interface AyaApi {
   handoverDisplay(ptyId:string):Promise<HandoverDisplay|null>;
   acknowledgeHandoverDisplay(ptyId:string,generation:string,token?:string):Promise<void>;
   ptyWrite(ptyId: string, data: string): Promise<boolean>;
+  /** Types a new pane's first task once its agent is ready; rejects with why it was not typed. */
+  /** Resolves null once the task was typed and sent, else why it was not. */
+  ptyInitialPrompt(projectSlug: string, ptyId: string, prompt: string): Promise<TaskNotTyped | null>;
   ptyResize(ptyId: string, cols: number, rows: number): Promise<void>;
   ptyKill(ptyId: string, action?: "end-remote"): Promise<void>;
   ptyRemoteReconnect(ptyId: string): Promise<boolean>;
@@ -1169,6 +1180,8 @@ export interface AyaApi {
   onShortcut(handler: (action: string) => void): () => void;
   onOpenProject(handler: (directory: string) => void): () => void;
   openProjectDone(directory: string): void;
+  /** The page could not open `directory`; a window move waiting on it gives up. */
+  openProjectFailed(directory: string): void;
 
   /** Fired when something outside the app edits one of the watched config files
    *  under ~/.aya/, so the renderer can reload that slice instead of
