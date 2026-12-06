@@ -30,11 +30,11 @@ export function scheduleConversationAssetCollection() {
   }, 60_000).unref();
 }
 async function withStorageAccess<T>(access: () => Promise<T>): Promise<T> {
-  // Scanning never blocks users. Only an already-started unlink is exclusive.
+  // Scanning never blocks users. Only an already-started unlink is exclusive. The generation also moves at the end for a collection that began meanwhile.
   storageGeneration++;
   while (deletion) await deletion.catch(() => {});
   const task = access(); activeStorage.add(task);
-  try { return await task; } finally { activeStorage.delete(task); }
+  try { return await task; } finally { activeStorage.delete(task); storageGeneration++; }
 }
 function file(id: string) { return path.join(AYA_HOME, 'conversations', createHash('sha256').update(id).digest('hex') + '.json'); }
 type ArtifactReference = { $ayaArtifact: string; id?: string; kind?: string; title?: string; revision?: number };

@@ -96,6 +96,19 @@ test('collection waits for active writes and preserves a concurrent replacement 
   assert.equal((await store.loadConversation('panel')).view.artifacts[0].html, 'final');
 });
 
+test('collection keeps the asset of a save that started before its scan and finished during it', async t => {
+  await fs.mkdir(directory, { recursive: true });
+  let scanning, final;
+  const scanned = new Promise(resolve => { scanning = resolve; });
+  const rename = fs.rename.bind(fs), readdir = fs.readdir.bind(fs);
+  t.mock.method(fs, 'rename', async (from, to) => { if (to === snapshotPath('panel')) await scanned; return rename(from, to); });
+  t.mock.method(fs, 'readdir', async dir => { if (dir === path.join(directory, 'assets')) { scanning(); await final; } return readdir(dir); });
+  const collecting = store.collectUnusedConversationAssets(Date.now() + 9 * 86400_000);
+  final = store.saveConversation('panel', { ...binding, view: { artifacts: [{ id: 'a', html: 'final' }] } });
+  await Promise.all([collecting, final]);
+  assert.equal((await store.loadConversation('panel')).view.artifacts[0].html, 'final');
+});
+
 test('collection lets an active reader finish even after its snapshot was replaced', async t => {
   await store.saveConversation('panel', { ...binding, view: { artifacts: [{ id: 'a', html: 'reading' }] } });
   let started, release;
