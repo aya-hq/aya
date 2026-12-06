@@ -32,11 +32,12 @@ import { ayaMachinesDeps } from "./machines-dialog";
 import { handleBoardRequest } from "./board";
 import { callerProject, handleTeamAuthorRequest } from "./team-author";
 import { paneTeamRole } from "./team-files";
-import { HOLD_BUSY, HOLD_DRAFT, HOLD_NOT_RUNNING, HOLD_SHELL, HOLD_STARTING, isDialogHold, isUserOnlyHold } from "./pane-holds";
+import { HOLD_BUSY, HOLD_CHOICE, HOLD_DRAFT, HOLD_NOT_RUNNING, HOLD_SHELL, HOLD_STARTING, isDialogHold, isUserOnlyHold } from "./pane-holds";
+import type { TaskNotTyped } from "../shared/ipc-types";
 import { debugAnswer } from "./team-debug-route";
 import { oneLine, printable } from "./printable";
 import { handleTeamRequest, PaneHeldError, TEAMS_UNAVAILABLE, teammateToWaitOn, TextPastedError, TryAgainError, type TeamControlDeps } from "./team-control";
-import { handleTeamPanesRequest, PaneOpenTimeout, THIS_PANE, type TeamPaneDeps } from "./team-panes";
+import { handleTeamPanesRequest, PaneOpenTimeout, startedHold, THIS_PANE, type TeamPaneDeps } from "./team-panes";
 import { handleTeamShow } from "./team-show";
 import type { TeamRunner } from "./team-runner";
 import type { ControlStatusUpdate, PaneChangeRequest, ProjectConfig, PtyEvent } from "./types";
@@ -389,6 +390,33 @@ function deliverToPane(
   });
 }
 
+/** The pane a pane-rename or pane-close names, with the projects it was resolved in. */
+async function namedPane(listProjects: () => Promise<ProjectConfig[]>, request: { target: string; projectSlug?: string }) {
+  const projects = await listProjects(), resolved = resolvePaneTarget(projects, { name: request.target, projectSlug: request.projectSlug });
+  if (!resolved.ok) throw new Error(resolved.error);
+  return { projects, ...resolved.match };
+}
+
+/** A new pane's first task (worktree batch): once its agent has finished starting, sent on aya pane send's path, whose
+ *  checks under the pane lock and before Enter refuse any hold but a shell's (before Enter, not the task's own draft).
+ *  Never retried: a refused or failed send is reported, never typed twice. */
+export async function typeInitialPrompt(options: Parameters<typeof sendPaneTextThroughControl>[0] & Pick<TeamPaneDeps, "startWaitMs"> & { holdReason: (id: string, pasted?: string) => Promise<string | null> }, projectSlug: string, terminalId: string, prompt: string): Promise<TaskNotTyped | null> {
+  await startedHold(options, terminalId);
+  let notTyped: TaskNotTyped = "other";
+  const userOnly = options.paneInputProtection, held = (hold: string | null, pasted?: string) => hold && hold !== HOLD_SHELL && !(pasted !== undefined && hold === HOLD_DRAFT) ? hold : null;
+  // A hold read with `pasted` is the one before Enter: the task is typed by then, only not sent.
+  const refused = (hold: string | null, pasted?: string) => {
+    if (hold) notTyped = pasted === undefined ? NOT_TYPED_BY_HOLD.get(hold) ?? "other" : hold === HOLD_CHOICE ? "choice" : isDialogHold(hold) ? "dialog" : "not-sent";
+    return hold;
+  };
+  return sendPaneTextThroughControl({ ...options, paneInputProtection: async (id, pasted, cancelled) => refused((await userOnly?.(id, pasted, cancelled)) ?? held(await options.holdReason(id, pasted), pasted), pasted) },
+    projectSlug, terminalId, prompt.includes("\n") ? `${PASTE_START}${prompt}${PASTE_END}` : prompt).then(() => null, (error) => {
+    console.warn(`[aya] worktree task not typed into ${terminalId} (${notTyped}):`, error instanceof Error ? error.message : error);
+    return notTyped;
+  });
+}
+const NOT_TYPED_BY_HOLD = new Map<string, TaskNotTyped>([[HOLD_STARTING, "starting"], [HOLD_DRAFT, "draft"], [HOLD_BUSY, "busy"], [HOLD_NOT_RUNNING, "not-running"]]);
+
 /** Adds paths to the user's input without submitting them. It shares pane-send's
  *  serialization and host writer, and checks the screen again at the write boundary. */
 export async function typeAttachmentPaths(
@@ -628,10 +656,7 @@ async function handleRequest(
   }
   if (request.type === "pane-rename") {
     if (!options.listProjects || !options.changePane) throw new Error("pane control is not available");
-    const projects = await options.listProjects();
-    const resolved = resolvePaneTarget(projects, { name: request.target, projectSlug: request.projectSlug });
-    if (!resolved.ok) throw new Error(resolved.error);
-    const { projectSlug, terminalId, name } = resolved.match;
+    const { projects, projectSlug, terminalId, name } = await namedPane(options.listProjects, request);
     // A tab name is one line in the tab bar and in pane list.
     const newName = oneLine(request.name);
     if (!newName) throw new Error("the name has no visible characters; nothing was renamed");
@@ -646,10 +671,7 @@ async function handleRequest(
   }
   if (request.type === "pane-close") {
     if (!options.listProjects || !options.changePane || !options.paneState) throw new Error("pane control is not available");
-    const projects = await options.listProjects();
-    const resolved = resolvePaneTarget(projects, { name: request.target, projectSlug: request.projectSlug });
-    if (!resolved.ok) throw new Error(resolved.error);
-    const { projectSlug, terminalId, name } = resolved.match;
+    const { projects, projectSlug, terminalId, name } = await namedPane(options.listProjects, request);
     // The CLI dies with its own pane, so the caller would never learn the result.
     if (terminalId === caller.terminalId) throw new Error(`${name} is the pane running this command; close it from another pane or the tab bar; nothing was closed`);
     if (!request.force) {

@@ -59,7 +59,7 @@ import type { PaneModeSwitchResult } from "../pane-mode";
 import { GPU_RELAUNCHED_EVENT } from "../window-events";
 import { SnippetBar } from "./SnippetBar";
 import { FindBar } from './TerminalFindBar';
-import { anchorExternalUrl,ASCII_LOWER_A,ASCII_LOWER_Z,CTRL_BYTE_OFFSET,firstHttpUrl,formatLastActivity,lastActivityRenderBucket,printableControlData,recoveryTitle,toXtermTheme } from './TerminalPresentation';
+import { anchorExternalUrl,ASCII_LOWER_A,ASCII_LOWER_Z,CTRL_BYTE_OFFSET,firstHttpUrl,formatLastActivity,lastActivityRenderBucket,printableControlData,recoveryTitle,taskNotTypedNotice,toXtermTheme } from './TerminalPresentation';
 import { modalWillRestoreFocus } from './useModalFocus';
 export { FindBar } from './TerminalFindBar';
 
@@ -148,6 +148,11 @@ interface Props {
   /** The header's Artifacts slot (PaneHeader); defaults to the pane's `aya present` artifacts, in the same spot as
    *  the Conversation's artifact drawer toggle. */
   artifacts?: ReactNode;
+}
+
+/** Redraws every row, dropping WebGL's glyph cache; a renderer being recreated (sleep/wake) or disposed may throw. */
+function repaint(term: XTerm, webgl: WebglAddon | null) {
+  try { webgl?.clearTextureAtlas(); term.refresh(0, Math.max(term.rows - 1, 0)); } catch { /* redrawn on its next frame */ }
 }
 
 function terminalRenderStateEqual(a: TerminalState, b: TerminalState): boolean {
@@ -541,14 +546,7 @@ function TerminalViewComponent({
   const recoverTerminalRender = useCallback(
     (shouldFocus = false) => {
       const refresh = () => {
-        const term = xtermRef.current;
-        if (!term) return;
-        try {
-          webglRef.current?.clearTextureAtlas();
-          term.refresh(0, Math.max(term.rows - 1, 0));
-        } catch {
-          /* ignore - renderer may be recreating after sleep/wake */
-        }
+        if (xtermRef.current) repaint(xtermRef.current, webglRef.current);
       };
       refresh();
       fitTerminal(shouldFocus);
@@ -835,7 +833,6 @@ function TerminalViewComponent({
     let releaseDeferred:(()=>void)|null=null;
     let disposed=false,awaitingReplay=typeof window.aya.handoverDisplay==='function';
     let initialPromptTimer: number | null = null;
-    let initialPromptSubmitTimer: number | null = null;
     const cancelBoardStart = async () => {
       const start = terminal.initialBoardCard;
       if (!start) return;
@@ -1176,10 +1173,8 @@ function TerminalViewComponent({
       if (!awaitingReplay && !attachOnly && !attachIfReused && replayingOutputRef.current === 0 && isRestoringRef.current) {
         markRestoring(false);
       }
-      // Worktree batches and Kanban "Start in new terminal" pass an initial
-      // task to a fresh agent pane. The PTY process is already spawned here; a
-      // short startup grace lets the launcher hand control to its interactive
-      // agent before the prompt is entered.
+      // Kanban "Start in new terminal" dispatches its card after a short startup grace; a worktree batch's task is typed
+      // by main once the agent is ready.
       if (terminal.initialBoardCard) {
         initialPromptTimer = window.setTimeout(() => {
           if (disposed || attachCancelled) return;
@@ -1191,20 +1186,9 @@ function TerminalViewComponent({
             });
         }, 1200);
       } else if (terminal.initialPrompt && !attachOnly && !attachIfReused && claimInitialPrompt(terminal.id)) {
-        const isMultiline = terminal.initialPrompt.includes("\n");
-        const promptText = isMultiline
-          ? `\x1b[200~${terminal.initialPrompt}\x1b[201~`
-          : `${terminal.initialPrompt}\r`;
-        initialPromptTimer = window.setTimeout(() => {
-          if (disposed || attachCancelled) return;
-          void window.aya.ptyWrite(terminal.id, promptText).catch(() => {});
-          if (isMultiline) {
-            initialPromptSubmitTimer = window.setTimeout(() => {
-              if (disposed || attachCancelled) return;
-              void window.aya.ptyWrite(terminal.id, "\r").catch(() => {});
-            }, 150);
-          }
-        }, 1200);
+        void window.aya.ptyInitialPrompt(terminal.projectSlug, terminal.id, terminal.initialPrompt).catch(() => "other" as const).then(why => {
+          if (why && !disposed && !attachCancelled) setHistoryNotice(taskNotTypedNotice(why, terminal.name));
+        });
       }
       })().catch(error=>{
         if(disposed||attachCancelled)return;
@@ -1214,7 +1198,7 @@ function TerminalViewComponent({
     }
 
     return () => {
-      disposed=true;if(initialPromptTimer!==null)window.clearTimeout(initialPromptTimer);if(initialPromptSubmitTimer!==null)window.clearTimeout(initialPromptSubmitTimer);releaseDeferred?.();unregisterCheckpoint();unregisterPendingAttach();
+      disposed=true;if(initialPromptTimer!==null)window.clearTimeout(initialPromptTimer);releaseDeferred?.();unregisterCheckpoint();unregisterPendingAttach();
       if(retireHandoverForRestartRef.current===retireHandoverForRestart)retireHandoverForRestartRef.current=null;
       container.removeEventListener("click", onTerminalLinkClick, true);
       unsubscribe();
@@ -1286,15 +1270,7 @@ function TerminalViewComponent({
     let cancelled = false;
     document.fonts.ready
       .then(() => {
-        if (cancelled) return;
-        const term = xtermRef.current;
-        if (!term) return;
-        try {
-          webglRef.current?.clearTextureAtlas();
-          term.refresh(0, Math.max(term.rows - 1, 0));
-        } catch {
-          /* ignore - terminal may be mid-dispose */
-        }
+        if (!cancelled && xtermRef.current) repaint(xtermRef.current, webglRef.current);
       })
       .catch(() => {});
     return () => {
@@ -1705,7 +1681,7 @@ function TerminalViewComponent({
             </button>
           </div>
         ) : (historyNotice || terminal.recoveryNotice || terminal.recoveryScreenUnknown || terminal.remoteReplayTruncated) ? (
-          <div data-testid="terminal-history-notice" role="status" style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 3, padding: "2px 8px", fontSize: 11, background: "var(--aya-term-bg)", pointerEvents: "none" }}>
+          <div data-testid="terminal-history-notice" role="status" style={{ position: "absolute", top: 0, left: 0, right: 0, zIndex: 3, padding: "2px 8px", fontSize: 11, background: "var(--aya-term-bg)", color: themeColors.foreground, pointerEvents: "none" }}>
             {historyNotice ?? terminal.recoveryNotice ?? (terminal.remoteReplayTruncated ? "Earlier terminal output is no longer available; showing the most recent output." : "")}
             {terminal.recoveryScreenUnknown ? " Screen unknown after the terminal host restarted; team messages remain held until a full redraw." : ""}
             {terminal.recoveryRetryable && <button type="button" data-testid="terminal-recovery-retry" style={{ pointerEvents: "auto", marginLeft: 8 }} onClick={() => { void window.aya.retryPtyHostRecovery().catch(error => setHistoryNotice(`Could not try terminal host recovery: ${String(error)}`)); }}>Try again</button>}

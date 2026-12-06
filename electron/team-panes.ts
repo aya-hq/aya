@@ -259,7 +259,7 @@ async function check(
 }
 
 /** Waits while the pane is still starting, then returns its hold, or null. */
-async function startedHold(deps: TeamPaneDeps, paneId: string): Promise<string | null> {
+export async function startedHold(deps: Pick<TeamPaneDeps, "holdReason" | "startWaitMs">, paneId: string): Promise<string | null> {
   const deadline = Date.now() + (deps.startWaitMs ?? PANE_START_WAIT_MS);
   for (;;) {
     const hold = await deps.holdReason(paneId);
