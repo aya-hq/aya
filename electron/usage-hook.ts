@@ -201,7 +201,7 @@ export function hookScriptSource(outFile: string): string {
 # saves the account-wide rate limits it reports to Aya's usage snapshot, then runs
 # your previous statusLine command (if any) with the same input. No token, no
 # network. Remove it from Aya Settings.
-OUT=${JSON.stringify(outFile)}
+OUT=${shellQuote(outFile)}
 INPUT=$(cat)
 snapshot() {
   command -v jq >/dev/null 2>&1 || return 0
@@ -270,30 +270,50 @@ export async function readSettingsFile(file: string): Promise<Record<string, unk
   }
 }
 
-// Every edit of a Claude settings file goes through this queue, or two at once drop each other's hooks; the lock file
-// orders another Aya process's edits too (Aya Dev, same HOME).
+// Every edit of a Claude settings file or of Codex's config.toml goes through this queue, or two at once drop each
+// other's hooks; the lock file orders another Aya process's edits too (Aya Dev, same HOME).
 const oneEditAtATime = oneAtATime();
 const SETTINGS_LOCK = `${CLAUDE_SETTINGS_FILE}.aya-lock`;
 export const serially = <T>(edit: () => Promise<T>): Promise<T> =>
   oneEditAtATime("settings", () => withFileLock(SETTINGS_LOCK, edit));
 
-export async function usageHookStatus(): Promise<UsageHookStatus> {
-  let registered = true;
+type Settings = Record<string, unknown>;
+
+/** Installed when `script` exists and every Claude settings file is `registered`. */
+export async function claudeHookStatus(script: string, registered: (settings: Settings, dir: string) => boolean) {
+  let installed = await pathExists(script);
   const dirs = await claudeConfigDirs();
-  for (const dir of dirs) {
-    try {
-      registered &&= hasStatusLine(await readSettingsFile(settingsFileForConfigDir(dir)), dir);
-    } catch {
-      registered = false;
-    }
-  }
-  const scriptExists = await pathExists(HOOK_SCRIPT_FILE);
-  return {
-    installed: registered && scriptExists,
-    scriptPath: HOOK_SCRIPT_FILE,
-    settingsPath: dirs.map(settingsFileForConfigDir).join(", "),
-  };
+  for (const dir of dirs) installed &&= await readSettingsFile(settingsFileForConfigDir(dir)).then(s => registered(s, dir), () => false);
+  return { installed, scriptPath: script, settingsPath: dirs.map(settingsFileForConfigDir).join(", ") };
 }
+
+const writeSettings = (file: string, settings: Settings) => writeFileAtomic(file, JSON.stringify(settings, null, 2) + "\n");
+
+/** The executable `script` first, so no settings file ever points at one not there yet, then each settings file
+ *  through `change`. */
+export async function installClaudeHook(script: string, source: string, change: (s: Settings, dir: string) => Settings) {
+  await writeFileAtomic(script, source, EXECUTABLE_FILE_MODE);
+  for (const dir of await claudeConfigDirs()) {
+    const file = settingsFileForConfigDir(dir);
+    await writeSettings(file, change(await readSettingsFile(file), dir));
+  }
+}
+
+/** Each settings file through `change`, then `script` goes. A malformed or unreadable file is left alone: Claude
+ *  runs no hook from it either. One that cannot be rewritten keeps pointing at `script`, so the script stays and
+ *  the call fails, and the toggle stays on for a retry instead of reading off while that hook still runs. */
+export async function uninstallClaudeHook(script: string, change: (s: Settings, dir: string) => Settings) {
+  let unchanged = false;
+  for (const dir of await claudeConfigDirs()) {
+    const file = settingsFileForConfigDir(dir);
+    const settings = await readSettingsFile(file).catch(() => null);
+    if (settings) await writeSettings(file, change(settings, dir)).catch(() => { unchanged = true; });
+  }
+  if (unchanged) throw new Error("A Claude settings file could not be changed.");
+  await fs.rm(script, { force: true });
+}
+
+export const usageHookStatus = (): Promise<UsageHookStatus> => claudeHookStatus(HOOK_SCRIPT_FILE, hasStatusLine);
 
 /** Earlier builds registered a Stop hook that called an undocumented endpoint. */
 function withoutLegacyStopHook(settings: Record<string, unknown>, dir: string): Record<string, unknown> {
@@ -301,30 +321,12 @@ function withoutLegacyStopHook(settings: Record<string, unknown>, dir: string): 
 }
 
 async function install(): Promise<UsageHookStatus> {
-  for (const dir of await claudeConfigDirs()) {
-    const settingsPath = settingsFileForConfigDir(dir);
-    const settings = await readSettingsFile(settingsPath);
-    const next = withStatusLine(withoutLegacyStopHook(settings, dir), dir);
-    await fs.mkdir(path.dirname(settingsPath), { recursive: true });
-    await writeFileAtomic(settingsPath, JSON.stringify(next, null, 2) + "\n");
-  }
-  await writeFileAtomic(HOOK_SCRIPT_FILE, hookScriptSource(USAGE_FILE));
-  await fs.chmod(HOOK_SCRIPT_FILE, EXECUTABLE_FILE_MODE);
+  await installClaudeHook(HOOK_SCRIPT_FILE, hookScriptSource(USAGE_FILE), (s, dir) => withStatusLine(withoutLegacyStopHook(s, dir), dir));
   return usageHookStatus();
 }
 
 async function uninstall(): Promise<UsageHookStatus> {
-  for (const dir of await claudeConfigDirs()) {
-    try {
-      const settingsPath = settingsFileForConfigDir(dir);
-      const settings = await readSettingsFile(settingsPath);
-      const next = withoutStatusLine(withoutLegacyStopHook(settings, dir));
-      await writeFileAtomic(settingsPath, JSON.stringify(next, null, 2) + "\n");
-    } catch {
-      /* malformed/unreadable settings - leave it alone */
-    }
-  }
-  await fs.rm(HOOK_SCRIPT_FILE, { force: true });
+  await uninstallClaudeHook(HOOK_SCRIPT_FILE, (s, dir) => withoutStatusLine(withoutLegacyStopHook(s, dir)));
   return usageHookStatus();
 }
 
@@ -349,8 +351,7 @@ export async function refreshInstalledScript(file: string, source: string): Prom
     return;
   }
   if (current === source) return;
-  await writeFileAtomic(file, source);
-  await fs.chmod(file, EXECUTABLE_FILE_MODE);
+  await writeFileAtomic(file, source, EXECUTABLE_FILE_MODE);
 }
 
 /** At launch: an installed, out-of-date script is rewritten and a leftover endpoint Stop hook from an older build

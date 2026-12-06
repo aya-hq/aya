@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/khasinski/aya/actions/workflows/build.yml">
-    <img src="https://github.com/khasinski/aya/actions/workflows/build.yml/badge.svg" alt="Build status">
+  <a href="https://github.com/aya-hq/aya/actions/workflows/build.yml">
+    <img src="https://github.com/aya-hq/aya/actions/workflows/build.yml/badge.svg" alt="Build status">
   </a>
 </p>
 
@@ -99,31 +99,50 @@ run commands.
 
 ## Install
 
-Download the [latest release](https://github.com/khasinski/aya/releases/latest)
-from GitHub (Aya 0.20.0):
+Download the [latest release](https://github.com/aya-hq/aya/releases/latest)
+from GitHub (Aya 0.21.3):
 
-- macOS Apple Silicon: [DMG](https://github.com/khasinski/aya/releases/download/v0.20.0/Aya-0.20.0-arm64.dmg) or [zip](https://github.com/khasinski/aya/releases/download/v0.20.0/Aya-0.20.0-arm64-mac.zip)
-- Linux x64: [AppImage](https://github.com/khasinski/aya/releases/download/v0.20.0/Aya-0.20.0.AppImage) or [deb](https://github.com/khasinski/aya/releases/download/v0.20.0/aya_0.20.0_amd64.deb)
+- macOS Apple Silicon: [DMG](https://github.com/aya-hq/aya/releases/download/v0.21.3/Aya-0.21.3-arm64.dmg) or [zip](https://github.com/aya-hq/aya/releases/download/v0.21.3/Aya-0.21.3-arm64-mac.zip)
+- Linux x64: [AppImage](https://github.com/aya-hq/aya/releases/download/v0.21.3/Aya-0.21.3.AppImage) or [deb](https://github.com/aya-hq/aya/releases/download/v0.21.3/aya_0.21.3_amd64.deb)
 
 ### macOS
 
-Open the DMG and drag Aya to `/Applications`. The release build is Developer ID
+With [Homebrew](https://brew.sh):
+
+```sh
+brew install aya-hq/tap/aya
+```
+
+This installs Aya.app and puts the `aya` command on your PATH. Aya updates
+itself; `brew upgrade` leaves it alone.
+
+Or open the DMG and drag Aya to `/Applications`. The release build is Developer ID
 signed and Apple-notarized.
 
 ### Linux
 
-On Ubuntu and Debian-like systems, prefer the DEB:
+With [Homebrew](https://brew.sh) on x86_64:
 
 ```sh
-sudo apt install ./aya_0.20.0_amd64.deb
+brew install aya-hq/tap/aya
+```
+
+This installs the AppImage as `~/Applications/Aya.AppImage` together with its
+desktop entry and icon, so the steps under "Desktop entry and icon" below are
+not needed, and puts the `aya` command on your PATH.
+
+On Ubuntu and Debian-like systems, the DEB works without Homebrew:
+
+```sh
+sudo apt install ./aya_0.21.3_amd64.deb
 /opt/Aya/aya
 ```
 
 The AppImage can be run directly:
 
 ```sh
-chmod +x Aya-0.20.0.AppImage
-./Aya-0.20.0.AppImage
+chmod +x Aya-0.21.3.AppImage
+./Aya-0.21.3.AppImage
 ```
 
 The AppImage ships the statically linked AppImage runtime, so it does **not**
@@ -134,7 +153,7 @@ distributions do install by default.
 On a system with no FUSE at all, run the AppImage without mounting it:
 
 ```sh
-APPIMAGE_EXTRACT_AND_RUN=1 ./Aya-0.20.0.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 ./Aya-0.21.3.AppImage
 ```
 
 Older releases (0.7.9 and earlier) embedded the legacy runtime and failed with
@@ -152,7 +171,7 @@ that. (`StartupWMClass` does not - it is an X11 `WM_CLASS` hint, and Wayland has
 no `WM_CLASS`.)
 
 ```sh
-./scripts/install-desktop-entry.sh ./Aya-0.20.0.AppImage
+./scripts/install-desktop-entry.sh ./Aya-0.21.3.AppImage
 ```
 
 That writes `~/.local/share/applications/aya.desktop` plus every icon size to
@@ -172,7 +191,7 @@ Requirements:
 Build and package for the current platform:
 
 ```sh
-git clone https://github.com/khasinski/aya.git
+git clone https://github.com/aya-hq/aya.git
 cd aya
 npm install
 npm run package
@@ -284,7 +303,11 @@ presets from agent CLIs found on your login-shell PATH, plus a shell fallback.
 A login shell that does not answer within 2.5 s is not read as "not installed":
 that launch shows what it found but saves nothing, and the next launch scans again.
 Settings can add suggested harnesses, edit commands, set agent metadata, and
-label unsafe-mode presets.
+label unsafe-mode presets. For Claude Code, Codex, Pi and Antigravity, a
+preset's **Opens as** picks whether a new pane starts as a terminal or as an
+[experimental Conversation](docs/experimental-conversation-gui.md); any such pane
+switches between the two from its header (or Cmd/Ctrl+Alt+G) and keeps its
+conversation, so one preset per agent and account is enough.
 
 Aya launches commands with `node-pty` under a login shell in the selected
 project directory. The built-in agent presets are interactive CLIs, not
@@ -348,7 +371,7 @@ aya team debug ux-fix -f                               # read and follow that lo
 
 # See your Ollama machines (read-only over ssh; see docs/machines.md)
 aya machines                                           # GPU, CPU, memory, hot models
-aya machines add "athena is the 4090 box"              # one sentence; you confirm in Aya (or Settings > Machines)
+aya machines add "athena is the 4090 box"              # one sentence; you confirm in Aya (or Settings > Compute)
 aya machines claim athena "run5 timed collection"      # advisory: says who uses it; refused if someone else holds it
 
 # Every command above, as JSON, for an agent to read

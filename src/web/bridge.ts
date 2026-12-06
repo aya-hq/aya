@@ -79,6 +79,8 @@ export function createWebAya(transport: WebTransport): AyaApi {
     (handler: (payload: T) => void) =>
       transport.onEvent(channel, handler as (payload: unknown) => void);
   const noopAsync = async () => undefined as never;
+  // The project state this client last read or saved: each save sends it, and the server merges only what changed.
+  let stateBase: unknown;
   const noopSubscription = () => () => {};
 
   const api: AyaApi = {
@@ -91,12 +93,20 @@ export function createWebAya(transport: WebTransport): AyaApi {
 
     ptySpawn: inv("pty:spawn"),
     ptyWrite: inv("pty:write"),
+    ptyInitialPrompt: async () => { throw new Error("Not available in Aya Web"); },
     ptyRemoteReconnect: async () => false,
     e2eDropRemoteBridge: async () => false,
     ptyResize: inv("pty:resize"),
     ptyKill: inv("pty:kill"),
     ptyBuffer: inv("pty:buffer"),
     ptyCwd: inv("pty:cwd"),
+    // A server on the host is not one this browser could open; Aya Web does not list them.
+    ptyServers: async () => [],
+    ptyStopServer: async () => { throw new Error("Not available in Aya Web"); },
+    // An artifact opens in a window on the host, which a browser client could not see; Aya Web does not list them.
+    tuiArtifacts: async () => [],
+    openTuiArtifact: async () => { throw new Error("Not available in Aya Web"); },
+    onTuiArtifactsChange: () => () => {},
     ptySearch: inv("pty:search"),
     harnessSearch: inv("harness:search"),
     harnessSearchCancel: inv("harness:search-cancel"),
@@ -107,8 +117,8 @@ export function createWebAya(transport: WebTransport): AyaApi {
     onPtyEvent: on<PtyEvent>("pty:event"),
 
     listProjects: inv("projects:list"),
-    listProjectState: inv("projects:state"),
-    saveProjectState: inv("projects:save-state"),
+    listProjectState: () => inv("projects:state")().then((state) => (stateBase = state)),
+    saveProjectState: (state) => inv("projects:save-state")(state, stateBase).then(() => void (stateBase = state)),
     listDiffComments: inv("diff-comments:list"),
     addDiffComment: inv("diff-comments:add"),
     editDiffComment: inv("diff-comments:edit"),
@@ -233,6 +243,8 @@ export function createWebAya(transport: WebTransport): AyaApi {
     // result and the confirmation prompt.
     createWorktree: async () => ({ ok: false, error: "Not available in Aya Web" }),
     createWorktreeBatch: async () => ({ created: [], errors: ["Not available in Aya Web"] }),
+    createFanOutWorktrees: async () => ({ base: null, results: [], error: "Not available in Aya Web" }),
+    fanOutDiff: async () => "",
     worktreeBranchRemovalInfo: async () => ({ branch: null, canDelete: false, reason: "Not available in Aya Web", unmerged: null }),
     removeWorktreeAndBranch: async () => ({ ok: false, error: "Not available in Aya Web" }),
     removeWorktree: async () => ({ ok: false, error: "Not available in Aya Web" }),
@@ -308,6 +320,7 @@ export function createWebAya(transport: WebTransport): AyaApi {
 
     onOpenProject: on("open-project"),
     openProjectDone: () => {},
+    openProjectFailed: () => {},
 
     webStatus: inv("web:status"),
     configureWeb: inv("web:configure"),

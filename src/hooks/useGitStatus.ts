@@ -7,6 +7,8 @@ import { PRESET_ID_BOARD } from "../preset-ids";
 import { gitContextCwd } from "../worktree";
 import type { GitHubLink, ProjectConfig, TerminalState, WorktreeStatus } from "../types";
 
+const NO_WORKTREES: WorktreeStatus[] = [];
+
 interface GitStatusOptions {
   projects: ProjectConfig[];
   activeProjectId: string | null;
@@ -22,7 +24,6 @@ interface GitStatusOptions {
   samePollPayload: <T>(prev: T, next: T) => boolean;
 }
 
-const EMPTY_WORKTREES: WorktreeStatus[] = [];
 const EMPTY_CWDS: Readonly<Record<string, string>> = {};
 
 export function useGitStatus({
@@ -46,8 +47,11 @@ export function useGitStatus({
   // Worktrees of the active (local) project, with branch + dirty count. Polled
   // (not loaded once per project switch) because an agent asked to "work in a
   // worktree" creates one mid-session — it has to show up without a restart.
-  const [worktreeList, setWorktreeList] = useState<{ slug: string; items: WorktreeStatus[] }>();
-  const worktrees = worktreeList && worktreeList.slug === activeProjectId ? worktreeList.items : EMPTY_WORKTREES;
+  // Feeds the status bar's checkout picker; the sidebar's worktree grouping and
+  // launcher target additionally require the experimental flag. Tagged with the
+  // project it was read for, so after a switch the previous project's list
+  // neither shows nor unpins the new project's pin.
+  const [worktreeRead, setWorktreeRead] = useState<{ slug: string; list: WorktreeStatus[] } | null>(null);
   const [observedCwds, setObservedCwds] = useState<{ slug: string; paths: Record<string, string> }>();
   const terminalCwds = observedCwds && observedCwds.slug === activeProjectId ? observedCwds.paths : EMPTY_CWDS;
   const rememberCwd = useCallback((slug: string, id: string, cwd: string) => {
@@ -78,6 +82,7 @@ export function useGitStatus({
     const base = projectFallbacks[project.slug] ?? project.directory;
     return gitContextCwd(base, activeTerminal?.cwd);
   }, [activeProjectId, projects, projectFallbacks, activeTerminal?.cwd, findProject]);
+  const worktrees = activeProjectCheckout && worktreeRead?.slug === activeProjectId ? worktreeRead.list : NO_WORKTREES;
 
   // Follow the console: read the active terminal's REAL cwd (a `cd` — or an
   // agent that made itself a worktree and moved into it — leaves the spawn cwd
@@ -157,12 +162,9 @@ export function useGitStatus({
   // back. `git worktree list` is ~8ms and the per-worktree status calls only
   // run when there is more than one checkout to tell apart.
   useEffect(() => {
-    if (!activeProjectId || !activeProjectCheckout) {
-      setWorktreeList(undefined);
-      return;
-    }
+    if (!activeProjectId || !activeProjectCheckout) return;
     const task = createPollingTask(() => window.aya.getGitWorktreeStatus(activeProjectCheckout), list => {
-      setWorktreeList(prev => prev?.slug === activeProjectId && samePollPayload(prev.items, list) ? prev : { slug: activeProjectId, items: list });
+      setWorktreeRead(prev => prev?.slug === activeProjectId && samePollPayload(prev.list, list) ? prev : { slug: activeProjectId, list });
     });
     const stop = pollVisible(task.refresh, GIT_STATUS_POLL_INTERVAL_MS);
     return () => { stop(); task.stop(); };
@@ -198,6 +200,7 @@ export function useGitStatus({
     return result;
   }, [activeProjectId, projectsRef]);
 
+  const nudgeWorktrees = useCallback(() => setWorktreeNudge((n) => n + 1), []);
   const removeWorktreeForProject = useCallback(async (request: { directory: string; path: string; base: string; deleteBranch: boolean; expectedBranch: string | null }) => {
     const project = projectsRef.current.find((p) => p.slug === activeProjectId);
     if (!project || project.remote || project.directory !== request.directory) return { ok: false as const, error: "Worktrees are available for local projects only." };
@@ -244,6 +247,7 @@ export function useGitStatus({
     setGithubLinks,
     createWorktreesForProject,
     removeWorktreeForProject,
+    nudgeWorktrees,
     pinCheckout,
   };
 }

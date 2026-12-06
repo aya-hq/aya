@@ -312,7 +312,7 @@ export function useSettingsDrafts({
       setActiveThemeId(imported.id);
       setThemesDirty(true);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : String(err));
+      setImportError(`Import failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
 
@@ -358,19 +358,16 @@ export function useSettingsDrafts({
       if (presetsDirty) {
         await onSave(cleaned);
       }
-      if (snippetsDirty) {
-        try {
-          await onSaveSnippets(collectSnippets());
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          setSnippetsSaveError(message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
-          setActiveTab("snippets");
-          return;
+      // A refused save stays open on its tab with main's reason.
+      const refused = async (save: () => Promise<void> | void, showError: (message: string) => void, tab: string) => {
+        try { await save(); return false; } catch (err) {
+          showError((err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+          setActiveTab(tab);
+          return true;
         }
-      }
-      if (themesDirty) {
-        await onSaveThemes(themes, activeThemeId);
-      }
+      };
+      if (snippetsDirty && await refused(() => onSaveSnippets(collectSnippets()), setSnippetsSaveError, "snippets")) return;
+      if (themesDirty && await refused(() => onSaveThemes(themes, activeThemeId), setImportError, "themes")) return;
       onClose();
     } finally {
       setSaving(false);

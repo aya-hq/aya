@@ -2,6 +2,7 @@ import type { AyaApi,QuestionRestart,ReportedStatusLevel,SpawnFailureReason,Term
 import type { Preset,WorkingTab } from "../shared/project-team-types";
 export type { ApiCandidate,ApiDiscovery,AyaApi,AyaIntelligenceConfig,AyaIntelligenceProvider,BoardSnapshot,BufferSearchHit,CiFailurePreview,CliStatus,ConfigChange,ConfigSlice,ControlStatusLevel,ControlStatusUpdate,DiagnosticsReport,DiffComment,GitChangedFile,GitCommitResult,GitHubLink,GitHubLinkKind,GitMutationResult,GitPublishResult,GitPublishStatus,GitPullRequestResult,GpuLoad,GrokLimit,GrokUsage,HandoverCaptureRequest,HandoverDisplay,HarnessDef,HarnessSearchHit,HarnessSearchRequest,HarnessSearchResult,KanbanCard,KanbanClaim,KanbanColumn,KanbanPriority,KnownHost,LayoutMode,LoadedModel,LocalSummaryRequest,LocalSummaryResult,Machine,MachineClaim,MachineReach,MachineSetup,MachineStatus,MachineView,MicPermissionStatus,MonitoredSession,MonitoredSessionLevel,OllamaStatus,OmarchyPalette,OmarchyStatus,OmarchyTheme,ProjectEvent,ProjectEventLevel,ProjectGitInfo,PromptAttachmentResult,PtyEvent,PullRequestCheck,PullRequestChecks,QuestionRestart,RemoteDirectoryEntry,RemoteDirectoryListing,RemoteHealthCheck,RemoteHealthResult,RemoteHealthStage,RemoteHostInfo,RemoteProjectCreateResult,ReportedStatusLevel,Snippet,SpawnCommand,SpawnFailureReason,SpawnRequest,StatusHookStatus,TerminalNotificationSelection,TerminalStatus,Theme,ThemeColors,ThemesFile,UpdateStatus,UpdateStatusPhase,UsageAccount,UsageData,UsageHookStatus,UsageWindow,WaitingNotificationRequest,WaitingPanes,WebConfigureRequest,WebInterfaceAddress,WebServerStatus,Worktree,WorktreeStatus } from '../shared/ipc-types';
 export type { AgentKind,LaunchReach,NewPane,PaneChangeRequest,PanePick,Preset,PresetChoice,ProjectCollectionState,ProjectConfig,RepoProjectConfig,RoleDraft,RolePane,RolePanes,SendRoute,SplitLayout,TeamDefinition,TeamLiveness,TeamMessage,TeamOpenPanesRequest,TeamRole,TeamStartResult,TeamSummary,WorkingTab } from "../shared/project-team-types";
+export type { TuiArtifactSummary,TuiArtifactsChange } from "../shared/ipc-types";
 
 import { PRESET_ID_BOARD,PRESET_ID_SHELL } from "./preset-ids";
 
@@ -78,6 +79,15 @@ export interface TerminalState {
   sessionId?: string;
   /** Mirrors WorkingTab.sharedDir. */
   sharedDir?: true;
+  /** Mirrors WorkingTab.interfaceMode: the pane's own Terminal / Conversation choice. */
+  interfaceMode?: "terminal" | "gui";
+  /** When the pane switched from its Conversation (ms): the spawn right after resumes `sessionId` even when the preset
+   *  does not auto-resume, and never falls back to "latest". The first exit or restart ends it. Never persisted. */
+  resumeOnSwitch?: number;
+  /** The pane's terminal is being stopped for a switch to its Conversation: that exit is not the pane's. */
+  modeSwitching?: true;
+  /** The resume a switch ran failed at once: the next restart starts a new session, not "latest". */
+  freshRestart?: true;
   /** One-time prompt for a newly-created worktree pane; never persisted. */
   initialPrompt?: string;
   initialBoardCard?: WorkingTab["initialBoardCard"];

@@ -1,5 +1,5 @@
 import { memo,useCallback,useRef,type RefObject } from "react";
-import { guiSupportedAgent } from "../agentPreset";
+import { paneCanSwitchMode,paneMode,type PaneModeSwitchResult } from "../pane-mode";
 import { beginGuiPaneRecovery, guiRendererRecoveryInProgress } from '../gui-renderer-recovery';
 import type { GuiPaneStatus } from "../gui-status";
 import { emptyProjectPaneTitle,paneStyleFromRect } from "../pane-grid";
@@ -20,6 +20,8 @@ import {
 } from "../types";
 import { projectBaseCwd } from "../worktree";
 import { ConversationView } from "./ConversationView";
+import { PaneModeVeil } from "./PaneModeVeil";
+import { usePaneModeTransitions } from "../hooks/usePaneModeTransition";
 import { KanbanView } from "./KanbanView";
 import { LocalErrorBoundary } from './LocalErrorBoundary';
 import { SplitResizeHandle } from "./SplitResizeHandle";
@@ -77,6 +79,9 @@ interface Props {
   onCreateWorktrees?: (req: { directory: string; slug: string; count: number; base: string }) => Promise<{ created: { path: string; branch: string }[]; errors: string[] }>;
   onFocusTerminal?: (terminalId: string) => void;
   onSplitBesideTerminal?: (anchorId: string, targetId: string) => void;
+  /** Terminal ⇄ Conversation (usePaneModeSwitch). */
+  onSwitchToConversation?: (terminalId: string, force?: boolean) => Promise<PaneModeSwitchResult>;
+  onSwitchToTerminal?: (terminalId: string, sessionId?: string) => void;
 }
 
 export const PaneGrid = memo(function PaneGrid({
@@ -128,7 +133,10 @@ export const PaneGrid = memo(function PaneGrid({
   onCreateWorktrees,
   onFocusTerminal,
   onSplitBesideTerminal,
+  onSwitchToConversation,
+  onSwitchToTerminal,
 }: Props) {
+  const modeTransitions = usePaneModeTransitions();
   // A stable lookup, so a GUI pane (memoised) does not re-render whenever another terminal's status changes.
   const terminalsRef = useRef(terminals);
   terminalsRef.current = terminals;
@@ -136,6 +144,42 @@ export const PaneGrid = memo(function PaneGrid({
     Object.values(terminalsRef.current)
       .filter((t) => t.projectSlug === self.projectSlug && t.id !== self.id && t.presetId !== PRESET_ID_BOARD)
       .map((t) => ({ id: t.id, name: t.name })), []);
+  // Per-preset theme override (set in Settings) wins over the global active
+  // theme. Missing override → fall back to the default the user picked.
+  // Missing theme entirely → fallback.
+  const themeColorsFor = (preset: Preset): ThemeColors =>
+    (preset.themeId ? themes.find((th) => th.id === preset.themeId)?.colors : undefined) ?? skinThemeColors ?? activeThemeColors;
+  // What every view of a terminal gets: a terminal or a conversation, shown or hidden.
+  const paneProps = (t: TerminalState, preset: Preset) => ({
+    terminal: t,
+    preset,
+    snippets,
+    onOpenSettings: openSettings,
+    onCloseFind: closeFindPane,
+  });
+  // What a view shown in a pane gets on top.
+  const shownPaneProps = (t: TerminalState) => ({
+    snippetsOpen: snippetDrawerTerminalId === t.id,
+    onSnippetsOpenChange: (open: boolean) => setSnippetDrawerTerminalId(open ? t.id : null),
+    findOpen: findInPaneFor === t.id,
+    headerSlot,
+  });
+  // What a TerminalView gets whether it is shown in a pane or kept running hidden.
+  const sharedTerminalProps = (t: TerminalState, project: ProjectConfig | null, preset: Preset) => ({
+    ...paneProps(t, preset),
+    ...terminalSpawn(project, preset, t, resumePanes, homeDir),
+    cwd: project?.remote ? homeDir : t.cwd,
+    lastActivity: lastActivityRef.current[t.id],
+    fontFamily: effectiveTerminalFontFamily,
+    fontSize,
+    themeColors: themeColorsFor(preset),
+    onCloseProject: closeProject,
+    onRequestRestart: () => restartTerminal(t.id),
+    onSpawnFailure,
+    restartTrigger: restartTriggers[t.id] ?? 0,
+    macOptionKeyMode,
+    onSwitchMode: onSwitchToConversation && paneCanSwitchMode(preset, !!project?.remote) ? (force?: boolean) => onSwitchToConversation(t.id, force) : undefined,
+  });
   return (
     <div className={`aya-panes ${isSplit ? "aya-panes--split" : ""}`}>
       {paneRects.map(({ leafId, terminalId, rect }) => {
@@ -144,7 +188,8 @@ export const PaneGrid = memo(function PaneGrid({
         // nested to match it: nesting would move each TerminalView in
         // the React tree on every reshape and remount the terminal.
         const paneStyle = paneStyleFromRect(isSplit, rect);
-        const errorPaneClass = `aya-pane${isSplit && activeLeafId === leafId ? " aya-pane--active-split" : ""}`;
+        const activeSplit = isSplit && activeLeafId === leafId;
+        const errorPaneClass = `aya-pane${activeSplit ? " aya-pane--active-split" : ""}`;
         const activatePane = () => { if (activeProjectId) setActiveSplitCell(activeProjectId, leafId); };
         if (!terminal) {
           return (
@@ -154,10 +199,7 @@ export const PaneGrid = memo(function PaneGrid({
               className={`aya-pane aya-pane-empty ${
                 activeLeafId === leafId ? "aya-pane-empty--active" : ""
               }`}
-              onClick={() => {
-                if (!activeProjectId) return;
-                setActiveSplitCell(activeProjectId, leafId);
-              }}
+              onClick={activatePane}
             >
               <div className="aya-pane-header">
                 <span className="aya-pane-header-title">Empty pane</span>
@@ -168,10 +210,6 @@ export const PaneGrid = memo(function PaneGrid({
                       className="aya-pane-close"
                       aria-label="Close pane"
                       title="Close pane"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        unsplitLeaf(activeProjectId, leafId);
-                      }}
                       style={{
                         background: "transparent",
                         border: 0,
@@ -180,6 +218,10 @@ export const PaneGrid = memo(function PaneGrid({
                         fontSize: 15,
                         lineHeight: 1,
                         padding: "0 2px",
+                      }}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        unsplitLeaf(activeProjectId, leafId);
                       }}
                     >
                       ×
@@ -221,24 +263,14 @@ export const PaneGrid = memo(function PaneGrid({
           );
         }
         const preset = getPreset(activePresets, terminal.presetId);
-        // Per-preset theme override (set in Settings) wins over the
-        // global active theme. Missing override → fall back to the
-        // default the user picked. Missing theme entirely → fallback.
-        const overrideTheme = preset.themeId
-          ? themes.find((th) => th.id === preset.themeId)
-          : null;
-        const colorsForTerminal: ThemeColors =
-          overrideTheme?.colors ?? skinThemeColors ?? activeThemeColors;
         if (terminal.presetId === PRESET_ID_BOARD) {
           return (
             <LocalErrorBoundary key={terminal.id} label="Board" className={errorPaneClass} onActivate={activatePane} style={paneStyle}><KanbanView
               terminal={terminal}
               backlogOnShelf={kanbanBacklogOnShelf}
               paneStyle={paneStyle}
-              isActivePane={isSplit && activeLeafId === leafId}
-              onActivatePane={() =>
-                activeProjectId && setActiveSplitCell(activeProjectId, leafId)
-              }
+              isActivePane={activeSplit}
+              onActivatePane={activatePane}
               listSiblingTerminals={listSiblingTerminals}
               siblingTerminals={projectTerminals.filter(
                 (t) => t.id !== terminal.id && t.presetId !== PRESET_ID_BOARD,
@@ -261,44 +293,22 @@ export const PaneGrid = memo(function PaneGrid({
             /></LocalErrorBoundary>
           );
         }
-        return preset.interfaceMode === "gui" && guiSupportedAgent(preset) !== null && !activeProject?.remote ? null : (
+        return paneMode(preset, terminal, !!activeProject?.remote) === "gui" ? null : (
           <LocalErrorBoundary key={terminal.id} label="Terminal" className={errorPaneClass} onActivate={activatePane} style={paneStyle}><TerminalView
+            {...sharedTerminalProps(terminal, activeProject, preset)}
+            {...shownPaneProps(terminal)}
             paneStyle={paneStyle}
-            terminal={terminal}
-            preset={preset}
-            {...terminalSpawn(activeProject, preset, terminal, resumePanes, homeDir)}
-            snippets={snippets}
-            snippetsOpen={snippetDrawerTerminalId === terminal.id}
-            onSnippetsOpenChange={(open) =>
-              setSnippetDrawerTerminalId(open ? terminal.id : null)
-            }
             isVisible
-            headerSlot={headerSlot}
-            cwd={activeProject?.remote ? homeDir : terminal.cwd}
-            lastActivity={lastActivityRef.current[terminal.id]}
-            fontFamily={effectiveTerminalFontFamily}
-            fontSize={fontSize}
-            themeColors={colorsForTerminal}
-            findOpen={findInPaneFor === terminal.id}
-            onCloseFind={closeFindPane}
             historySearchEnabled={
               harnessSearchEnabled && !activeProject?.remote
             }
-            onOpenSettings={openSettings}
-            onCloseProject={closeProject}
-            onRequestRestart={() => restartTerminal(terminal.id)}
-            onSpawnFailure={onSpawnFailure}
-            restartTrigger={restartTriggers[terminal.id] ?? 0}
-            macOptionKeyMode={macOptionKeyMode}
-            isActivePane={isSplit && activeLeafId === leafId}
+            isActivePane={activeSplit}
             isActive={
-              (isSplit ? activeLeafId === leafId : true) &&
+              (!isSplit || activeSplit) &&
               !anyOverlayOpen &&
               closeFocusHold?.terminalId !== terminal.id
             }
-            onActivatePane={() =>
-              activeProjectId && setActiveSplitCell(activeProjectId, leafId)
-            }
+            onActivatePane={activatePane}
             enableWebgl={!isSplit}
           /></LocalErrorBoundary>
         );
@@ -310,34 +320,14 @@ export const PaneGrid = memo(function PaneGrid({
             ? remotePresetsByProject[t.projectSlug]
             : presets;
         const preset = getPreset(projectPresets, t.presetId);
-        const overrideTheme = preset.themeId
-          ? themes.find((th) => th.id === preset.themeId)
-          : null;
-        const colorsForTerminal: ThemeColors =
-          overrideTheme?.colors ?? skinThemeColors ?? activeThemeColors;
         if (t.presetId === PRESET_ID_BOARD) return null;
-        return preset.interfaceMode === "gui" && guiSupportedAgent(preset) !== null && !project?.remote ? null : (
+        return paneMode(preset, t, !!project?.remote) === "gui" ? null : (
           <LocalErrorBoundary key={t.id} label="Terminal" className="aya-pane" style={{ display: "none" }}><TerminalView
-            terminal={t}
-            preset={preset}
-            {...terminalSpawn(project, preset, t, resumePanes, homeDir)}
-            snippets={snippets}
+            {...sharedTerminalProps(t, project, preset)}
             snippetsOpen={false}
             onSnippetsOpenChange={ignoreSnippetsOpenChange}
             isVisible={false}
-            cwd={project?.remote ? homeDir : t.cwd}
-            lastActivity={lastActivityRef.current[t.id]}
-            fontFamily={effectiveTerminalFontFamily}
-            fontSize={fontSize}
-            themeColors={colorsForTerminal}
             findOpen={false}
-            onCloseFind={closeFindPane}
-            onOpenSettings={openSettings}
-            onCloseProject={closeProject}
-            onRequestRestart={() => restartTerminal(t.id)}
-            onSpawnFailure={onSpawnFailure}
-            restartTrigger={restartTriggers[t.id] ?? 0}
-            macOptionKeyMode={macOptionKeyMode}
             enableWebgl={false}
           /></LocalErrorBoundary>
         );
@@ -345,35 +335,36 @@ export const PaneGrid = memo(function PaneGrid({
       {Object.values(terminals).map(terminal => {
         const project = findProject(projects, terminal.projectSlug);
         const preset = getPreset(presets, terminal.presetId);
-        if (preset.interfaceMode !== "gui" || !guiSupportedAgent(preset) || project?.remote || terminal.spawnDeferred) return null;
+        if (paneMode(preset, terminal, !!project?.remote) !== "gui" || terminal.spawnDeferred) return null;
         const pane = paneRects.find(p => p.terminalId === terminal.id);
+        const activeSplit = Boolean(isSplit && pane && activeLeafId === pane.leafId);
+        const activatePane = () => { if (activeProjectId && pane) setActiveSplitCell(activeProjectId, pane.leafId); };
         return (
           <LocalErrorBoundary key={`${terminal.id}:${restartTriggers[terminal.id] ?? 0}`} label="Conversation"
-            className={`aya-pane${isSplit && pane && activeLeafId === pane.leafId ? " aya-pane--active-split" : ""}`}
-            onActivate={() => { if (activeProjectId && pane) setActiveSplitCell(activeProjectId, pane.leafId); }}
+            className={`aya-pane${activeSplit ? " aya-pane--active-split" : ""}`}
+            onActivate={activatePane}
             onDispose={() => {
               if (!guiRendererRecoveryInProgress()) void window.ayaGui?.invoke(terminal.id, 'dispose-pane').catch(error => console.error('Could not close failed conversation', error));
             }}
             style={pane ? paneStyleFromRect(isSplit, pane.rect) : { display: "none" }} onError={() => beginGuiPaneRecovery(terminal.id)}><ConversationView
-            terminal={terminal}
-            preset={preset}
-            snippets={snippets}
-            snippetsOpen={snippetDrawerTerminalId === terminal.id}
-            onSnippetsOpenChange={(open) => setSnippetDrawerTerminalId(open ? terminal.id : null)}
-            onOpenSettings={openSettings}
+            {...paneProps(terminal, preset)}
+            {...shownPaneProps(terminal)}
             hidden={!pane}
             paneStyle={pane ? paneStyleFromRect(isSplit, pane.rect) : undefined}
-            isActivePane={Boolean(isSplit && pane && activeLeafId === pane.leafId)}
-            onActivatePane={() => {
-              if (activeProjectId && pane) setActiveSplitCell(activeProjectId, pane.leafId);
-            }}
+            isActivePane={activeSplit}
+            isActive={Boolean(pane) && (!isSplit || activeSplit) && !anyOverlayOpen}
+            onActivatePane={activatePane}
             onReportStatus={onReportPaneStatus}
             listSiblingTerminals={listSiblingTerminals}
-            findOpen={findInPaneFor === terminal.id}
-            onCloseFind={closeFindPane}
-            headerSlot={headerSlot}
+            onSwitchToTerminal={onSwitchToTerminal ? (sessionId) => onSwitchToTerminal(terminal.id, sessionId) : undefined}
           /></LocalErrorBoundary>
         );
+      })}
+      {[...modeTransitions].map(([id, state]) => {
+        // Terminal ⇄ Conversation: one veil over the pane body while either view loads (PaneModeVeil).
+        const pane = paneRects.find((p) => p.terminalId === id);
+        if (!state.transition || !pane || terminals[id]?.projectSlug !== activeProjectId) return null;
+        return <PaneModeVeil key={`veil:${id}`} terminalId={id} transition={state.transition} style={paneStyleFromRect(isSplit, pane.rect)} />;
       })}
       {activeProjectId &&
         paneDividers.map((divider) => (

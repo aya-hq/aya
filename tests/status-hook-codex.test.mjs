@@ -29,9 +29,8 @@ test("findTopLevelNotify finds a top-level notify and ignores one under a table"
 });
 
 test("withCodexNotify adds our line when there is no notify (empty file)", () => {
-  const { toml, installed, conflict } = withCodexNotify("", SCRIPT);
+  const { toml, installed } = withCodexNotify("", SCRIPT);
   assert.equal(installed, true);
-  assert.equal(conflict, false);
   assert.equal(toml, `notify = ["${SCRIPT}"]\n`);
 });
 
@@ -40,24 +39,19 @@ test("withCodexNotify prepends, preserving existing content", () => {
   const { toml, installed } = withCodexNotify(start, SCRIPT);
   assert.equal(installed, true);
   assert.equal(toml, `notify = ["${SCRIPT}"]\n${start}`);
-  // The existing config is still all there.
-  assert.ok(toml.includes(`model = "gpt-5"`));
-  assert.ok(toml.includes(`[tui]`));
 });
 
 test("withCodexNotify is idempotent when ours is already set", () => {
   const start = `notify = ["${SCRIPT}"]\nmodel = "gpt-5"\n`;
-  const { toml, installed, conflict } = withCodexNotify(start, SCRIPT);
+  const { toml, installed } = withCodexNotify(start, SCRIPT);
   assert.equal(installed, true);
-  assert.equal(conflict, false);
   assert.equal(toml, start); // unchanged, no duplicate line
 });
 
 test("withCodexNotify reports a conflict and changes nothing for a user's own notify", () => {
   const start = `notify = ["/usr/bin/their-notifier", "--flag"]\n`;
-  const { toml, installed, conflict } = withCodexNotify(start, SCRIPT);
+  const { toml, installed } = withCodexNotify(start, SCRIPT);
   assert.equal(installed, false);
-  assert.equal(conflict, true);
   assert.equal(toml, start); // untouched
 });
 
@@ -82,16 +76,8 @@ test("notifyIsOurs distinguishes ours from theirs from none", () => {
   assert.equal(notifyIsOurs(``, SCRIPT), false);
 });
 
-test("install then uninstall round-trips back to the original config", () => {
-  const start = `model = "gpt-5"\n\n[tui]\nfoo = 1\n`;
-  const { toml } = withCodexNotify(start, SCRIPT);
-  assert.equal(withoutCodexNotify(toml, SCRIPT), start);
-});
-
 test("the generated notify program maps agent-turn-complete to done and no-ops elsewhere", () => {
-  const src = codexNotifyScriptSource(
-    "/Applications/Aya.app/Contents/Resources/app.asar.unpacked/bin/aya",
-  );
+  const src = codexNotifyScriptSource("/Applications/Aya.app/Contents/Resources/app.asar.unpacked/bin/aya");
   // No-op guards outside an Aya terminal.
   assert.match(src, /AYA_SOCKET:-.*\|\| exit 0/);
   assert.match(src, /AYA_TERMINAL_ID:-.*\|\| exit 0/);
@@ -105,7 +91,6 @@ test("the generated notify program maps agent-turn-complete to done and no-ops e
 
 test("a script path with a backslash or a quote is still recognised as ours: install twice, status, uninstall", async () => {
   // The line is written quoted and escaped (tomlString), so the raw path is not in it; a raw match called it a conflict.
-  const { withCodexNotify, withoutCodexNotify, notifyIsOurs } = await import("../dist-electron/status-hook-codex.js");
   for (const scriptPath of ["/home/a\\b/.aya/aya-status-codex-notify.sh", '/home/a"b/.aya/aya-status-codex-notify.sh']) {
     const once = withCodexNotify("", scriptPath);
     assert.equal(once.installed, true, scriptPath);
@@ -116,11 +101,10 @@ test("a script path with a backslash or a quote is still recognised as ours: ins
 });
 
 test("a user's notify that merely mentions Aya's script (a wrapper's argument) is not ours: never claimed or removed", async () => {
-  const { withCodexNotify, withoutCodexNotify, notifyIsOurs } = await import("../dist-electron/status-hook-codex.js");
   const scriptPath = "/home/u/.aya/aya-status-codex-notify.sh";
   const theirs = `notify = ["/usr/bin/wrapper", "${scriptPath}"]\n`;
   assert.equal(notifyIsOurs(theirs, scriptPath), false);
-  assert.equal(withCodexNotify(theirs, scriptPath).conflict, true);
+  assert.equal(withCodexNotify(theirs, scriptPath).installed, false);
   assert.equal(withoutCodexNotify(theirs, scriptPath), theirs);
   // Aya's own line, reformatted or with a comment, is still Aya's.
   assert.equal(notifyIsOurs(`  notify=[ "${scriptPath}" ]  # set by Aya\n`, scriptPath), true);

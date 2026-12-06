@@ -4,7 +4,7 @@ import { explainPaneSnapshot, unavailablePaneState, type PaneStateResult } from 
 import { prepareSpawn, watchAgentSession } from "./pty-prepare";
 import { snapshotBusy, snapshotHold, snapshotStatus } from "./vt-state";
 import { HOLD_NOT_RUNNING, HOLD_STARTING } from "./pane-holds";
-import { PTY_HOST_INPUT_UNCERTAIN } from "./pty-core-constants";
+import { PTY_HOST_INPUT_UNCERTAIN, forwardedCode } from "./pty-core-constants";
 import { getProcessCwd } from "./process-cwd";
 import type {VtSnapshot} from "./vt-mirror";
 import {validVtSnapshotFence, type VtSnapshotFence} from "./vt-snapshot-fence";
@@ -673,7 +673,6 @@ export class PtyHostClient {
     }
     return this.ordinaryAnnouncement.prepare();
   }
-  cancelOrdinaryQuit():Promise<void>{return this.ordinaryAnnouncement?.abort()??Promise.resolve();}
   /** Explicit startup-only nonce redemption. This never starts, unlinks,
    * probes or signals a host/owner, and does not wait for the old principal. */
   async redeemAnnouncedCapability(ticket:AuthTransferTicket):Promise<void>{
@@ -1679,7 +1678,7 @@ export class PtyHostClient {
     if (!pending) return;
     this.pending.delete(message.id);
     if (message.ok) pending.resolve(message.result);
-    else pending.reject(Object.assign(new Error(message.error), { code: message.code === "PTY_HOST_STALE_REVISION"||message.code === "PTY_HOST_RULES_CHANGED" ? message.code : "PTY_HOST_REMOTE_ERROR" }));
+    else pending.reject(Object.assign(new Error(message.error), { code: forwardedCode(message) ?? "PTY_HOST_REMOTE_ERROR" }));
   }
 
   private sendToSinks(events: PtyEvent[]): void {

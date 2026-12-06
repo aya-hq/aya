@@ -1,6 +1,7 @@
 import type { GuiArtifactEntry } from '../shared/codex-gui';
 import type { GuiAgentKind, GuiSessionInstance } from './codex-gui-session';
 import type { ConversationSnapshot } from './gui-conversation-store';
+import type { GuiPermissionMode } from '../shared/gui-permission-mode.cjs';
 export interface GuiBinding { cwd: string; configDir?: string; agent?: GuiAgentKind }
 export interface GuiAttachment { id: string; name: string; path: string; image: boolean }
 export function matchesGuiBinding(snapshot: ConversationSnapshot | undefined | null, binding: GuiBinding): snapshot is ConversationSnapshot {
@@ -11,12 +12,13 @@ export function matchesGuiBinding(snapshot: ConversationSnapshot | undefined | n
 export class GuiPanelState {
   readonly artifacts = new Map<string, Map<string, GuiArtifactEntry>>();
   readonly artifactVersions = new Map<string, Map<string, GuiArtifactEntry[]>>();
-  readonly sessions = new Map<string, { session: GuiSessionInstance; cwd: string; agent: GuiAgentKind; unsafeMode: boolean; model?: string }>();
+  readonly sessions = new Map<string, { session: GuiSessionInstance; cwd: string; agent: GuiAgentKind; unsafeMode: boolean; permissionMode?: GuiPermissionMode; model?: string }>();
   readonly snapshots = new Map<string, ConversationSnapshot>();
   readonly attachments = new Map<string, Map<string, GuiAttachment>>();
   readonly closing = new Set<string>();
   private pending = new Map<string, Promise<unknown>>();
-  constructor(private save: (id: string, snapshot: ConversationSnapshot) => Promise<void>, private clearDocuments: (key: string) => void) {}
+  /** `onDisconnect` runs whenever a panel's agent connection ends (close, reconnect, a failed connect). */
+  constructor(private save: (id: string, snapshot: ConversationSnapshot) => Promise<void>, private clearDocuments: (key: string) => void, private onDisconnect: (key: string) => void = () => {}) {}
   artifact(key: string, id: string, revision?: number): GuiArtifactEntry | undefined {
     const latest = this.artifacts.get(key)?.get(id);
     if (revision === undefined) return latest;
@@ -41,6 +43,7 @@ export class GuiPanelState {
   disconnect(key: string) {
     const entry = this.sessions.get(key);
     this.sessions.delete(key);
+    this.onDisconnect(key);
     entry?.session.close();
   }
   async close(key: string, finalView?: Record<string, unknown>, releaseOnFailure = false) {

@@ -177,6 +177,16 @@ test("released projects still open in another slice are excluded from the new re
   assert.deepEqual(l.calls[1][1], disk({ open: ["b", "c"], recent: ["a", "c", "d"] }));
 });
 
+test("a window's save and its close keep a project open on disk that no window shows (opened in Aya Web)", async () => {
+  const l = lifecycle({ listProjectState: async () => disk({ open: ["a", "w"] }) });
+  const s = createWindowProjectState(l.deps);
+  s.claimBootWindow(1);
+  s.projectStateForWindow(disk(), 1);
+  assert.deepEqual(s.windowSlices.mergeSave(disk({ open: ["a"] }), 1, disk({ open: ["a", "b", "w"] })).open, ["a", "w"]);
+  await s.releaseWindowSlices(1);
+  assert.deepEqual(l.calls[0][1].open, ["w"]);
+});
+
 test("empty releases and releases during quit still clear slices without touching disk", async () => {
   const l = lifecycle();
   const s = createWindowProjectState(l.deps);

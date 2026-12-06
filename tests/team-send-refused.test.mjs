@@ -36,8 +36,9 @@ Must not: edit code
 lead
 `;
 
-async function setup() {
+async function setup(ctx) {
   const t = teamProject("aya-refused-", { teamFile: TEAM, tabs: [{ id: "pane-l" }, { id: "pane-w" }] });
+  ctx.after(t.cleanup);
   const store = new TeamStore(teamDir(t.teamHome, "game", "ux-review"));
   await store.assign("lead", "pane-l");
   await store.assign("worker", "pane-w");
@@ -72,63 +73,47 @@ const TABLE = [
 ];
 
 for (const [label, prepare, pane, to, text, reason, answer, logged] of TABLE) {
-  test(`refused send | ${label}`, async () => {
-    const t = await setup();
-    try {
-      await prepare(t);
-      assert.match(await t.send(pane, to, text), answer);
-      const recorded = await t.store.refusals();
-      const from = pane === "pane-l" ? "lead" : "worker";
-      if (reason === null) assert.deepEqual(recorded, []);
-      else {
-        assert.equal(recorded.length, 1);
-        const [r] = recorded;
-        assert.deepEqual([r.from, r.to, r.text], [from, to, oneLine(text).slice(0, MESSAGE_CHARS)]);
-        assert.doesNotMatch(r.text, /\n/);
-        if (reason instanceof RegExp) assert.match(r.reason, reason);
-        else assert.equal(r.reason, reason);
-      }
-      assert.equal((await t.store.log()).filter((m) => m.from === from).length, logged, "what reached log.jsonl as the sender's");
-    } finally {
-      t.cleanup();
+  test(`refused send | ${label}`, async (ctx) => {
+    const t = await setup(ctx);
+    await prepare(t);
+    assert.match(await t.send(pane, to, text), answer);
+    const recorded = await t.store.refusals();
+    const from = pane === "pane-l" ? "lead" : "worker";
+    if (reason === null) assert.deepEqual(recorded, []);
+    else {
+      assert.equal(recorded.length, 1);
+      const [r] = recorded;
+      assert.deepEqual([r.from, r.to, r.text], [from, to, oneLine(text).slice(0, MESSAGE_CHARS)]);
+      assert.doesNotMatch(r.text, /\n/);
+      if (reason instanceof RegExp) assert.match(r.reason, reason);
+      else assert.equal(r.reason, reason);
     }
+    assert.equal((await t.store.log()).filter((m) => m.from === from).length, logged, "what reached log.jsonl as the sender's");
   });
 }
 
-test("a refusal that cannot be recorded still refuses with the same answer", async () => {
-  const t = await setup();
-  try {
-    mkdirSync(join(t.store.dir, "refused.jsonl"), { recursive: true });
-    assert.match(await t.send("pane-l", "author", "hi"), /^refused: lead does not send to author/);
-  } finally {
-    t.cleanup();
-  }
+test("a refusal that cannot be recorded still refuses with the same answer", async (ctx) => {
+  const t = await setup(ctx);
+  mkdirSync(join(t.store.dir, "refused.jsonl"), { recursive: true });
+  assert.match(await t.send("pane-l", "author", "hi"), /^refused: lead does not send to author/);
 });
 
-test("refused.jsonl is bounded: past the max the newest are kept, oldest first", async () => {
+test("refused.jsonl is bounded: past the max the newest are kept, oldest first", async (ctx) => {
   assert.deepEqual([REFUSED_MAX_ENTRIES, REFUSED_KEEP_ENTRIES], [200, 100]);
-  const t = await setup();
-  try {
-    for (let i = 0; i < REFUSED_MAX_ENTRIES + 3; i++) await t.store.recordRefusal({ from: "lead", to: "author", reason: "no such role", text: `n${i}` });
-    const lines = readFileSync(join(t.store.dir, "refused.jsonl"), "utf8").trim().split("\n");
-    // The write past the max leaves the newest REFUSED_KEEP_ENTRIES; the two after it are appended.
-    assert.equal(lines.length, REFUSED_KEEP_ENTRIES + 2);
-    const texts = (await t.store.refusals()).map((r) => r.text);
-    assert.equal(texts.at(-1), `n${REFUSED_MAX_ENTRIES + 2}`);
-    assert.equal(texts[0], `n${REFUSED_MAX_ENTRIES + 3 - texts.length}`);
-    assert.deepEqual(readdirSync(t.store.dir).filter((f) => f.endsWith(".tmp")), [], "the trim's temp file is renamed over the file");
-  } finally {
-    t.cleanup();
-  }
+  const t = await setup(ctx);
+  for (let i = 0; i < REFUSED_MAX_ENTRIES + 3; i++) await t.store.recordRefusal({ from: "lead", to: "author", reason: "no such role", text: `n${i}` });
+  const lines = readFileSync(join(t.store.dir, "refused.jsonl"), "utf8").trim().split("\n");
+  // The write past the max leaves the newest REFUSED_KEEP_ENTRIES; the two after it are appended.
+  assert.equal(lines.length, REFUSED_KEEP_ENTRIES + 2);
+  const texts = (await t.store.refusals()).map((r) => r.text);
+  assert.equal(texts.at(-1), `n${REFUSED_MAX_ENTRIES + 2}`);
+  assert.equal(texts[0], `n${REFUSED_MAX_ENTRIES + 3 - texts.length}`);
+  assert.deepEqual(readdirSync(t.store.dir).filter((f) => f.endsWith(".tmp")), [], "the trim's temp file is renamed over the file");
 });
 
-test("a recorded refusal reaches the digest read from the files (aya team stats --now)", async () => {
-  const t = await setup();
-  try {
-    await t.send("pane-l", "author", LONG);
-    const d = digestFromFiles("ux-review", readTeamFiles(t.store.dir), Date.now() + 1000);
-    assert.deepEqual(d.sections.find((s) => s.title === "Refused sends")?.items, ['lead -> "author" (no such role): "8651809: Found a bug in the parser that ..."']);
-  } finally {
-    t.cleanup();
-  }
+test("a recorded refusal reaches the digest read from the files (aya team stats --now)", async (ctx) => {
+  const t = await setup(ctx);
+  await t.send("pane-l", "author", LONG);
+  const d = digestFromFiles("ux-review", readTeamFiles(t.store.dir), Date.now() + 1000);
+  assert.deepEqual(d.sections.find((s) => s.title === "Refused sends")?.items, ['lead -> "author" (no such role): "8651809: Found a bug in the parser that ..."']);
 });

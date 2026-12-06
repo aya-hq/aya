@@ -6,6 +6,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createRequire} from 'node:module';
+import { shortTmp } from './helpers/isolate-home.mjs';
 const require=createRequire(import.meta.url);
 const {HandoverWindow,handoverPeer}=require('../dist-electron/pty-handover-window.js');
 const {readHandoverTicket,writeHandoverTicket}=require('../dist-electron/pty-handover-ticket.js');
@@ -30,7 +31,7 @@ test('peer or deadline failures close the attempt and only the announcer can can
  for(const deadline of [1000,121001,NaN])assert.throws(()=>new HandoverWindow(()=>1000).announce(nonce,deadline,announcer),/refused/);
  const bad=new HandoverWindow(()=>1000);bad.announce(nonce,2000,announcer);assert.throws(()=>bad.consume(nonce,{pid:2,startIdentity:''}),/refused/);assert.throws(()=>bad.consume(nonce,recipient),/refused/);
 });
-async function home(fn){await fs.mkdir('test-results',{recursive:true});const dir=await fs.mkdtemp(path.resolve('test-results/handover-'));try{await fn(dir);}finally{await fs.rm(dir,{recursive:true,force:true});}}
+async function home(fn){const dir=shortTmp('handover-');try{await fn(dir);}finally{await fs.rm(dir,{recursive:true,force:true});}}
 test('nonce ticket is private, contains no credential, is read once, and expired/invalid payloads are consumed',()=>home(async(dir)=>{
  const file=path.join(dir,'ticket'),ticket={nonce,deadline:2000,hostPid:300,hostStartIdentity:'5:6'};
  writeHandoverTicket(file,ticket,1000);assert.equal((await fs.stat(file)).mode&0o777,0o600);

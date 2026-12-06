@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, chmodSync, mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test as base, expect, launchApp, closeAndWait } from "./fixtures";
+import { installFakeCodexGui } from "./helpers/codex-gui";
 import type { Page, Locator } from "@playwright/test";
 import { fireShortcut } from "./helpers/shortcut";
 
@@ -9,10 +10,7 @@ const test = base.extend<{ planHistory: boolean; toolCount: number }>({
   planHistory: [false, { option: true }],
   toolCount: [40, { option: true }],
   app: async ({ seeded, planHistory, toolCount }, use) => {
-    const bin = join(seeded.root, "gui-bin"); mkdirSync(bin);
-    copyFileSync(resolve("tests/helpers/fake-codex-gui.cjs"), join(bin, "codex"));
-    chmodSync(join(bin, "codex"), 0o755);
-    seeded.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, "codex") };
+    installFakeCodexGui(seeded);
     const history = join(seeded.ayaHome, "conversations"); mkdirSync(history, { recursive: true });
     const name = createHash("sha256").update(seeded.tabIds.left).digest("hex") + ".json";
     writeFileSync(join(history, name), JSON.stringify({ cwd: seeded.projectDir, agent: "codex", view: {
@@ -123,10 +121,12 @@ test("scrolling nested tool results does not detach the conversation", async ({ 
   // Chromium animates keyboard scrolling; measure the wheel only after End finishes.
   await expect.poll(() => tools.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
   await painted(window);
-  // Focusing a nested region may scroll the outer viewport to reveal it.
-  // Explicitly resume following before testing the nested wheel gesture.
+  // Focusing a nested region may scroll the outer viewport to reveal it: past the 80px follow band that detaches
+  // (Jump to latest), within it the view still follows but sits above the bottom. How far depends on the pane's
+  // header and viewport height, so return to the bottom either way before testing the nested wheel gesture.
   const jump = gui.getByRole("button", { name: "Jump to latest" });
   if (await jump.isVisible()) await jump.click();
+  else await gui.getByLabel("Conversation with Codex", { exact: true }).evaluate(node => { node.scrollTop = node.scrollHeight; });
   await expect.poll(gap).toBeLessThanOrEqual(1);
   const before = await tools.evaluate(node => node.scrollTop);
   await wheel(window, tools, -12);

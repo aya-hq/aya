@@ -3,6 +3,15 @@ import type { AgentKind, Preset, WorkingTab, ProjectConfig, RepoProjectConfig, P
 
 
 
+/** A process under a pane's agent (or shell) that listens on TCP ports (electron/agent-servers.ts). */
+export interface AgentServer { pid: number; command: string; ports: number[] }
+
+/** One of a terminal pane's `aya present` artifacts, without its content (electron/tui-artifacts.ts). */
+export interface TuiArtifactSummary { id: string; kind: "html" | "image" | "table" | "metric"; title: string; revision: number; updatedAt: number }
+/** An artifact a pane presented or updated; `opened` when a window opened for it (no --no-open). */
+/** `removed`: artifacts of any pane the store dropped to stay within its limits. */
+export interface TuiArtifactsChange { terminalId: string; artifact: TuiArtifactSummary; updated: boolean; opened: boolean; removed?: string[] }
+
 export interface HarnessDef {
   id: string;
   binary: string;
@@ -31,9 +40,11 @@ export interface DiffComment {
   id: string;
   file: string;
   hunk: string;
+  /** Includes the leading +, - or space that identifies the diff row. */
   line: string;
   newLine: number | null;
   oldLine: number | null;
+  /** Occurrence of this exact row in its hunk; used if duplicates exist. */
   occurrence: number;
   checkout: string;
   note: string;
@@ -163,6 +174,9 @@ export interface OmarchyStatus {
   themeName: string | null;
 }
 
+
+/** Why a worktree task was not typed and sent into its new pane; "choice", "dialog" and "not-sent": typed, Enter held back. */
+export type TaskNotTyped = "starting" | "draft" | "busy" | "choice" | "dialog" | "not-sent" | "not-running" | "other";
 
 export interface ThemeColors {
   background: string;
@@ -403,6 +417,7 @@ export type GitMutationResult =
 export interface GitChangedFile {
   status: string;
   path: string;
+  originalPath?: string;
 }
 
 
@@ -806,7 +821,9 @@ export interface HarnessSearchResult {
   hits: HarnessSearchHit[];
   coverage: {
     partial: boolean;
+    /** Oldest message timestamp examined, or the session's modified time. */
     searchedBackTo?: string;
+    /** Some messages exceeded the safe per-line search limit. */
     longMessagesSkipped?: boolean;
     cancelled?: boolean;
     /** The global hit cap stopped the search; value is the number returned. */
@@ -887,6 +904,9 @@ export interface AyaApi {
   handoverDisplay(ptyId:string):Promise<HandoverDisplay|null>;
   acknowledgeHandoverDisplay(ptyId:string,generation:string,token?:string):Promise<void>;
   ptyWrite(ptyId: string, data: string): Promise<boolean>;
+  /** Types a new pane's first task once its agent is ready; rejects with why it was not typed. */
+  /** Resolves null once the task was typed and sent, else why it was not. */
+  ptyInitialPrompt(projectSlug: string, ptyId: string, prompt: string): Promise<TaskNotTyped | null>;
   ptyResize(ptyId: string, cols: number, rows: number): Promise<void>;
   ptyKill(ptyId: string, action?: "end-remote"): Promise<void>;
   ptyRemoteReconnect(ptyId: string): Promise<boolean>;
@@ -896,6 +916,15 @@ export interface AyaApi {
    *  `cd`, not the cwd Aya spawned it with. null when it can't be read (old
    *  PTY host, dead process, unsupported platform). */
   ptyCwd(ptyId: string): Promise<string | null>;
+  /** Local servers the pane's process started: its descendants listening on TCP ports. [] when unknown. */
+  ptyServers(ptyId: string): Promise<AgentServer[]>;
+  /** SIGTERM (then SIGKILL) one of them; refused unless it still runs under the pane's process. */
+  ptyStopServer(ptyId: string, pid: number): Promise<{ forced: boolean }>;
+  /** The pane's `aya present` artifacts, newest first; kept across restarts. */
+  tuiArtifacts(ptyId: string): Promise<TuiArtifactSummary[]>;
+  /** Opens (or reloads) the artifact's window; refused for another pane's artifact. */
+  openTuiArtifact(ptyId: string, artifactId: string): Promise<void>;
+  onTuiArtifactsChange(handler: (change: TuiArtifactsChange) => void): () => void;
   ptySearch(query: string): Promise<BufferSearchHit[]>;
   /** Experimental harness-aware search: scans the LOCAL Claude Code / Codex
    *  session transcripts for the tab's cwd (history, not terminal output). */
@@ -973,6 +1002,8 @@ export interface AyaApi {
   agentWaiting(): Promise<WaitingPanes>;
   savePresets(presets: Preset[]): Promise<void>;
   scanHarnesses(): Promise<HarnessDef[]>;
+  /** The presets this start merged into their twin (removed id → kept id); absent outside the desktop app. */
+  presetMerges?(): Promise<Record<string, string>>;
 
   listSnippets(): Promise<Snippet[]>;
   saveSnippets(snippets: Snippet[]): Promise<void>;
@@ -1089,6 +1120,15 @@ export interface AyaApi {
     count: number;
     base: string;
   }): Promise<{ created: { path: string; branch: string }[]; errors: string[] }>;
+  /** One worktree + `aya/<name>` branch per name from one base commit
+   *  ("Send to several agents"); each name succeeds or fails on its own. */
+  createFanOutWorktrees(req: { directory: string; base: string; names: string[] }): Promise<{
+    base: string | null;
+    results: ({ name: string; ok: true; path: string; branch: string } | { name: string; ok: false; error: string })[];
+    error?: string;
+  }>;
+  /** A fan-out checkout's diff against its base commit, for Compare. */
+  fanOutDiff(req: { checkout: string; base: string }): Promise<string>;
   worktreeBranchRemovalInfo(req: {
     directory: string;
     path: string;
@@ -1176,6 +1216,8 @@ export interface AyaApi {
   onShortcut(handler: (action: string) => void): () => void;
   onOpenProject(handler: (directory: string) => void): () => void;
   openProjectDone(directory: string): void;
+  /** The page could not open `directory`; a window move waiting on it gives up. */
+  openProjectFailed(directory: string): void;
 
   /** Fired when something outside the app edits one of the watched config files
    *  under ~/.aya/, so the renderer can reload that slice instead of
@@ -1264,7 +1306,7 @@ export interface MachineView {
 }
 
 
-/** A machine as saved, without its status: what Settings > Machines lists. */
+/** A machine as saved, without its status: what Settings > Compute lists. */
 export type Machine = Omit<MachineView, "status">;
 
 

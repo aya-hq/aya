@@ -8,6 +8,7 @@ import {createHash,createHmac} from 'node:crypto';
 import {HostAuthTransfer} from '../dist-electron/pty-host-auth-transfer.js';
 import {HostRedemptionServer,HostRedemptionClient,acceptHostRedemption,redeemHostCapability,AUTH_REDEMPTION_BYTES,AUTH_REDEMPTION_MS} from '../dist-electron/pty-host-auth-redemption.js';
 import {ownerProcessStartIdentity} from '../dist-electron/pty-owner-client.js';
+import { shortTmp } from './helpers/isolate-home.mjs';
 const key=Buffer.alloc(32,7),issuer={pid:101,startIdentity:'10:1'},host={pid:102,startIdentity:'10:2'},recipient={pid:103,startIdentity:'10:3'},nonce='a'.repeat(64);
 function pair(){let mono=0;const transfer=new HostAuthTransfer(key),reservation=transfer.reserve(issuer,'ordinary-quit',nonce,null);transfer.activate(issuer,reservation.attempt);const ticket={format:2,...reservation,nonce,hostPid:host.pid,hostStartIdentity:host.startIdentity};return{transfer,ticket,server:new HostRedemptionServer(transfer,host,recipient,()=>mono),client:new HostRedemptionClient(ticket,host,recipient,()=>mono),setClock:value=>mono=value};}
 test('credential response binds exact ticket/nonces/instance/peers and releases only once',()=>{
@@ -47,7 +48,7 @@ test('closed frame schema and byte caps refuse malformed/RPC input without key r
 async function listening(server,socket){await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(socket,resolve);});}
 async function connect(socket){const s=net.createConnection(socket);await new Promise((resolve,reject)=>{s.once('connect',resolve);s.once('error',reject);});return s;}
 test('real kernel peers: simultaneous distinct processes get exactly one credential recipient',{timeout:12000},async()=>{
- fs.mkdirSync('test-results',{recursive:true});const root=fs.mkdtempSync(path.resolve('test-results/auth-redemption-')),socket=path.join(root,'host.sock');
+ const root=shortTmp('auth-redemption-'),socket=path.join(root,'host.sock');
  const transfer=new HostAuthTransfer(key),reservation=transfer.reserve(issuer,'ordinary-quit',nonce,null),own={pid:process.pid,startIdentity:ownerProcessStartIdentity(process.pid)};transfer.activate(issuer,reservation.attempt);
  const ticket={format:2,...reservation,nonce,hostPid:own.pid,hostStartIdentity:own.startIdentity},children=[],connections=new Set();
  const server=net.createServer(s=>{connections.add(s);s.on('close',()=>connections.delete(s));void acceptHostRedemption(s,transfer,own).catch(()=>{});});
@@ -61,7 +62,7 @@ test('real kernel peers: simultaneous distinct processes get exactly one credent
  }finally{for(const child of children)if(child.exitCode===null)child.kill('SIGKILL');for(const s of connections)s.destroy();await new Promise(resolve=>server.close(resolve));transfer.dispose();fs.rmSync(root,{recursive:true,force:true});}
 });
 test('real socket target mismatch sends no nonce',{timeout:8000},async()=>{
- fs.mkdirSync('test-results',{recursive:true});const root=fs.mkdtempSync(path.resolve('test-results/auth-redemption-refuse-')),socket=path.join(root,'host.sock'),p=pair();let bytes='';const sockets=new Set();
+ const root=shortTmp('auth-redemption-refuse-'),socket=path.join(root,'host.sock'),p=pair();let bytes='';const sockets=new Set();
  const server=net.createServer(s=>{sockets.add(s);s.on('close',()=>sockets.delete(s));s.on('data',b=>bytes+=b);});
  try{
   await listening(server,socket);const s=await connect(socket);
@@ -70,7 +71,7 @@ test('real socket target mismatch sends no nonce',{timeout:8000},async()=>{
  }finally{for(const s of sockets)s.destroy();server.close();p.transfer.dispose();fs.rmSync(root,{recursive:true,force:true});}
 });
 test('pipelined ordinary RPC is refused without a credential or application dispatch',{timeout:8000},async()=>{
- fs.mkdirSync('test-results',{recursive:true});const root=fs.mkdtempSync(path.resolve('test-results/auth-redemption-pipeline-')),socket=path.join(root,'host.sock'),p=pair(),sockets=new Set();
+ const root=shortTmp('auth-redemption-pipeline-'),socket=path.join(root,'host.sock'),p=pair(),sockets=new Set();
  const server=net.createServer(s=>{sockets.add(s);s.on('close',()=>sockets.delete(s));void acceptHostRedemption(s,p.transfer,host,()=>recipient).catch(()=>{});});
  try{
   await listening(server,socket);const s=await connect(socket);let response='';s.on('data',b=>response+=b);
@@ -79,7 +80,7 @@ test('pipelined ordinary RPC is refused without a credential or application disp
  }finally{for(const s of sockets)s.destroy();await new Promise(resolve=>server.close(resolve));p.transfer.dispose();fs.rmSync(root,{recursive:true,force:true});}
 });
 test('lost credential response commits only one recipient and cannot be retried',{timeout:8000},async()=>{
- fs.mkdirSync('test-results',{recursive:true});const root=fs.mkdtempSync(path.resolve('test-results/auth-redemption-lost-')),socket=path.join(root,'host.sock'),p=pair(),sockets=new Set();let dropped=0;
+ const root=shortTmp('auth-redemption-lost-'),socket=path.join(root,'host.sock'),p=pair(),sockets=new Set();let dropped=0;
  const server=net.createServer(s=>{sockets.add(s);s.on('close',()=>sockets.delete(s));s.end=()=>{dropped++;s.destroy();return s;};void acceptHostRedemption(s,p.transfer,host,()=>recipient).catch(()=>{});});
  try{
   await listening(server,socket);const s=await connect(socket);await assert.rejects(redeemHostCapability(s,p.ticket,recipient,()=>host));assert.equal(dropped,1);assert.equal(p.transfer.phase,'claimed');
@@ -92,12 +93,12 @@ test('malformed nonce and a different active attempt also close the one-use wind
  }
 });
 test('fragmented credential response is accepted; oversized request closes promptly',{timeout:8000},async()=>{
- fs.mkdirSync('test-results',{recursive:true});const root=fs.mkdtempSync(path.resolve('test-results/auth-redemption-fragment-')),socket=path.join(root,'host.sock'),p=pair(),sockets=new Set();
+ const root=shortTmp('auth-redemption-fragment-'),socket=path.join(root,'host.sock'),p=pair(),sockets=new Set();
  const server=net.createServer(s=>{sockets.add(s);s.on('close',()=>sockets.delete(s));s.on('error',()=>{});let raw='';s.on('data',b=>{raw+=b;if(!raw.includes('\n'))return;const response=p.server.receive(raw.trim())+'\n';s.write(response.slice(0,20));setImmediate(()=>s.end(response.slice(20)));});});
  try{
   await listening(server,socket);assert.deepEqual(await redeemHostCapability(await connect(socket),p.ticket,recipient,()=>host),key);
  }finally{for(const s of sockets)s.destroy();await new Promise(resolve=>server.close(resolve));p.transfer.dispose();fs.rmSync(root,{recursive:true,force:true});}
- const q=pair(),otherRoot=fs.mkdtempSync(path.resolve('test-results/auth-redemption-oversize-')),otherSocket=path.join(otherRoot,'host.sock'),connections=new Set();
+ const q=pair(),otherRoot=shortTmp('auth-redemption-oversize-'),otherSocket=path.join(otherRoot,'host.sock'),connections=new Set();
  const rejectServer=net.createServer(s=>{connections.add(s);s.on('close',()=>connections.delete(s));void acceptHostRedemption(s,q.transfer,host,()=>recipient).catch(()=>{});});
  try{
   await listening(rejectServer,otherSocket);const s=await connect(otherSocket),start=performance.now(),closed=new Promise(resolve=>s.once('close',resolve));let received='';s.on('data',b=>received+=b);s.write(' '.repeat(1025));await closed;assert.ok(performance.now()-start<1000);assert.equal(received,'');assert.equal(q.transfer.phase,'active');
@@ -105,7 +106,7 @@ test('fragmented credential response is accepted; oversized request closes promp
 });
 test('stalled redemption has a whole exchange deadline on both server and client',{timeout:14000},async()=>{
  await Promise.all(['server','client'].map(async side=>{
-  fs.mkdirSync('test-results',{recursive:true});const root=fs.mkdtempSync(path.resolve('test-results/auth-redemption-stall-')),socket=path.join(root,'host.sock'),p=pair(),sockets=new Set();
+  const root=shortTmp('auth-redemption-stall-'),socket=path.join(root,'host.sock'),p=pair(),sockets=new Set();
   const server=net.createServer(s=>{sockets.add(s);s.on('close',()=>sockets.delete(s));if(side==='server')void acceptHostRedemption(s,p.transfer,host,()=>recipient).catch(()=>{});else s.on('data',()=>{});});
   try{
    await listening(server,socket);const s=await connect(socket),start=performance.now();
@@ -115,7 +116,7 @@ test('stalled redemption has a whole exchange deadline on both server and client
  }));
 });
 test('fragmented maximum-size request is read once before a credential response',{timeout:8000},async()=>{
- fs.mkdirSync('test-results',{recursive:true});const root=fs.mkdtempSync(path.resolve('test-results/auth-redemption-request-')),socket=path.join(root,'host.sock'),p=pair(),sockets=new Set();
+ const root=shortTmp('auth-redemption-request-'),socket=path.join(root,'host.sock'),p=pair(),sockets=new Set();
  const server=net.createServer(s=>{sockets.add(s);s.on('close',()=>sockets.delete(s));void acceptHostRedemption(s,p.transfer,host,()=>recipient).catch(()=>{});});
  try{
   await listening(server,socket);const s=await connect(socket),request=p.client.hello.padEnd(1024,' ')+'\n';let response='';s.on('data',b=>response+=b);const closed=new Promise(resolve=>s.once('close',resolve));
@@ -124,7 +125,7 @@ test('fragmented maximum-size request is read once before a credential response'
  }finally{for(const s of sockets)s.destroy();await new Promise(resolve=>server.close(resolve));p.transfer.dispose();fs.rmSync(root,{recursive:true,force:true});}
 });
 test('a later-chunk RPC after a valid redemption gets no second response or parser',{timeout:8000},async()=>{
- fs.mkdirSync('test-results',{recursive:true});const root=fs.mkdtempSync(path.resolve('test-results/auth-redemption-split-')),socket=path.join(root,'host.sock'),p=pair(),sockets=new Set();let accepted,release,endCalls=0;
+ const root=shortTmp('auth-redemption-split-'),socket=path.join(root,'host.sock'),p=pair(),sockets=new Set();let accepted,release,endCalls=0;
  const server=net.createServer(s=>{accepted=s;sockets.add(s);s.on('close',()=>sockets.delete(s));const end=s.end.bind(s);s.end=(...args)=>{endCalls++;release=()=>end(...args);return s;};void acceptHostRedemption(s,p.transfer,host,()=>recipient).catch(()=>{});});
  try{
   await listening(server,socket);const s=await connect(socket);let response='';s.on('data',b=>response+=b);const closed=new Promise(resolve=>s.once('close',resolve));s.write(p.client.hello+'\n');

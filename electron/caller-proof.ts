@@ -129,7 +129,8 @@ export function unprovenIdentity(
 function unprovenMessage(terminalId: string | undefined, daemon: boolean): string {
   const why = daemon
     ? "it comes from a Codex daemon (restart the pane with --no-daemon)"
-    : "it is another pane's command or a job left running after its tool finished";
+    : "it is another pane's command, a job left running after its tool finished, or an agent session started outside the pane, " +
+      "e.g. in a desktop app (resume that session in this pane's terminal, e.g. claude --resume <session id>)";
   return (
     `the identity of this command (AYA_TERMINAL_ID=${terminalId}) cannot be proven to come from this pane: the command did not run under this pane's process. ` +
     `That happens when ${why}. Run it from the pane's own shell`

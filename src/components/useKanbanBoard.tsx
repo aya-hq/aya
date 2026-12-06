@@ -13,7 +13,6 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent
 } from "react";
-import { guiSupportedAgent } from "../agentPreset";
 import { PRESET_ID_BOARD } from "../preset-ids";
 import type {
   BoardSnapshot,
@@ -25,7 +24,8 @@ import type {
 } from "../types";
 import "./kanban.css";
 import { matchesSearchQuery } from "./kanban-search";
-import { cleanIpcError, parseLabelsInput, readFileAsDataUrl, toggleLabelInDraft, toggleMarkdownTaskItem } from './KanbanCardContent';
+import { parseLabelsInput, readFileAsDataUrl, toggleLabelInDraft, toggleMarkdownTaskItem } from './KanbanCardContent';
+import { ipcMessage } from './use-async-action';
 
 export { extractChecklistProgress, toggleMarkdownTaskItem } from './KanbanCardContent';
 
@@ -268,7 +268,7 @@ export function useKanbanBoard({
       const next = await window.aya.getBoard(terminal.projectSlug);
       setBoard(next);
     } catch (err) {
-      setError(cleanIpcError(err));
+      setError(ipcMessage(err));
     }
   }, [terminal.projectSlug]);
 
@@ -332,7 +332,7 @@ export function useKanbanBoard({
           await loadBoard();
         }
       } catch (err) {
-        setError(cleanIpcError(err));
+        setError(ipcMessage(err));
       }
     },
     [loadBoard],
@@ -559,7 +559,7 @@ export function useKanbanBoard({
         );
       }
     } catch (err) {
-      setError(cleanIpcError(err));
+      setError(ipcMessage(err));
     }
   };
 
@@ -943,7 +943,7 @@ export function useKanbanBoard({
         }
       }
     } catch (err) {
-      setError(cleanIpcError(err));
+      setError(ipcMessage(err));
     }
   };
 
@@ -999,11 +999,8 @@ export function useKanbanBoard({
     }
     return map;
   }, [siblingTerminals]);
-  const launchablePresets = presets.filter(
-    (p) =>
-      p.id !== PRESET_ID_BOARD &&
-      !(p.interfaceMode === "gui" && guiSupportedAgent(p)),
-  );
+  // Every agent can take a task: the pane starts as a terminal and can switch to its Conversation later.
+  const launchablePresets = presets.filter((p) => p.id !== PRESET_ID_BOARD);
 
   const archivedCards = useMemo(
     () => board?.archivedCards ?? [],

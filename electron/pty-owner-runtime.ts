@@ -6,7 +6,7 @@ import { ownerArtifactPaths, PtyOwnerClient, ownerProcessStartIdentity, type Own
 import {settleOwnerSurvivors} from "./pty-owner-survivors";
 import { readProcInfo } from "./pty-host-registry";
 import { OWNER_SOCKET, prepareOwnerDirectory, ownerBinaryHash, readOwnerRecord, ownerRecordIsLive,
-  ownerReaderIsLive, writeOwnerRecord, removeOwnerRecord, type OwnerRecord } from "./pty-owner-registry";
+  ownerReaderIsLive, writeOwnerRecord, removeOwnerRecord, ownerRecordFromEarlierBoot, type OwnerRecord } from "./pty-owner-registry";
 import { MAX_PTY_PANES } from "./pty-pane-limits";
 
 // Main may retain the secret for a replacement JS host. Standalone host/test
@@ -108,7 +108,14 @@ export class OwnerRuntime {
   static async open(): Promise<OwnerRuntime> {
     prepareOwnerDirectory();
     const result = new OwnerRuntime(), artifacts = ownerArtifactPaths();
-    const hash = ownerBinaryHash(artifacts.executable), previous = readOwnerRecord();
+    const hash = ownerBinaryHash(artifacts.executable);
+    let previous = readOwnerRecord();
+    // A record from before a restart of the computer names processes that the restart ended, with every terminal they
+    // held: start fresh instead of keeping "disconnected" panes whose identity can never be verified again.
+    if (previous && !recoveryOwner && ownerRecordFromEarlierBoot(previous)) {
+      removeOwnerRecord(previous);
+      previous = null;
+    }
     if(recoveryOwner && (!previous || previous.pid!==recoveryOwner.pid || previous.startTime!==recoveryOwner.startTime ||
       previous.instanceId!==recoveryOwner.instanceId || previous.binaryHash!==recoveryOwner.binaryHash || hash!==recoveryOwner.binaryHash || !ownerRecordIsLive(previous))) {
       throw new Error("The recorded PTY owner is dead, changed or incompatible; crash recovery kept its inventory");

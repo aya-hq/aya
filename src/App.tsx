@@ -29,6 +29,7 @@ import {
 } from "./project-helpers";
 import { TeamsModal, SearchModal, SettingsModal, UsageDashboard } from "./components/LazyModals";
 import { PaneGrid } from "./components/PaneGrid";
+import { FanOutHost } from "./components/FanOutDialog";
 import { AttentionCenter } from "./components/AttentionCenter";
 
 import { StatusRail } from "./components/StatusRail";
@@ -50,7 +51,7 @@ import { usePtyEventRouter } from "./hooks/usePtyEventRouter";
 import { useStable } from "./hooks/useStableIdentity";
 import { sameArrayItems } from "./stable-identity";
 import { useProjectActions } from "./hooks/useProjectActions";
-import { useOpenQueue, useOpenQueueDrain } from "./hooks/useOpenQueue";
+import { useOpenQueue } from "./hooks/useOpenQueue";
 import { useAppTheme } from "./hooks/useAppTheme";
 import { useConfigReload } from "./hooks/useConfigReload";
 import { EMPTY_SUMMARIES } from "./local-summaries";
@@ -66,6 +67,7 @@ import { useTerminalSounds } from "./hooks/useTerminalSounds";
 import { useAcknowledgeWatchedDone } from "./hooks/useAcknowledgeWatchedDone";
 import { useTeams } from "./hooks/useTeams";
 import { useProjectPersistence, useProjectSessionPersistence } from "./hooks/useProjectPersistence";
+import { usePaneModeSwitch } from "./hooks/usePaneModeSwitch";
 import { useTerminalActions } from "./hooks/useTerminalActions";
 import { useSplitLayout, useSplitLayoutView } from "./hooks/useSplitLayout";
 import { useHarnessScan, useUsagePolling } from "./hooks/useUsagePolling";
@@ -78,7 +80,6 @@ import {
 } from "./storage-keys";
 import { GPU_RELAUNCHED_EVENT } from "./window-events";
 import { uuid } from "./uuid";
-import { guiSupportedAgent } from "./agentPreset";
 import type { ReviewTarget } from "./diff-review";
 import { normalizeSoundOverrides } from "./terminal-sound-prefs";
 import {
@@ -209,6 +210,7 @@ export function App() {
     return unsubscribe;
   }, []);
   const settingsOpenerRef = useRef<HTMLElement | null>(null);
+  const requestSettingsCloseRef = useRef<(() => void) | null>(null);
   const {
     appThemePreference,
     setAppThemePreference,
@@ -321,6 +323,7 @@ export function App() {
     setGithubLinks,
     createWorktreesForProject,
     removeWorktreeForProject,
+    nudgeWorktrees,
     pinCheckout,
   } = useGitStatus({
     projects,
@@ -340,12 +343,9 @@ export function App() {
   const { usageAccounts, codexUsageAccounts, antigravityUsageAccounts, grokUsage, monitoredSessions } =
     useUsagePolling(samePollPayload);
 
-  const { openProjectRef, unsavedOpensRef, unsavedOpensTick, drain: openQueueDrain } =
-    useOpenQueue();
+  const { openProjectRef, unsavedOpensRef, unsavedOpensTick } = useOpenQueue(didBootstrap);
 
   const { foundHarnessCount, harnessScanDone } = useHarnessScan();
-
-  useOpenQueueDrain({ didBootstrap, ...openQueueDrain });
 
   const {
     isFullScreen,
@@ -672,6 +672,9 @@ export function App() {
     appendProjectEvent,
     persistProject,
   });
+  const { switchToConversation, completeSwitchToTerminal, requestPaneModeSwitch } = usePaneModeSwitch({
+    terminalsRef, projectsRef, presetsRef, setTerminals, appendProjectEvent,
+  });
 
   const selectTerminalFromSidebar = useCallback(
     (id: string) => {
@@ -813,17 +816,27 @@ export function App() {
   );
   const resumePanes = useStable(resumePanesNext, samePollPayload);
   // Once two panes of an agent have shared a folder, neither may ever "continue
-  // the latest" there again, even after the other is closed.
+  // the latest" there again, even after the other is closed. Keyed on the
+  // sharing panes whose terminal still lacks the mark, not on resumePanes alone:
+  // at startup the panes come from the project's tabs a render before their
+  // terminals are hydrated, and that hydration leaves resumePanes unchanged, so
+  // a mark tried that early would find nothing to set and never be tried again.
+  const sharingPanes = useMemo(() => sharingPaneIds(resumePanes), [resumePanes]);
+  const unlatchedPanes = [...sharingPanes]
+    .filter((id) => terminals[id] && !terminals[id].sharedDir)
+    .sort()
+    .join("\n");
   useEffect(() => {
-    const sharing = sharingPaneIds(resumePanes);
+    if (!unlatchedPanes) return;
+    const ids = new Set(unlatchedPanes.split("\n"));
     setTerminals((prev) => {
-      const marked = Object.values(prev).filter((t) => sharing.has(t.id) && !t.sharedDir);
+      const marked = Object.values(prev).filter((t) => ids.has(t.id) && !t.sharedDir);
       if (marked.length === 0) return prev;
       const next = { ...prev };
       for (const t of marked) next[t.id] = { ...t, sharedDir: true as const };
       return next;
     });
-  }, [resumePanes]);
+  }, [unlatchedPanes]);
   // The derived collections below are memoized: App re-renders on every poll
   // tick and PTY status flip, and rebuilding these arrays/Sets/records each time
   // both wastes O(terminals) work several times over AND hands children fresh
@@ -1104,7 +1117,7 @@ export function App() {
           setShowTeams(false);
           if (activeProject) onTeamsWindowClosed(activeProject.slug);
         } else if (showUsage) setShowUsage(false);
-        else if (showSettings) closeSettings();
+        else if (showSettings) requestSettingsCloseRef.current?.();
         return;
       }
       // Through the refs, not render state: a burst of closes must each act on
@@ -1140,7 +1153,7 @@ export function App() {
       if (!chromeBlocked) setShowSearch(true);
     },
     openSettings: () => {
-      if (!chromeBlocked) openSettings();
+      if (!chromeBlocked && !showSettings) openSettings();
     },
     // Navigation is a pick even when it lands on the held pane (one tab left, edge of a split).
     prevTab: () => {
@@ -1161,6 +1174,10 @@ export function App() {
     findInPane: () => {
       if (anyOverlayOpen) return;
       if (activeTabId) setFindInPaneFor(activeTabId);
+    },
+    togglePaneMode: () => {
+      if (anyOverlayOpen) return;
+      requestPaneModeSwitch(activeTabId);
     },
     focusPane: (direction) => {
       if (anyOverlayOpen) return;
@@ -1228,14 +1245,15 @@ export function App() {
   const startWorktrees = useCallback<NonNullable<React.ComponentProps<typeof Sidebar>['onStartWorktrees']>>((projectId, preset, checkouts, prompt) => {
     for (const checkout of checkouts) launchTerminal(preset, checkout.path, undefined, prompt, projectId);
   }, [launchTerminal]);
+  const launchFanOutPane = useCallback((preset: Preset, cwd: string, projectSlug: string, terminalId: string) =>
+    !!launchTerminal(preset, cwd, undefined, undefined, projectSlug, terminalId, undefined, "gui"), [launchTerminal]);
   const startCardInNewPane = useCallback(async (preset: Preset, cardId: string, projectSlug: string, cwd?: string) => {
-    if (preset.interfaceMode === "gui" && guiSupportedAgent(preset)) throw new Error("Board task startup is available for terminal presets.");
     const paneId = uuid();
     const { board, previous } = await window.aya.reserveBoardCardStart({ projectSlug, cardId, paneId, paneName: defaultTabName(preset) });
     const card = board.cards.find(c => c.id === cardId)!;
     const launched = launchTerminal(preset, cwd, undefined, undefined, projectSlug, paneId, {
       cardId, since: card.claim!.since, previousColumn: previous.columnId, previousAssignee: previous.assignee,
-    });
+    }, "terminal");  // A board task is typed into the agent's terminal; the pane can switch to its Conversation later.
     if (!launched) {
       await window.aya.cancelBoardCardStart({ projectSlug, cardId, paneId, claimSince: card.claim!.since,
         previousColumn: previous.columnId, previousAssignee: previous.assignee });
@@ -1323,6 +1341,8 @@ export function App() {
             onCreateWorktrees={createWorktreesForProject}
             onFocusTerminal={selectTerminalFromSidebar}
             onSplitBesideTerminal={splitEnabled ? splitBesideTerminal : undefined}
+            onSwitchToConversation={switchToConversation}
+            onSwitchToTerminal={completeSwitchToTerminal}
           />
         );
         const sidebarNode = (
@@ -1547,6 +1567,7 @@ export function App() {
           }}
         />
       )}
+      <FanOutHost projects={projects} activeProjectId={activeProjectId} presets={activePresets} launch={launchFanOutPane} onWorktreesChanged={nudgeWorktrees} onOpenChange={setWorktreeDialogOpen} />
       {showSearch && (
         <SearchModal
           projects={projects}
@@ -1686,6 +1707,7 @@ export function App() {
           initialTab={settingsInitialTab}
           onRestartPtyHost={restartPtyHost}
           onClose={closeSettings}
+          requestCloseRef={requestSettingsCloseRef}
           onSave={onSavePresets}
           onSaveSnippets={onSaveSnippets}
           onSaveThemes={onSaveThemes}

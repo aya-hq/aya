@@ -3,7 +3,7 @@ import { useCallback,useEffect,useRef,useState } from "react";
 import { cancelPendingTerminalAttach } from "../pending-terminal-attach";
 import { PRESET_ID_BOARD,PRESET_ID_SHELL } from "../preset-ids";
 import { defaultTabName,findProject,remoteTerminalCommand } from "../project-helpers";
-import { clearedTerminalStatus } from "../pty-event-reducer";
+import { clearedTerminalStatus, restartResumes } from "../pty-event-reducer";
 import { clearMountDecision,forgetSpawn,releaseSpawn,wasSpawned } from "../spawnSession";
 import {
 	assignTerminal,
@@ -12,6 +12,7 @@ import {
 	projectSplitTree,
 	resolveActiveLeafId,
 } from "../split-tree";
+import { initialPaneMode,paneCanSwitchMode,type PaneMode } from "../pane-mode";
 import { nextActiveTerminalId,projectLaunchCwd,shellPresetForTab } from "../terminal-actions";
 import { terminalKillRefusal } from "../terminal-kill-refusal";
 import { BUILTIN_BOARD,getPreset,type Preset,type ProjectConfig,type ProjectEvent,type TerminalState,type WorkingTab } from "../types";
@@ -81,6 +82,8 @@ export function useTerminalActions({
       targetProjectId?: string,
       terminalId?: string,
       initialBoardCard?: TerminalState["initialBoardCard"],
+      /** Terminal or Conversation, for an agent with both; default: the preset's "Opens as". */
+      mode?: PaneMode,
     ): TerminalState | null => {
       const slug = targetProjectId ?? activeProjectIdRef.current;
       if (!slug) return null;
@@ -118,6 +121,7 @@ export function useTerminalActions({
         ...(initialPrompt ? { initialPrompt } : {}),
         ...(initialBoardCard ? { initialBoardCard } : {}),
         ...(sshTarget ? { sshTarget } : {}),
+        ...(paneCanSwitchMode(preset, !!project.remote) && !sshTarget ? { interfaceMode: mode ?? initialPaneMode(preset, false) } : {}),
       };
       const nextTerminals = { ...terminalsRef.current, [id]: term };
       terminalsRef.current = nextTerminals;
@@ -453,7 +457,7 @@ export function useTerminalActions({
           spawnFailure: undefined,
           stopped: undefined,
           disconnected: undefined, remoteDisconnected: undefined, remoteReplayTruncated: undefined, disconnectedReason:undefined, recoveryGeneration:undefined, recoveryNotice:undefined, recoveryScreenUnknown:undefined, recoveryBlocked:undefined,recoveryRetryable:undefined,
-          restored: t.restored || hadSession,
+          restored: restartResumes(t, hadSession), resumeOnSwitch: undefined, freshRestart: undefined,
         },
       };
     });
@@ -543,7 +547,7 @@ export function useTerminalActions({
           spawnFailure: undefined,
           stopped: undefined,
           disconnected: undefined, remoteDisconnected: undefined, remoteReplayTruncated: undefined, disconnectedReason:undefined, recoveryGeneration:undefined, recoveryNotice:undefined, recoveryScreenUnknown:undefined, recoveryBlocked:undefined,recoveryRetryable:undefined,
-          restored: cur.restored || hadSession,
+          restored: restartResumes(cur, hadSession), resumeOnSwitch: undefined, freshRestart: undefined,
         },
       };
     });

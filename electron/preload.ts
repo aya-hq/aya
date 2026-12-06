@@ -5,6 +5,7 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import { createOpenProjectBuffer } from "./open-project-buffer";
 import { installPromptAttachmentGestures } from "./prompt-attachment-gestures";
+import type { GuiBridge } from "../shared/gui-actions.cjs";
 const E2E_HEADLESS_UI_ACTIVE_ENV = "AYA_E2E_HEADLESS_UI_ACTIVE";
 
 import type {
@@ -14,6 +15,7 @@ import type {
   PaneChangeRequest,
   PtyEvent,
   TeamOpenPanesRequest,
+  TuiArtifactsChange,
   UpdateStatus,
 } from "./types";
 
@@ -82,6 +84,7 @@ const api: AyaApi = {
   acknowledgeHandoverDisplay: (id,generation,token)=>ipcRenderer.invoke("pty-checkpoint:display-ack",id,generation,token),
   ptySpawn: (req) => ipcRenderer.invoke("pty:spawn", req),
   ptyWrite: (ptyId, data) => ipcRenderer.invoke("pty:write", ptyId, data),
+  ptyInitialPrompt: (projectSlug, ptyId, prompt) => ipcRenderer.invoke("pty:initial-prompt", projectSlug, ptyId, prompt),
   ptyResize: (ptyId, cols, rows) =>
     ipcRenderer.invoke("pty:resize", ptyId, cols, rows),
   ptyKill: (ptyId, action) => ipcRenderer.invoke("pty:kill", ptyId, action),
@@ -89,6 +92,15 @@ const api: AyaApi = {
   e2eDropRemoteBridge: (ptyId) => ipcRenderer.invoke("e2e:remote-drop-bridge", ptyId),
   ptyBuffer: (ptyId) => ipcRenderer.invoke("pty:buffer", ptyId),
   ptyCwd: (ptyId) => ipcRenderer.invoke("pty:cwd", ptyId),
+  ptyServers: (ptyId) => ipcRenderer.invoke("pty:servers", ptyId, "list"),
+  ptyStopServer: (ptyId, pid) => ipcRenderer.invoke("pty:servers", ptyId, "stop", pid),
+  tuiArtifacts: (ptyId) => ipcRenderer.invoke("tui-artifacts:list", ptyId),
+  openTuiArtifact: (ptyId, artifactId) => ipcRenderer.invoke("tui-artifacts:open", ptyId, artifactId),
+  onTuiArtifactsChange: (handler) => {
+    const listener = (_e: unknown, change: TuiArtifactsChange) => handler(change);
+    ipcRenderer.on("tui-artifacts:changed", listener);
+    return () => ipcRenderer.removeListener("tui-artifacts:changed", listener);
+  },
   ptySearch: (query) => ipcRenderer.invoke("pty:search", query),
   harnessSearch: (req, requestId, paneId) => ipcRenderer.invoke("harness:search", req, requestId, paneId),
   harnessSearchCancel: (requestId, paneId) => ipcRenderer.invoke("harness:search-cancel", requestId, paneId),
@@ -148,6 +160,7 @@ const api: AyaApi = {
   agentWaiting: () => ipcRenderer.invoke("agent:waiting"),
   savePresets: (presets) => ipcRenderer.invoke("presets:save", presets),
   scanHarnesses: () => ipcRenderer.invoke("presets:scan-harnesses"),
+  presetMerges: () => ipcRenderer.invoke("presets:merged"),
 
   listSnippets: () => ipcRenderer.invoke("snippets:list"),
   saveSnippets: (snippets) => ipcRenderer.invoke("snippets:save", snippets),
@@ -257,6 +270,8 @@ const api: AyaApi = {
   sendCiFailure: (req) => ipcRenderer.invoke("git-checks:send", req),
   createWorktree: (req) => ipcRenderer.invoke("env:git-worktree-add", req),
   createWorktreeBatch: (req) => ipcRenderer.invoke("env:git-worktree-batch-add", req),
+  createFanOutWorktrees: (req) => ipcRenderer.invoke("fan-out:create-worktrees", req),
+  fanOutDiff: (req) => ipcRenderer.invoke("fan-out:diff", req),
   worktreeBranchRemovalInfo: (req) => ipcRenderer.invoke("env:git-worktree-removal-info", req),
   removeWorktreeAndBranch: (req) => ipcRenderer.invoke("env:git-worktree-remove-with-branch", req),
   removeWorktree: (req) => ipcRenderer.invoke("env:git-worktree-remove", req),
@@ -348,6 +363,7 @@ const api: AyaApi = {
 
   onOpenProject: (handler) => openProjects.subscribe(handler),
   openProjectDone: (directory) => ipcRenderer.send("open-project:done", directory),
+  openProjectFailed: (directory) => ipcRenderer.send("open-project:failed", directory),
 
   webStatus: () => ipcRenderer.invoke("web:status"),
   configureWeb: (req) => ipcRenderer.invoke("web:configure", req),
@@ -357,7 +373,7 @@ const api: AyaApi = {
 contextBridge.exposeInMainWorld("aya", api);
 
 contextBridge.exposeInMainWorld('ayaGui', {
-  invoke: (id: string, action: string, value?: unknown) => ipcRenderer.invoke('codex-gui', id, action, value),
+  invoke: ((id, action, ...value) => ipcRenderer.invoke('codex-gui', id, action, ...value)) satisfies GuiBridge['invoke'],
   onEvent: (id: string, callback: (value: unknown) => void) => {
     const handler = (_event: unknown, panel: string, value: unknown) => { if (panel === id) callback(value); };
     ipcRenderer.on('codex-gui:event', handler);

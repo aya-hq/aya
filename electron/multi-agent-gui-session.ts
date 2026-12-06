@@ -1,7 +1,9 @@
 import { GuiProtocolWriter } from './gui-protocol-writer';
-import { GuiJsonLines } from './gui-json-lines';
+import { GuiJsonLines, skipMalformedLine } from './gui-json-lines';
 import { claudeChromeCommand } from './claude-chrome';
+import { TaskOutputTail, claudeTaskOutputRoot } from './gui-task-output-tail';
 import { formatClaudeUsage } from './claude-usage';
+import { ClaudeUsageLimitTracker, claudeLimitMessage } from './gui-usage-limit';
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { realpath, stat, readFile, mkdir, writeFile } from 'node:fs/promises';
 import * as path from 'node:path';
@@ -11,9 +13,12 @@ import { promisify } from 'node:util';
 import { AYA_HOME } from './paths';
 import { PROGRESS_TOOL, progressUpdate } from './gui-progress';
 import { PRESENT_TOOL, OPEN_ARTIFACT_TOOL, presentArtifact, workspaceImage } from './gui-artifact-tools';
+import { claudeContextUsage, claudeSkills, cleanPromptSuggestion, type GuiSkill } from './gui-composer-assist';
 import type { CodexGuiSession } from './codex-gui-session';
 import type { GuiProgress } from '../shared/gui-progress';
 import type { GuiArtifact, GuiEvent } from '../shared/codex-gui';
+import { claudeDeclineMessage, claudePermissionMode, fromClaudePermissionMode, guiPermissionModeLabel, pendingApprovalsNotice, type GuiPermissionMode } from '../shared/gui-permission-mode.cjs';
+import { insideDirectory, type EditSendInfo, type EditTarget } from './gui-edit-from-here';
 
 const execFileAsync = promisify(execFile);
 const object = (value: unknown): Record<string, unknown> =>
@@ -26,6 +31,7 @@ export type GuiSessionInstance = Pick<
   CodexGuiSession,
   | 'cwd'
   | 'running'
+  | 'pid'
   | 'connect'
   | 'restoreProgress'
   | 'restoreArtifacts'
@@ -36,7 +42,11 @@ export type GuiSessionInstance = Pick<
   | 'interrupt'
   | 'respond'
   | 'close'
-> & Partial<Pick<CodexGuiSession, 'listConversations' | 'readConversation'>>;
+> & Partial<Pick<CodexGuiSession, 'listConversations' | 'readConversation' | 'stopSubagent' | 'setPermissionMode' | 'checkEditFromHere' | 'editFromHere' | 'skills' | 'setPromptSuggestions'>> & {
+  /** Files a Claude checkpoint rewind would restore, or null when it cannot. */
+  previewFileRewind?(target: EditTarget): Promise<string[] | null>;
+  rewindFiles?(target: EditTarget): Promise<void>;
+};
 
 const STRIPPED_AYA_ENV = [
   'ELECTRON_RUN_AS_NODE',
@@ -50,7 +60,7 @@ const STRIPPED_AYA_ENV = [
 ] as const;
 
 export function buildGuiDeveloperInstructions(agentName: string): string {
-  return `You are displayed inside Aya GUI, a local graphical frontend for ${agentName}. Respond in the user’s language. You own the normal ${agentName} tool loop, context and sandbox. Use Markdown freely. Messages support syntax-highlighted fenced code blocks (include the language), inline images with ![description](workspace-relative-or-absolute-path) or base64 data image URLs, and Mermaid fenced blocks for diagrams and charts (flowchart, sequenceDiagram, pie, xychart-beta). Prefer these inline formats for visuals that belong in the conversation; no artifact tool is needed. Local images must be inside the selected workspace (PNG/JPEG/WebP/GIF/SVG, up to 8 MiB); remote image URLs are not loaded. Use aya_present for standalone artifacts, metrics and interactive HTML. Set open=true when you want to show a newly created artifact immediately; use aya_open_artifact with its returned artifactId to reopen an existing one. Use HTML widgets for interactive visuals, forms, charts and mockups; use local PNG/JPEG/WebP/SVG files for graphics. Widgets are self-contained and cannot access the network or files. Widget row clicks arrive as user follow-ups. For measurable tasks use aya_progress with a label, actual completed units, total units and optional stage detail. Reuse its returned progressId for updates instead of creating new bars. Do not invent progress for tasks without measurable units. Do not start subagents unless the user requests delegation.`;
+  return `You are displayed inside Aya GUI, a local graphical frontend for ${agentName}. Respond in the user’s language. You own the normal ${agentName} tool loop, context and sandbox. Use Markdown freely. Messages support syntax-highlighted fenced code blocks (include the language), inline images with ![description](workspace-relative-or-absolute-path) or base64 data image URLs, and Mermaid fenced blocks for diagrams and charts (flowchart, sequenceDiagram, pie, xychart-beta). Prefer these inline formats for visuals that belong in the conversation; no artifact tool is needed. Never draw charts, tables or diagrams as ASCII art. Local images must be inside the selected workspace (PNG/JPEG/WebP/GIF/SVG, up to 8 MiB); remote image URLs are not loaded. Use aya_present for standalone artifacts, metrics and interactive HTML. Set open=true when you want to show a newly created artifact immediately; use aya_open_artifact with its returned artifactId to reopen an existing one. Use HTML widgets for interactive visuals, forms, charts and mockups; use local PNG/JPEG/WebP/SVG files for graphics. Widgets are self-contained and cannot access the network or files. Widget row clicks arrive as user follow-ups. For measurable tasks use aya_progress with a label, actual completed units, total units and optional stage detail. Reuse its returned progressId for updates instead of creating new bars. Do not invent progress for tasks without measurable units. Do not start subagents unless the user requests delegation.`;
 }
 
 async function encodeImageAttachment(file: string): Promise<{ data: string; mimeType: string }> {
@@ -78,7 +88,7 @@ abstract class BaseManagedGuiSession implements GuiSessionInstance {
     {
       method: string;
       params: Record<string, unknown>;
-      resolve?: (value: { decision?: 'accept' | 'decline'; answers?: Record<string, string> }) => void;
+      resolve?: (value: { decision?: 'accept' | 'decline'; answers?: Record<string, string>; note?: string }) => void;
     }
   >();
   protected artifactIds = new Set<string>();
@@ -93,6 +103,7 @@ abstract class BaseManagedGuiSession implements GuiSessionInstance {
   protected clearTurnRequests() {
     for (const [id, request] of this.requests) if (!text(request.params.subagent)) this.requests.delete(id);
   }
+  get pid() { return this.child?.pid; }
   protected closing = false;
   protected stderr = '';
   cwd = '';
@@ -230,7 +241,7 @@ abstract class BaseManagedGuiSession implements GuiSessionInstance {
 
   async respond(
     id: string | number,
-    value: { decision?: 'accept' | 'decline'; answers?: Record<string, string> },
+    value: { decision?: 'accept' | 'decline'; answers?: Record<string, string>; note?: string },
   ) {
     const request = this.requests.get(id);
     if (!request) throw Error('This request has already ended');
@@ -250,6 +261,10 @@ abstract class BaseManagedGuiSession implements GuiSessionInstance {
     const child = this.child;
     this.child = null;
     this.failSession('Session closed');
+    this.terminate(child);
+  }
+
+  protected terminate(child: ChildProcessWithoutNullStreams | null) {
     if (child?.pid) {
       try {
         process.kill(-child.pid, 'SIGTERM');
@@ -275,14 +290,15 @@ abstract class BaseManagedGuiSession implements GuiSessionInstance {
     configDir?: string,
     resumeThreadId?: string,
     unsafeMode?: boolean,
-  ): Promise<{ threadId: string; model: string }>;
+    permissionMode?: GuiPermissionMode,
+  ): Promise<{ threadId: string; model: string; permissionMode?: GuiPermissionMode }>;
   abstract command(name: string, argument: string): Promise<Record<string, unknown>>;
   abstract models(): Promise<Record<string, unknown>>;
   abstract steer(prompt: string): Promise<Record<string, unknown>>;
   abstract send(
     prompt: string,
     options?: { model?: string; effort?: string; images?: string[] },
-  ): Promise<void>;
+  ): Promise<EditSendInfo | void>;
   abstract interrupt(): Promise<void>;
 }
 
@@ -468,7 +484,7 @@ export class PiGuiSession extends BaseManagedGuiSession {
       this.stderr = (this.stderr + String(data)).slice(-4000);
     });
     this.child.stdout.setEncoding('utf8');
-    const frames = new GuiJsonLines();
+    const frames = new GuiJsonLines(undefined, skipMalformedLine(this.agentLabel));
     this.child.stdout.on('data', data => {
       try {
         frames.push(String(data), message => {
@@ -831,6 +847,7 @@ export class PiGuiSession extends BaseManagedGuiSession {
 
 /** Claude Code's subagent tool: `Agent`, called `Task` in older versions. */
 const CLAUDE_AGENT_TOOLS = new Set(['Agent', 'Task']);
+const CLAUDE_EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 
 interface ClaudeSubagent {
   /** Claude's agent ID (`task_id`; `agent_id` in the agent's permission requests). */
@@ -870,6 +887,20 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
   private chromeCommandPending = false;
   /** Subagents started with the Agent tool, by that tool call's ID. Reported as Codex `collabAgentToolCall` items. */
   private agents = new Map<string, ClaudeSubagent>();
+  /** Live output of the shell commands subagents run, by Claude's shell task ID. */
+  private taskTails = new Map<string, { agentId: string; tail: TaskOutputTail }>();
+  private claudeEnv: NodeJS.ProcessEnv = {};
+  /** The usage limits Claude reported during the current turn. */
+  private usageLimits = new ClaudeUsageLimitTracker();
+  /** Tool calls of the current turn still waiting for their result, so a failed one can be reported as failed. */
+  private openTools = new Map<string, Record<string, unknown>>();
+  private permissionMode: GuiPermissionMode = 'supervised';
+  /** The transcript head: uuid of the last top-level assistant message, the cut point for --resume-session-at. */
+  private lastAssistantUuid = '';
+  private launchOptions: { configDir?: string; unsafeMode: boolean; model: string; permissionMode?: GuiPermissionMode } = { unsafeMode: false, model: '' };
+  private promptSuggestions = false;
+  private skillList: GuiSkill[] = [];
+  private contextUsagePending = false;
 
   constructor(
     emit: (event: GuiEvent) => void,
@@ -920,6 +951,8 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
     this.pendingControl.clear();
     this.requests.clear();
     this.agents.clear();
+    for (const { tail } of this.taskTails.values()) tail.dispose();
+    this.taskTails.clear();
     this.busy = false;
     this.turnId = null;
     if (!this.closing) this.emit({ method: 'aya/disconnected', params: { message } });
@@ -929,10 +962,12 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
   private beginTurn() {
     this.busy = true;
     this.turnId = `turn-${++this.nextId}`;
-    this.currentItemId = `msg-${this.nextId}`;
+    this.currentItemId = `msg-${randomUUID()}`;
     this.currentAssistantText = '';
     this.handledQuestionToolIds.clear();
     this.pendingAssistantQuestions = null;
+    this.usageLimits.reset();
+    this.openTools.clear();
   }
 
   /** Claude starts a turn by itself when a background subagent reports back. Without its own turn, its answer would
@@ -967,10 +1002,11 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
     });
   }
 
-  private agentOutput(id: string, line: string) {
+  /** Appends to a subagent's output: a line of progress, or (`raw`) what its command printed. */
+  private agentOutput(id: string, line: string, raw = false) {
     const agent = this.agents.get(id);
     if (!agent || agent.done || !line) return;
-    const delta = (agent.output ? '\n' : '') + line;
+    const delta = (!raw && agent.output && !agent.output.endsWith('\n') ? '\n' : '') + line;
     agent.output = (agent.output + delta).slice(-100000);
     this.emit({ method: 'item/commandExecution/outputDelta', params: { itemId: id, delta } });
   }
@@ -978,9 +1014,52 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
   private finishAgent(id: string, status: string, report: string) {
     const agent = this.agents.get(id);
     if (!agent || agent.done) return;
-    if (report.trim()) agent.output = (agent.output ? `${agent.output}\n\n${report.trim()}` : report.trim()).slice(-100000);
+    for (const [taskId, entry] of this.taskTails) if (entry.agentId === id) { entry.tail.dispose(); this.taskTails.delete(taskId); }
+    if (report.trim()) agent.output = (agent.output ? `${agent.output}${agent.output.endsWith('\n') ? '\n' : '\n\n'}${report.trim()}` : report.trim()).slice(-100000);
     agent.done = true;
+    // A stopped subagent's questions and approvals have no one waiting for them any more.
+    for (const [requestId, request] of this.requests) {
+      if (agent.taskId && request.params.subagentTaskId === agent.taskId) { this.requests.delete(requestId); this.emit({ method: 'aya/requestResolved', params: { id: requestId } }); }
+    }
     this.reportAgent(id, 'item/completed', status);
+    // The finished row has its output; only the last 100 finished agents are kept, without it, for late events.
+    agent.output = '';
+    for (const [agentId, entry] of this.agents) { if (this.agents.size <= 100) break; if (entry.done) this.agents.delete(agentId); }
+  }
+
+  /** Streams what a shell command a subagent runs prints, from the file Claude writes it to. */
+  private tailSubagentTask(agentId: string, message: Record<string, unknown>) {
+    const taskId = text(message.task_id);
+    const root = claudeTaskOutputRoot(this.claudeEnv, this.cwd);
+    if (!taskId || this.taskTails.has(taskId) || (!root && !text(message.output_file))) return;
+    let first = true;
+    const tail = new TaskOutputTail({
+      ...(text(message.output_file) ? { file: text(message.output_file) } : {}),
+      ...(root ? { root } : {}),
+      cwd: this.cwd,
+      sessionId: text(message.session_id) || this.threadId,
+      taskId,
+      onChunk: chunk => {
+        const output = this.agents.get(agentId)?.output || '';
+        this.agentOutput(agentId, (first && output && !output.endsWith('\n') ? '\n' : '') + chunk, true);
+        first = false;
+      },
+    });
+    this.taskTails.set(taskId, { agentId, tail });
+  }
+
+  /** Stops one subagent; Claude reports it stopped and may then continue by itself. */
+  async stopSubagent(id: string) {
+    const agent = this.agents.get(id);
+    if (!agent || agent.done) return;
+    if (!agent.taskId) throw Error('This subagent has not started yet');
+    try { await this.controlRequest('stop_task', { task_id: agent.taskId }, 15000); }
+    catch (error) {
+      // It finished while the stop was on its way: its own report ends the row.
+      if (agent.done || /not running|no task found/i.test(error instanceof Error ? error.message : String(error))) return;
+      throw error;
+    }
+    this.finishAgent(id, 'interrupted', '');
   }
 
   /** "Subagent: Read the config" for an approval or question a subagent asks; empty for the main agent. */
@@ -992,11 +1071,19 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
     return 'A subagent';
   }
 
-  async connect(cwd: string, model: string, configDir?: string, resumeThreadId?: string, unsafeMode = false) {
+  async connect(cwd: string, model: string, configDir?: string, resumeThreadId?: string, unsafeMode = false, permissionMode?: GuiPermissionMode) {
     if (this.child) throw Error('Start a new window for a separate session');
     this.cwd = await realpath(cwd);
     if (!(await stat(this.cwd)).isDirectory()) throw Error('Workspace must be a directory');
     this.threadId = resumeThreadId || randomUUID();
+    this.launchOptions = { configDir, unsafeMode, model, permissionMode };
+    return this.launch(resumeThreadId ? ['--resume', resumeThreadId] : ['--session-id', this.threadId]);
+  }
+
+  private async launch(sessionArgs: string[]) {
+    const { configDir, unsafeMode, model, permissionMode } = this.launchOptions;
+    // Full access needs bypassPermissions, which Claude only allows mid-session when launched with the allow flag.
+    const fullAccess = permissionMode ? permissionMode === 'full-access' : unsafeMode;
     const args = [...(this.customArgs ?? [
       '--output-format',
       'stream-json',
@@ -1006,46 +1093,54 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
       '--include-partial-messages',
       '--permission-prompt-tool=stdio',
       '--chrome',
-      ...(resumeThreadId ? ['--resume', resumeThreadId] : ['--session-id', this.threadId]),
-    ]), ...(unsafeMode ? ['--dangerously-skip-permissions'] : [])];
+      ...sessionArgs,
+    ]), ...(fullAccess ? ['--dangerously-skip-permissions'] : ['--allow-dangerously-skip-permissions'])];
     // Explicitly setting even ~/.claude changes Claude's macOS Keychain account.
     // Match the terminal preset: only override the environment for a custom directory.
     const claudeDir = configDir?.trim().replace(/^(?:~|\$HOME)(?=\/|$)/, homedir());
     const customDir = claudeDir && path.resolve(claudeDir) !== path.join(homedir(), '.claude');
-    const env = this.cleanEnv(customDir ? { CLAUDE_CONFIG_DIR: claudeDir } : {});
-    this.child = spawn(this.executable, args, {
+    // File checkpoints let "Edit from here" restore what Claude's edit tools changed (rewind_files).
+    const env = this.cleanEnv({ CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: 'true', ...(customDir ? { CLAUDE_CONFIG_DIR: claudeDir } : {}) });
+    this.claudeEnv = env;
+    const child = spawn(this.executable, args, {
       cwd: this.cwd,
       env,
       detached: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
-    this.child.stdin.on('error', () => {});
-    this.writer = new GuiProtocolWriter(this.child.stdin, this.agentLabel, message => { this.failSession(message); this.close(); });
-    this.child.stderr.on('data', (data) => {
+    this.child = child;
+    child.stdin.on('error', () => {});
+    this.writer = new GuiProtocolWriter(child.stdin, this.agentLabel, message => { if (this.child !== child) return; this.failSession(message); this.close(); });
+    child.stderr.on('data', (data) => {
       this.stderr = (this.stderr + String(data)).slice(-4000);
     });
-    this.child.stdout.setEncoding('utf8');
-    const frames = new GuiJsonLines();
-    this.child.stdout.on('data', data => {
+    child.stdout.setEncoding('utf8');
+    const frames = new GuiJsonLines(undefined, skipMalformedLine(this.agentLabel));
+    child.stdout.on('data', data => {
+      if (this.child !== child) return;
       try {
         frames.push(String(data), message => {
-          void this.receive(message).catch(error => { this.failSession(String(error)); this.close(); });
+          // A reply still on its way from a Claude that Edit from here replaced must not end the new one.
+          void this.receive(message).catch(error => { if (this.child !== child) return; this.failSession(String(error)); this.close(); });
         });
       } catch (error) {
         this.failSession(`Claude: ${error instanceof Error ? error.message : String(error)}`);
         this.close();
       }
     });
-    this.child.once('error', (error) => this.failSession(`Cannot start Claude: ${error.message}`));
-    this.child.once('exit', (code) =>
-      this.failSession(`Claude stopped (${code ?? 'signal'}). ${this.stderr}`),
-    );
+    child.once('error', (error) => { if (this.child === child) this.failSession(`Cannot start Claude: ${error.message}`); });
+    child.once('exit', (code) => {
+      if (this.child === child) this.failSession(`Claude stopped (${code ?? 'signal'}). ${this.stderr}`);
+    });
     try {
       const initRes = await this.controlRequest('initialize', {
         sdkMcpServers: ['aya'],
         appendSystemPrompt: buildGuiDeveloperInstructions('Claude'),
+        promptSuggestions: this.promptSuggestions,
       });
       const responseObj = object(initRes.response);
+      this.skillList = claudeSkills(responseObj.commands);
+      void this.refreshContextUsage();
       if (Array.isArray(responseObj.models)) {
         this.cachedModels = (responseObj.models as unknown[]).map((raw) => {
           const m = object(raw);
@@ -1066,12 +1161,20 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
       if (text(responseObj.session_id)) {
         this.threadId = text(responseObj.session_id);
       }
+      // A pane with no choice yet keeps the mode Claude starts in, which its settings may set.
+      this.permissionMode = fromClaudePermissionMode(responseObj.current_permission_mode) ?? (fullAccess ? 'full-access' : 'supervised');
+      if (permissionMode && permissionMode !== this.permissionMode) {
+        try { await this.setPermissionMode(permissionMode); }
+        catch (error) {
+          this.emit({ method: 'aya/notice', params: { message: `Claude could not switch to ${guiPermissionModeLabel(permissionMode)}: ${error instanceof Error ? error.message : String(error)}. This conversation uses ${guiPermissionModeLabel(this.permissionMode)}.` } });
+        }
+      }
       const activeModel =
         text(responseObj.model) ||
         text(this.cachedModels[0]?.model) ||
         model ||
         'Claude default';
-      return { threadId: this.threadId, model: activeModel };
+      return { threadId: this.threadId, model: activeModel, permissionMode: this.permissionMode };
     } catch (error) {
       this.close();
       throw error;
@@ -1080,6 +1183,37 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
 
   async models() {
     return { data: this.cachedModels };
+  }
+
+  /** Takes effect at once, even mid-turn; Claude refuses Full access when its settings disable bypass mode. */
+  async setPermissionMode(mode: GuiPermissionMode) {
+    if (!this.threadId) throw Error('Connect to Claude first');
+    await this.controlRequest('set_permission_mode', { mode: claudePermissionMode(mode) }, 10000);
+    this.permissionMode = mode;
+    // Claude asked before the switch; what the new mode would not have asked about is answered for it.
+    let waiting = 0;
+    for (const [id, request] of [...this.requests]) {
+      if (request.method === 'item/tool/requestUserInput') continue;
+      const allowed = !request.params.subagent && (mode === 'full-access' || (mode === 'auto-accept-edits' && CLAUDE_EDIT_TOOLS.has(text(request.params.tool))));
+      if (allowed) await this.respond(id, { decision: 'accept' }); else waiting++;
+    }
+    if (waiting) this.emit({ method: 'aya/notice', params: { message: pendingApprovalsNotice(waiting, mode) } });
+  }
+
+  /** Takes effect for suggestions shown now; Claude generates them only when this was on at connect. */
+  setPromptSuggestions(enabled: boolean) { this.promptSuggestions = enabled; }
+
+  async skills() { return this.skillList; }
+
+  /** Asked once per turn end (and at connect), never while a request is already out. */
+  private async refreshContextUsage() {
+    if (this.contextUsagePending) return;
+    this.contextUsagePending = true;
+    try {
+      const usage = claudeContextUsage((await this.controlRequest('get_context_usage', { detail: 'summary' }, 10000)).response);
+      if (usage) this.emit({ method: 'aya/contextUsage', params: { ...usage } });
+    } catch { /* older Claude Code: the meter stays hidden */ }
+    finally { this.contextUsagePending = false; }
   }
 
   async command(name: string, argument: string): Promise<Record<string, unknown>> {
@@ -1161,14 +1295,18 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
         });
       }
       this.emit({ method: 'turn/started', params: { turn: { id: this.turnId } } });
+      // Claude keeps this uuid in its transcript; Edit from here rewinds files to it.
+      const claudeUser = randomUUID();
       this.write({
         type: 'user',
+        uuid: claudeUser,
         session_id: this.threadId,
         ...(options.model ? { model: options.model } : {}),
         ...(options.effort ? { effort: options.effort } : {}),
         message: { role: 'user', content },
         parent_tool_use_id: null,
       });
+      return { claudeUser };
     } catch (error) {
       this.busy = false;
       this.turnId = null;
@@ -1176,10 +1314,78 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
     }
   }
 
-  async interrupt() {
-    if (this.busy) {
-      await this.controlRequest('interrupt');
+  /** Stops the turn and every subagent, including background ones that outlived their turn: Claude's interrupt stops
+   *  them too (it spares them only for a client that declares its own per-task stop), and an older Claude that does
+   *  not is sent a stop for each one still running. */
+  async previewFileRewind(target: EditTarget): Promise<string[] | null> {
+    if (this.busy) throw Error('Stop the current turn first');
+    if (!target.claudeUser) return null;
+    try {
+      const result = object((await this.controlRequest('rewind_files', { user_message_id: target.claudeUser, dry_run: true }, 20000)).response);
+      if (result.canRewind !== true) return null;
+      const files = Array.isArray(result.filesChanged) ? result.filesChanged.filter((f): f is string => typeof f === 'string') : [];
+      return files.every(file => insideDirectory(this.cwd, path.resolve(this.cwd, file))) ? files : null;
+    } catch { return null; }
+  }
+
+  async rewindFiles(target: EditTarget) {
+    const files = await this.previewFileRewind(target);
+    if (!files) throw Error('Claude has no file checkpoint for this message inside the workspace');
+    const result = object((await this.controlRequest('rewind_files', { user_message_id: target.claudeUser })).response);
+    if (result.canRewind !== true) throw Error(text(result.error) || 'Claude could not restore the files');
+  }
+
+  /** Whether Edit from here can run, checked before any file is reverted. The restart would end every subagent. */
+  async checkEditFromHere(target: EditTarget) {
+    if (this.busy) throw Error('Stop the current turn first');
+    if ([...this.agents.values()].some(agent => !agent.done)) throw Error('A subagent is still working. Stop it or wait for it to finish before editing an earlier message.');
+    if (target.resumeAt !== null && !target.resumeAt) throw Error('This message cannot be edited: Claude did not report where its turn began');
+    if (!this.child) throw Error('Claude is disconnected');
+  }
+
+  /** Restart Claude on its transcript cut just before the message: --resume-session-at the previous
+   *  assistant message, forked into a new session so the dropped turns never come back on resume. When Claude cannot
+   *  start there, it is started again on the conversation as it was, so the pane stays connected. */
+  async editFromHere(target: EditTarget) {
+    await this.checkEditFromHere(target);
+    const previous = this.threadId, previousHead = this.lastAssistantUuid, next = randomUUID();
+    const child = this.child;
+    // Until a Claude runs again, its stops are part of the restart, not a disconnect.
+    this.closing = true;
+    this.writer?.close(); this.writer = null; this.child = null;
+    this.failSession('Restarting Claude');
+    this.terminate(child);
+    // The restarted Claude keeps the pane's current permission mode.
+    this.launchOptions = { ...this.launchOptions, permissionMode: this.permissionMode };
+    const start = async (threadId: string, head: string, args: string[]) => {
+      this.closing = true; this.stderr = ''; this.threadId = threadId; this.lastAssistantUuid = head;
+      try { return await this.launch(args); } finally { this.closing = false; }
+    };
+    try {
+      const result = await start(next, target.resumeAt || '', target.resumeAt ? ['--resume', previous, '--resume-session-at', target.resumeAt, '--fork-session', '--session-id', next] : ['--session-id', next]);
+      this.emit({ method: 'aya/session', params: { threadId: this.threadId, model: result.model } });
+      return { threadId: this.threadId };
+    } catch (error) {
+      const reason = (error instanceof Error ? error.message : String(error)).trim();
+      try {
+        const result = await start(previous, previousHead, ['--resume', previous]);
+        this.emit({ method: 'aya/session', params: { threadId: previous, model: result.model } });
+      } catch (reopen) {
+        const message = `Claude could not restart at the earlier message (${reason}), nor reopen the conversation: ${reopen instanceof Error ? reopen.message : String(reopen)}`;
+        this.emit({ method: 'aya/disconnected', params: { message } });
+        throw Error(message);
+      }
+      throw Error(`Claude could not restart at the earlier message (${reason}). The conversation was reopened as it was.`);
     }
+  }
+
+  async interrupt() {
+    const running = [...this.agents].filter(([, agent]) => !agent.done).map(([id]) => id);
+    if (!this.busy && !running.length) return;
+    // Idle, an older Claude may refuse the interrupt; its subagents are still stopped one by one.
+    try { await this.controlRequest('interrupt'); } catch (error) { if (this.busy) throw error; }
+    // A subagent whose stop failed (an older Claude, a timeout) keeps its row: it still runs, and reports when it ends.
+    await Promise.all(running.map(id => this.stopSubagent(id).catch(() => {})));
   }
 
   private async receive(raw: unknown) {
@@ -1201,12 +1407,20 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
       return;
     }
 
+    // Claude withdrew a request it sent (a tool call that was cancelled while it waited for an answer).
+    if (type === 'control_cancel_request') {
+      const id = text(message.request_id);
+      if (this.requests.delete(id)) this.emit({ method: 'aya/requestResolved', params: { id } });
+      return;
+    }
+
     if (type === 'control_request') {
       const reqId = text(message.request_id) || randomUUID();
       const req = object(message.request);
       const subtype = text(req.subtype);
 
       if (subtype === 'mcp_message' && text(req.server_name) === 'aya') {
+        const owner = this.child;
         const mcpMsg = object(req.message);
         const mcpMethod = text(mcpMsg.method);
         const mcpId = mcpMsg.id ?? null;
@@ -1254,6 +1468,8 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
             error: { code: -32601, message: `Unsupported MCP method: ${mcpMethod}` },
           };
         }
+        // The tool ran while Claude was restarted (Edit from here): the Claude that asked is gone.
+        if (this.child !== owner) return;
         this.write({
           type: 'control_response',
           response: {
@@ -1270,7 +1486,7 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
         const input = object(req.input);
         const toolUseId = text(req.tool_use_id) || reqId;
         const subagent = this.subagentOf(text(req.agent_id));
-        const origin = subagent ? { subagent } : {};
+        const origin = subagent ? { subagent, subagentTaskId: text(req.agent_id) } : {};
         if (toolName.startsWith('mcp__aya__') || toolName.startsWith('aya_')) {
           this.write({
             type: 'control_response',
@@ -1334,7 +1550,7 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
           text(input.command) || text(input.file_path) || text(input.path) || toolName;
         this.requests.set(reqId, {
           method: 'item/commandExecution/requestApproval',
-          params: { command: commandText, reason: text(req.decision_reason) || `Run ${toolName}`, ...origin },
+          params: { command: commandText, reason: text(req.decision_reason) || `Run ${toolName}`, tool: toolName, ...origin },
           resolve: (val) => {
             if (val.decision === 'accept') {
               this.write({
@@ -1353,7 +1569,7 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
                   request_id: reqId,
                   response: {
                     behavior: 'deny',
-                    message: 'User declined in Aya GUI',
+                    message: claudeDeclineMessage(val.note),
                     toolUseID: toolUseId,
                   },
                 },
@@ -1371,6 +1587,27 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
       return;
     }
 
+    if (type === 'rate_limit_event' || (type === 'assistant' && text(message.error) === 'rate_limit')) this.usageLimits.observe(message);
+    if (type === 'rate_limit_event') return;
+    // Claude reports its mode when it changes, including the switches it makes by itself.
+    if (type === 'system' && text(message.subtype) === 'status' && 'permissionMode' in message) {
+      const mode = fromClaudePermissionMode(message.permissionMode);
+      if (mode && mode !== this.permissionMode) { this.permissionMode = mode; this.emit({ method: 'aya/permissionMode', params: { mode } }); }
+      return;
+    }
+
+    if (type === 'prompt_suggestion') {
+      const suggestion = cleanPromptSuggestion(message.suggestion);
+      if (suggestion && this.promptSuggestions && !this.busy) this.emit({ method: 'aya/promptSuggestion', params: { text: suggestion } });
+      return;
+    }
+
+    if (type === 'system' && text(message.subtype) === 'commands_changed') {
+      this.skillList = claudeSkills(message.commands);
+      this.emit({ method: 'aya/skillsChanged', params: {} });
+      return;
+    }
+
     if (type === 'system' && text(message.subtype) === 'init') {
       if (text(message.session_id)) this.threadId = text(message.session_id);
       this.emit({ method: 'aya/session', params: { threadId: this.threadId, ...(text(message.model) ? { model: text(message.model) } : {}) } });
@@ -1379,6 +1616,16 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
 
     // Subagent lifecycle. Background shell tasks report through the same events; only Agent calls are tracked.
     if (type === 'system' && ['task_started', 'task_notification'].includes(text(message.subtype))) {
+      // A shell command a subagent runs: tail what it prints into the subagent's output while it runs.
+      const parentTask = text(message.parent_task_id);
+      const owner = parentTask ? [...this.agents].find(([, agent]) => agent.taskId === parentTask && !agent.done)?.[0] : undefined;
+      if (text(message.subtype) === 'task_started' && owner && text(message.task_type) === 'local_bash') { this.tailSubagentTask(owner, message); return; }
+      const tailed = this.taskTails.get(text(message.task_id));
+      if (tailed && text(message.subtype) === 'task_notification') {
+        this.taskTails.delete(text(message.task_id));
+        void tailed.tail.stop();
+        return;
+      }
       const id = text(message.tool_use_id) || [...this.agents].find(([, agent]) => agent.taskId === text(message.task_id))?.[0] || '';
       const agent = this.agents.get(id);
       if (!agent) return;
@@ -1416,6 +1663,11 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
         const b = object(block);
         const id = text(b.tool_use_id);
         const agent = this.agents.get(id);
+        const tool = text(b.type) === 'tool_result' ? this.openTools.get(id) : undefined;
+        if (tool) {
+          this.openTools.delete(id);
+          this.emit({ method: 'item/completed', params: { item: { ...tool, status: b.is_error === true ? 'failed' : 'completed' } } });
+        }
         if (text(b.type) !== 'tool_result' || !agent || agent.done) continue;
         const result = Array.isArray(b.content) ? b.content.map(part => text(object(part).text)).join('\n') : text(b.content);
         if (agent.background || /^Async agent launched/.test(result)) {
@@ -1451,18 +1703,9 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
             this.reportAgent(id, 'item/started');
             return;
           }
-          this.emit({
-            method: 'item/started',
-            params: {
-              item: {
-                id,
-                type: toolName === 'Bash' ? 'commandExecution' : 'mcpToolCall',
-                tool: toolName,
-                command: toolName,
-                status: 'inProgress',
-              },
-            },
-          });
+          const item = { id, type: toolName === 'Bash' ? 'commandExecution' : CLAUDE_EDIT_TOOLS.has(toolName) ? 'fileChange' : 'mcpToolCall', tool: toolName, command: toolName };
+          this.openTools.set(id, item);
+          this.emit({ method: 'item/started', params: { item: { ...item, status: 'inProgress' } } });
         }
       }
       return;
@@ -1470,6 +1713,7 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
 
     if (type === 'assistant') {
       this.ensureTurn();
+      if (text(message.uuid) && !message.parent_tool_use_id) this.lastAssistantUuid = text(message.uuid);
       const msg = object(message.message);
       if (Array.isArray(msg.content)) {
         for (const rawBlock of msg.content) {
@@ -1481,6 +1725,13 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
             agent.prompt ||= text(input.prompt);
             agent.subagentType ||= text(input.subagent_type);
             this.reportAgent(text(b.id), 'item/started');
+          }
+          // The full input arrives with the message: name the edited file so the activity log can open its diff.
+          const editedFile = text(b.type) === 'tool_use' && CLAUDE_EDIT_TOOLS.has(text(b.name)) ? text(object(b.input).file_path) || text(object(b.input).notebook_path) : '';
+          if (editedFile) {
+            const item = { id: text(b.id), type: 'fileChange', tool: text(b.name), command: text(b.name), changes: [{ path: editedFile }] };
+            if (this.openTools.has(item.id)) this.openTools.set(item.id, item);
+            this.emit({ method: 'item/started', params: { item: { ...item, status: 'inProgress' } } });
           }
           if (text(b.type) === 'tool_use' && text(b.name) === 'AskUserQuestion') {
             const toolId = text(b.id);
@@ -1533,18 +1784,23 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
       }
       const isInterrupted = text(message.subtype) === 'interrupted' || text(message.terminal_reason) === 'aborted_streaming';
       const isError = message.is_error === true && !isInterrupted;
+      const usageLimit = isError ? this.usageLimits.limitFor(message) : null;
       this.pauseRunningProgressOnTurnEnd(isError);
       const finishedTurnId = this.turnId || 'turn';
       this.busy = false;
       this.turnId = null;
       this.clearTurnRequests();
+      void this.refreshContextUsage();
       this.emit({
         method: 'turn/completed',
         params: {
           turn: {
             id: finishedTurnId,
             status: isInterrupted ? 'interrupted' : isError ? 'failed' : 'completed',
-            ...(isError && text(message.error)
+            ...(this.lastAssistantUuid ? { ayaHead: this.lastAssistantUuid } : {}),
+            ...(usageLimit
+              ? { error: { message: claudeLimitMessage(usageLimit, text(message.result)), usageLimit } }
+              : isError && text(message.error)
               ? { error: { message: text(message.error) } }
               : {}),
           },
@@ -1630,7 +1886,7 @@ export class AntigravityGuiSession extends BaseManagedGuiSession {
       this.stderr = (this.stderr + String(data)).slice(-4000);
     });
     this.child.stdout.setEncoding('utf8');
-    const frames = new GuiJsonLines();
+    const frames = new GuiJsonLines(undefined, skipMalformedLine(this.agentLabel));
     this.child.stdout.on('data', data => {
       try {
         frames.push(String(data), message => {

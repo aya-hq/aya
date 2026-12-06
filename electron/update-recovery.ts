@@ -113,7 +113,6 @@ export function nextAttempt(
 }
 
 export async function markPendingUpdate(targetVersion: string): Promise<void> {
-  await fs.mkdir(path.dirname(PENDING_UPDATE_FILE), { recursive: true });
   const marker = nextAttempt(targetVersion, await readPendingUpdate());
   await writeFileAtomic(PENDING_UPDATE_FILE, JSON.stringify(marker) + "\n");
 }

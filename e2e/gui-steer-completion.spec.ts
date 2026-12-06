@@ -1,6 +1,5 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedCodexGui } from './helpers/codex-gui';
-import { rmSync } from 'node:fs';
 
 test('completion while a queued steer is pending does not send it again as a new turn', async () => {
   const seed = seedCodexGui(), app = await launchApp(seed);
@@ -23,5 +22,5 @@ test('completion while a queued steer is pending does not send it again as a new
     await expect(gui.locator('.aya-gui-queued')).toHaveCount(0);
     const count = await page.evaluate(() => (window as unknown as { startedTurns: unknown[] }).startedTurns.length);
     expect(count).toBe(1);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

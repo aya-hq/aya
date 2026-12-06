@@ -5,8 +5,9 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {cleanupNativeOwner} from './helpers/pty-host.mjs';
+import { shortTmp } from './helpers/isolate-home.mjs';
 for(const scenario of ['normal','abort','exit-gap'])test(`adapter handover ${scenario} preserves queued output, UTF8 and real process outcomes`,{timeout:15000},async()=>{
- fs.mkdirSync('test-results',{recursive:true});const home=fs.mkdtempSync(path.resolve('test-results/owner-handover-')),credential=randomBytes(32),children=[];
+ const home=shortTmp('owner-handover-'),credential=randomBytes(32),children=[];
  function reader(mode,checkpoint){
   const child=spawn(process.execPath,['tests/helpers/pty-owner-handover.cjs',mode],{env:{...process.env,ELECTRON_RUN_AS_NODE:'1',AYA_HOME:home,HOME:home,AYA_PTY_OWNER_FD:'3'},stdio:['ignore','ignore','pipe','pipe','pipe','ipc']});children.push(child);
   let stderr='';child.stderr.on('data',b=>{stderr+=b;});

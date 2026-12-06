@@ -1,5 +1,5 @@
 // Remote IPC: directories, presets, health and projects on another computer over ssh, and the machines the status
-// bar and Settings > Machines manage (the same functions `aya machines` runs).
+// bar and Settings > Compute manage (the same functions `aya machines` runs).
 
 import * as os from "node:os";
 import type { IpcMain } from "electron";

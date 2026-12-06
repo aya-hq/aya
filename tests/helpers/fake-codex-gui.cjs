@@ -90,11 +90,35 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     event('item/completed', { threadId: 'side-thread', item: { id: 'side-answer', type: 'agentMessage', text: 'A forked side answer' } });
     event('turn/completed', { threadId: 'side-thread', turn: { id: 'side-turn', status: 'completed' } });
   }
+  else if (message.method === 'thread/sample' && /^Predict the next message/.test(p.prompt || '')) {
+    event('fixture/suggestion-sample', p);
+    // Codex answers "must be idle" for the first tries when it reports turn/completed early.
+    if (process.env.AYA_FAKE_CODEX_SAMPLE_BUSY === '1' && ++sampleAttempts <= 2) { write({ id: message.id, error: { code: -32600, message: 'sample source must be idle' } }); return; }
+    write({ id: message.id, result: { text: process.env.AYA_FAKE_NO_SUGGESTION ? null : 'Run the tests next', sourceTurnId: p.expectedTurnId } });
+  }
+  else if (message.method === 'skills/list') {
+    event('fixture/skills', p);
+    write({ id: message.id, result: { data: [{ cwd: p.cwds?.[0] || process.cwd(), errors: [], skills: [
+      { name: 'fake-deploy', description: 'Deploy the app to staging', path: '/skills/fake-deploy/SKILL.md', scope: 'user', enabled: true, pluginId: null, interface: { shortDescription: 'Deploy to staging' } },
+      { name: 'disabled-skill', description: 'Never listed', path: '/skills/disabled/SKILL.md', scope: 'user', enabled: false, pluginId: null },
+      { name: 'lint-fix', description: 'Fix lint errors', path: '/skills/lint-fix/SKILL.md', scope: 'repo', enabled: true, pluginId: null },
+    ] }] } });
+  }
   else if (message.method === 'thread/sample') {
     event('fixture/sample', { attempt: ++sampleAttempts, ...p });
     if (p.prompt === 'idle-race' && sampleAttempts <= 2) write({ id: message.id, error: { code: -32600, message: 'sample source must be idle' } });
     else if (p.prompt === 'sample-error') write({ id: message.id, error: { code: -32600, message: 'Sample unavailable' } });
     else write({ id: message.id, result: { text: 'A separate side answer', sourceTurnId: p.expectedTurnId } });
+  }
+  else if (message.method === 'turn/start' && noteTurn(message, p)) return;
+  // What Codex 0.172 answers: a revert without a thread is refused; a Codex before thread/revert does not know it.
+  else if (message.method === 'thread/revert' && process.env.AYA_FAKE_CODEX_NO_REVERT !== '1' && !p.threadId) write({ id: message.id, error: { code: -32600, message: 'Invalid request: missing field `threadId`' } });
+  else if (message.method === 'thread/revert' && process.env.AYA_FAKE_CODEX_NO_REVERT !== '1') {
+    event('fixture/revert', p);
+    const cut = noteTurns.findIndex(turn => turn.id === p.beforeTurnId);
+    if (cut < 0) { write({ id: message.id, error: { code: -32602, message: `Unknown turn ${p.beforeTurnId}` } }); return; }
+    noteTurns.splice(cut);
+    write({ id: message.id, result: { thread: { id: p.threadId, turns: [] }, itemsBackwardsCursor: null, turnsBackwardsCursor: null } });
   }
   else if (message.method === 'turn/start') {
     busy = true;
@@ -127,6 +151,42 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       event('serverRequest/resolved', { threadId: 'child-thread', requestId: 'child-approval' });
       event('turn/completed', { threadId: 'child-thread', turn: { id: 'child-turn', status: 'completed' } });
       event('fixture/foreign-finished', {});
+      return;
+    }
+    if (prompt === 'subagent-runs' || prompt === 'subagent-runs-busy') {
+      // A spawned agent's turn keeps running after the call that spawned it (and, unless busy, the main turn) ended.
+      write({ id: message.id, result: { turn: { id: 'turn', status: 'inProgress' } } });
+      event('turn/started', { threadId: p.threadId, turn: { id: 'turn' } });
+      const spawn = { id: 'spawn-run', type: 'collabAgentToolCall', tool: 'spawnAgent', senderThreadId: p.threadId, receiverThreadIds: ['child-run-thread'], prompt: 'Watch the build', agentsStates: { 'child-run-thread': { status: 'running' } } };
+      event('item/started', { threadId: p.threadId, item: { ...spawn, status: 'inProgress' } });
+      event('turn/started', { threadId: 'child-run-thread', turn: { id: 'child-run-turn' } });
+      event('item/completed', { threadId: p.threadId, item: { ...spawn, status: 'completed' } });
+      if (prompt === 'subagent-runs') { event('turn/completed', { threadId: p.threadId, turn: { id: 'turn', status: 'completed' } }); busy = false; }
+      return;
+    }
+    if (prompt === 'subagent-activity') {
+      // Codex 0.172 reports a spawned agent as subAgentActivity items, not a spawnAgent call; its thread's turns follow.
+      write({ id: message.id, result: { turn: { id: 'turn', status: 'inProgress' } } });
+      event('turn/started', { threadId: p.threadId, turn: { id: 'turn' } });
+      const activity = { type: 'subAgentActivity', id: 'call_spawn', kind: 'started', agentThreadId: 'child-run-thread', agentPath: '/root/watch_build', model: 'gpt-test', reasoningEffort: 'low', startedAtMs: 1 };
+      event('item/started', { threadId: p.threadId, item: { ...activity, completedAtMs: null } });
+      event('item/completed', { threadId: p.threadId, item: { ...activity, completedAtMs: 1 } });
+      event('turn/started', { threadId: 'child-run-thread', turn: { id: 'child-run-turn' } });
+      event('item/started', { threadId: p.threadId, item: { type: 'collabAgentToolCall', id: 'call_wait', tool: 'wait', status: 'inProgress', senderThreadId: p.threadId, receiverThreadIds: [], agentsStates: {} } });
+      event('item/completed', { threadId: p.threadId, item: { type: 'subAgentActivity', id: 'subagent-completed-1', kind: 'completed', agentThreadId: 'child-run-thread', agentPath: '/root/watch_build', startedAtMs: 2, completedAtMs: 2 } });
+      event('turn/completed', { threadId: p.threadId, turn: { id: 'turn', status: 'completed' } }); busy = false;
+      return;
+    }
+    if (prompt === 'subagent-turn-ends-asking') {
+      // A spawned agent asks for approval, then its turn ends without Codex resolving the request.
+      write({ id: message.id, result: { turn: { id: 'turn', status: 'inProgress' } } });
+      event('turn/started', { threadId: p.threadId, turn: { id: 'turn' } });
+      const spawn = { id: 'spawn-ask', type: 'collabAgentToolCall', tool: 'spawnAgent', senderThreadId: p.threadId, receiverThreadIds: ['child-ask-thread'], prompt: 'Check the logs', agentsStates: {} };
+      event('item/completed', { threadId: p.threadId, item: { ...spawn, status: 'completed' } });
+      event('turn/started', { threadId: 'child-ask-thread', turn: { id: 'child-ask-turn' } });
+      write({ id: 'child-ask', method: 'item/commandExecution/requestApproval', params: { threadId: 'child-ask-thread', command: 'cat app.log' } });
+      event('turn/completed', { threadId: p.threadId, turn: { id: 'turn', status: 'completed' } }); busy = false;
+      setTimeout(() => event('turn/completed', { threadId: 'child-ask-thread', turn: { id: 'child-ask-turn', status: 'interrupted' } }), 50);
       return;
     }
     if (prompt === 'subagent-outlives-turn') {
@@ -172,6 +232,12 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       } else complete(text);
       return;
     }
+    if (prompt === 'context-usage' || prompt.startsWith('$fake-deploy')) {
+      event('thread/tokenUsage/updated', { threadId: p.threadId, turnId: 'turn', tokenUsage: { total: { totalTokens: 90000, inputTokens: 80000, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 10000, reasoningOutputTokens: 0 }, last: { totalTokens: 64000, inputTokens: 60000, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 4000, reasoningOutputTokens: 0 }, modelContextWindow: 256000 } });
+      event('thread/tokenUsage/updated', { threadId: 'child-thread', turnId: 'child-turn', tokenUsage: { total: { totalTokens: 1 }, last: { totalTokens: 1 }, modelContextWindow: 2 } });
+      complete(prompt.startsWith('$') ? `Skill ran: ${prompt}` : 'Context measured');
+      return;
+    }
     if (prompt === 'many-widgets') { bulkIndex = 0; nextBulkWidget(); return; }
     if (prompt === 'empty-table') { write({ id: 'present', method: 'item/tool/call', params: { tool: 'aya_present', arguments: { kind: 'table', title: 'Empty table', columns: ['Name'], rows: [], open: true } } }); return; }
     if (prompt === 'long-stream') {
@@ -196,13 +262,41 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       event('item/completed', { item: { id: 'check', type: 'commandExecution', command: 'check', status: prompt === 'mixed-tools-wait' ? 'failed' : 'completed' } });
       if (prompt === 'mixed-tools-wait') event('item/started', { item: { id: 'test', type: 'commandExecution', command: 'npm test' } });
     }
+    else if (prompt === 'usage-limit') {
+      // Codex's sparse rate-limit update, the non-retrying error and the failed turn (reset in AYA_FAKE_LIMIT_RESET_S seconds).
+      const resetsAt = Math.floor(Date.now() / 1000) + Number(process.env.AYA_FAKE_LIMIT_RESET_S || 3600);
+      event('account/rateLimits/updated', { rateLimits: { limitId: 'codex', limitName: null, primary: { usedPercent: 100, windowDurationMins: 300, resetsAt }, secondary: null, credits: null, planType: 'plus', rateLimitReachedType: 'rate_limit_reached' } });
+      const error = { message: "You've hit your usage limit. Try again later.", codexErrorInfo: 'usageLimitExceeded', additionalDetails: null };
+      event('error', { error, willRetry: false, threadId: p.threadId, turnId: 'turn' });
+      event('turn/completed', { turn: { id: 'turn', status: 'failed', error } }); busy = false;
+    }
+    else if (prompt === 'continue') complete('Continuing where I left off.');
+    else if (prompt === 'zen-turn') {
+      // In-between replies, a successful and a failed command, then the final reply.
+      event('item/completed', { item: { id: 'interim', type: 'agentMessage', text: 'Let me look at the project first.' } });
+      event('item/started', { item: { id: 'ls', type: 'commandExecution', command: 'ls -la' } });
+      event('item/completed', { item: { id: 'ls', type: 'commandExecution', command: 'ls -la', status: 'completed' } });
+      event('item/started', { item: { id: 'cat', type: 'commandExecution', command: 'cat missing.txt' } });
+      event('item/completed', { item: { id: 'cat', type: 'commandExecution', command: 'cat missing.txt', status: 'failed' } });
+      event('item/completed', { item: { id: 'zen-final', type: 'agentMessage', text: 'Final answer: the project has no missing.txt.' } });
+      event('turn/completed', { turn: { id: 'turn', status: 'completed' } }); busy = false;
+    }
     else if (prompt === 'approval-options') write({ id: 'approve', method: 'item/commandExecution/requestApproval', params: { command: 'git status', proposedExecpolicyAmendment: ['git', 'status'], availableDecisions: ['accept', 'acceptForSession', { acceptWithExecpolicyAmendment: { execpolicy_amendment: ['git', 'status'] } }, 'decline'] } });
     else if (prompt === 'permissions') write({ id: 'approve', method: 'item/permissions/requestApproval', params: { permissions: { network: { enabled: true } } } });
     else if (prompt === 'disconnect-approval') {
-      write({ id: 'approve', method: 'item/commandExecution/requestApproval', params: { command: 'echo hello', reason: 'Test approval' } });
+      // No Decline on offer, so Enter queues a message instead of declining with it as a note.
+      write({ id: 'approve', method: 'item/commandExecution/requestApproval', params: { command: 'echo hello', reason: 'Test approval', availableDecisions: ['accept', 'cancel'] } });
       setTimeout(() => process.exit(0), 1000);
     }
     else if (prompt === 'approval') write({ id: 'approve', method: 'item/commandExecution/requestApproval', params: { command: 'echo hello', reason: 'Test approval' } });
+    else if (prompt === 'file-approval') {
+      // As Codex 0.172 asks: the request names only the file change item, which was announced just before.
+      const changes = [{ path: require('node:path').join(process.cwd(), 'notes.md'), kind: { type: 'add' }, diff: '+hi' }];
+      event('item/started', { threadId: p.threadId, item: { id: 'exec-patch', type: 'fileChange', changes, status: 'inProgress' } });
+      write({ id: 'approve', method: 'item/fileChange/requestApproval', params: { threadId: p.threadId, turnId: 'turn', itemId: 'exec-patch', startedAtMs: 1, reason: null, grantRoot: null } });
+    }
+    // After a decline the turn goes on, so a note can still steer it.
+    else if (prompt === 'approval-continue') write({ id: 'approve-continue', method: 'item/commandExecution/requestApproval', params: { command: 'rm -rf build', reason: 'Test approval' } });
     else if (prompt === 'wait' || prompt === 'slow-steer-wait') return;
     else if (prompt === 'question-secret') { secretQuestion = true; write({ id: 'question', method: 'item/tool/requestUserInput', params: { questions: [{ id: 'choice', question: 'Enter secret', isSecret: true, options: [] }] } }); }
     else if (prompt === 'question') write({ id: 'question', method: 'item/tool/requestUserInput', params: { questions: [{ id: 'choice', question: 'Which option?', options: [{ label: 'A', description: 'First' }] }] } });
@@ -229,7 +323,27 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       busy = false;
     }
     else if (prompt.startsWith('Keep distance 0') || prompt.startsWith('Readable C')) complete(`Answered: ${prompt}`);
+    else if (prompt === 'start-server') {
+      // A dev server the agent starts: a child of this process, listening on a free port (agent-servers e2e).
+      const server = require('node:child_process').spawn(process.execPath, ['-e', "require('http').createServer((q,s)=>s.end('fake dev server')).listen(0,'127.0.0.1',function(){process.stdout.write(this.address().port+String.fromCharCode(10))})"], { stdio: ['ignore', 'pipe', 'ignore'] });
+      server.stdout.once('data', chunk => complete(`Dev server on port ${String(chunk).trim()} pid ${server.pid}`));
+    }
+    else if (prompt === 'edit-files' || prompt === 'edit-files-wait') {
+      // Edits the project like apply_patch would: one tracked file, one new file.
+      const fs = require('node:fs'), path = require('node:path');
+      const edited = path.join(process.cwd(), 'committed.txt'), added = path.join(process.cwd(), 'notes', 'turn.md');
+      fs.appendFileSync(edited, 'added by the turn\n');
+      fs.mkdirSync(path.dirname(added), { recursive: true }); fs.writeFileSync(added, '# Written in this turn\n');
+      const item = { id: 'patch-1', type: 'fileChange', changes: [{ path: edited, kind: { type: 'update', move_path: null }, diff: '' }, { path: added, kind: { type: 'add' }, diff: '' }] };
+      event('item/started', { item: { ...item, status: 'inProgress' } });
+      event('item/completed', { item: { ...item, status: 'completed' } });
+      if (prompt === 'edit-files') complete('Edited two files.');
+    }
     else write({ id: 'present', method: 'item/tool/call', params: { threadId: 'test-thread', turnId: 'turn', tool: 'aya_present', arguments: { open: prompt === 'open-widget', kind: 'table', title: prompt === 'open-widget' ? 'Opened by Codex' : 'A real tool result', columns: ['Name', 'State'], rows: [['Aya', 'Ready']] } } });
+  } else if (message.method === 'turn/interrupt' && p.threadId === 'child-run-thread') {
+    // Interrupting a subagent's thread ends only that thread's turn.
+    event('fixture/interrupt', p); write({ id: message.id, result: {} });
+    event('turn/completed', { threadId: 'child-run-thread', turn: { id: 'child-run-turn', status: 'interrupted' } });
   } else if (message.method === 'turn/interrupt') {
     event('fixture/interrupt', p); write({ id: message.id, result: {} }); event('turn/completed', { turn: { id: activeTurn, status: 'interrupted' } }); busy = false;
   } else if (!message.method && message.id === 'progress') {
@@ -237,6 +351,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     if (holdProgress && progressStep === 1) return;
     if (++progressStep <= 2) write({ id: 'progress', method: 'item/tool/call', params: { tool: 'aya_progress', arguments: { progressId, label: 'Decompiling functions', current: progressStep === 1 ? 4 : 10, total: 10, detail: progressStep === 1 ? 'Decompiled four functions' : 'All ten functions are ready' } } });
     else complete('All functions have been decompiled.');
+  } else if (!message.method && message.id === 'approve-continue') { event('fixture/approval', message.result);
   } else if (!message.method && message.id === 'late-child') { event('fixture/child-answered', message.result);
   } else if (!message.method && message.id === 'approve') { event('fixture/approval', message.result); complete(typeof message.result.decision === 'string' ? message.result.decision : JSON.stringify(message.result)); }
   else if (!message.method && message.id === 'bulk-present') {
@@ -247,6 +362,28 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   else if (!message.method && message.id === 'question') { const response = secretQuestion ? 'Secret received' : message.result.answers.choice.answers[0]; secretQuestion = false; complete(response); }
   else if (!message.method && message.id === 'open-artifact') complete(message.result.success ? 'Artifact opened' : 'Unknown artifact');
   else if (!message.method && message.id === 'present') { lastArtifactId = message.result.contentItems[0].text.match(/artifactId: ([^.]+)\./)?.[1] || ''; complete(message.result.success ? '## Wynik\n\nTabela jest w panelu artefaktów.\n\n| Element | Stan |\n| --- | --- |\n| Aya | Gotowe |' : 'Tool failed'); }
-  else if (message.method && message.id) write({ id: message.id, error: { code: -32601, message: 'Unsupported fixture request' } });
+  else if (message.method && message.id) write({ id: message.id, error: { code: -32600, message: `Invalid request: unknown variant \`${message.method}\`` } });
 });
 process.on('SIGTERM', () => process.exit(busy ? 2 : 0));
+
+// Edit from here: "note <word>" turns get unique ids and answer with every note still in the thread;
+// "write <file> <text>" also writes a file in the workspace. thread/revert drops turns from beforeTurnId on.
+const noteTurns = [];
+function noteTurn(message, p) {
+  const prompt = p.input?.[0]?.text || '';
+  if (!/^(note|write) /.test(prompt)) return false;
+  const id = `note-turn-${noteTurns.length + 1}-${Date.now()}`;
+  noteTurns.push({ id, word: prompt.split(' ')[1] });
+  if (prompt.startsWith('write ')) {
+    const [, name, ...rest] = prompt.split(' ');
+    require('node:fs').writeFileSync(require('node:path').join(process.cwd(), name), rest.join(' '));
+  }
+  event('fixture/turn', p);
+  write({ id: message.id, result: { turn: { id, status: 'inProgress' } } });
+  event('turn/started', { turn: { id } });
+  const text = `I remember: ${noteTurns.map(turn => turn.word).join(', ')}`;
+  event('item/started', { item: { id: id + '-answer', type: 'agentMessage', text: '' } });
+  event('item/completed', { item: { id: id + '-answer', type: 'agentMessage', text } });
+  event('turn/completed', { turn: { id, status: 'completed' } });
+  return true;
+}

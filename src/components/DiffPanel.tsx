@@ -1,6 +1,6 @@
 import hljs, { EXT_TO_LANGUAGE } from "../syntax-highlight";
-import { useEffect,useMemo,useRef,useState } from "react";
-import { diffFileLineIndex } from "../diff-navigation";
+import { memo,useEffect,useMemo,useRef,useState } from "react";
+import { cappedDiffRows, diffFileLineIndex, DIFF_LINES_PER_FILE } from "../diff-navigation";
 import {
   commentRowIndexInDiff,
   indexDiffRows,
@@ -13,6 +13,8 @@ import type {
 
 
 export { EXT_TO_LANGUAGE } from "../syntax-highlight";
+
+export interface DiffSource { id: string; label: string; group?: string }
 
 export interface DiffLine {
   text: string;
@@ -97,7 +99,8 @@ export function markHtmlOccurrences(html: string, query: string): string {
 }
 
 
-export function DiffPanel({
+/** Memoized: the Conversation GUI's diff viewer stays open while a reply streams in, and a large diff is many rows. */
+export const DiffPanel = memo(function DiffPanel({
   diff,
   loading,
   query,
@@ -116,6 +119,10 @@ export function DiffPanel({
   onTargetChange,
   sending,
   onSend,
+  sources,
+  sourceId,
+  onSourceChange,
+  emptyText = "No diff available.",
 }: {
   diff: string;
   loading: boolean;
@@ -135,6 +142,11 @@ export function DiffPanel({
   onTargetChange: (id: string) => void;
   sending: boolean;
   onSend: (target: ReviewTarget, ids: string[]) => void;
+  /** Optional choice of what to show (a turn, a commit...), drawn above the search box. */
+  sources?: DiffSource[];
+  sourceId?: string;
+  onSourceChange?: (id: string) => void;
+  emptyText?: string;
 }) {
   const lines = useMemo(() => annotateDiff(diff), [diff]);
   const highlightedLines = useMemo(() => lines.map((line) => {
@@ -143,6 +155,14 @@ export function DiffPanel({
   }), [lines]);
   const rawLines = useMemo(() => diff.split("\n"), [diff]);
   const indexedDiff = useMemo(() => indexDiffRows(rawLines), [rawLines]);
+  // A very large file renders its first lines and a button for the rest, a chunk at a time.
+  const [shownPerFile, setShownPerFile] = useState<{ diff: string; shown: Map<number, number> }>({ diff, shown: new Map() });
+  const shown = shownPerFile.diff === diff ? shownPerFile.shown : undefined;
+  const rows = useMemo(() => cappedDiffRows(rawLines, shown), [rawLines, shown]);
+  const showMore = (fileStart: number) => setShownPerFile(old => {
+    const current = old.diff === diff ? old.shown : new Map<number, number>();
+    return { diff, shown: new Map(current).set(fileStart, (current.get(fileStart) ?? DIFF_LINES_PER_FILE) + DIFF_LINES_PER_FILE) };
+  });
   // Which row is being commented on, and the draft note.
   const [editing, setEditing] = useState<number | null>(null);
   const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
@@ -202,6 +222,19 @@ export function DiffPanel({
   }, [query, diff, loading]);
   return (
     <div className="aya-diff-panel">
+      {sources && sources.length > 0 && (
+        <label className="aya-diff-source">
+          <span>Show</span>
+          <select aria-label="Diff to show" value={sourceId} onChange={(event) => onSourceChange?.(event.target.value)}>
+            {[...new Set(sources.map((source) => source.group ?? ""))].map((group) => {
+              const options = sources.filter((source) => (source.group ?? "") === group).map((source) => (
+                <option key={source.id} value={source.id}>{source.label}</option>
+              ));
+              return group ? <optgroup key={group} label={group}>{options}</optgroup> : options;
+            })}
+          </select>
+        </label>
+      )}
       <div className="aya-diff-search">
         <span style={{ fontFamily: "Material Symbols Outlined", fontSize: 14 }}>search</span>
         <input
@@ -225,10 +258,17 @@ export function DiffPanel({
       {loading ? (
         <div className="aya-statusbar-popover-empty">Loading diff...</div>
       ) : !diff ? (
-        <div className="aya-statusbar-popover-empty">No diff available.</div>
+        <div className="aya-statusbar-popover-empty">{emptyText}</div>
       ) : (
         <div className="aya-diff-view" ref={diffViewRef}>
-          {lines.map((line, index) => {
+          {rows.map((row) => {
+            if (row.kind === "more") {
+              const more = Math.min(row.hidden, DIFF_LINES_PER_FILE);
+              return <button key={`more:${row.fileStart}`} type="button" className="aya-diff-show-more" onClick={() => showMore(row.fileStart)}>
+                Show {more.toLocaleString("en-US")} more lines{more < row.hidden ? ` (${row.hidden.toLocaleString("en-US")} hidden)` : ""}
+              </button>;
+            }
+            const index = row.index, line = lines[index];
             const prefix = ["add", "del", "ctx"].includes(line.kind) ? line.text.slice(0, 1) : "";
             const highlighted = markHtmlOccurrences(
               highlightedLines[index],
@@ -409,4 +449,4 @@ export function DiffPanel({
       )}
     </div>
   );
-}
+});

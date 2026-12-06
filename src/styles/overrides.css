@@ -2248,6 +2248,11 @@
 .aya-settings-general-row .aya-modal-hint {
   margin-bottom: 0;
 }
+/* A row that grows an alert keeps its icon and button beside the title. */
+.aya-settings-general-row:has([role="alert"]),
+.aya-settings-general-row:has([role="alert"]) .aya-settings-general-copy {
+  align-items: flex-start;
+}
 .aya-settings-general-title {
   color: var(--fg-primary);
   font-size: 13px;
@@ -2731,7 +2736,8 @@ select.aya-modal-input {
   border: 1px solid rgba(248, 81, 73, 0.4);
   border-radius: 4px;
   padding: 8px 12px;
-  color: var(--status-error);
+  /* The signal red alone is 2.7:1 on this light fill; mixed toward the text colour it reads above 5:1 in every theme. */
+  color: color-mix(in oklab, var(--status-error) 45%, var(--fg-primary));
   font-size: 12px;
   margin: 8px 0;
 }
@@ -3462,7 +3468,7 @@ select.aya-modal-input {
   color: var(--bg-primary, #fff);
 }
 
-/* Machines: the status bar popover and Settings > Machines. */
+/* Machines: the status bar popover and Settings > Compute. */
 .aya-machine-dot {
   display: inline-block;
   flex: 0 0 auto;
@@ -3557,6 +3563,7 @@ select.aya-modal-input {
 }
 .aya-machines-backend {
   flex-basis: 100%;
+  min-width: 0;
   display: grid;
   gap: 8px;
   padding: 6px 0 10px;
@@ -3566,7 +3573,29 @@ select.aya-modal-input {
   align-items: center;
   gap: 10px;
 }
+.aya-machines-backend:not(.aya-machines-backend--ollama) :is(.aya-machines-backend-kind, .aya-machines-backend-field) > span {
+  flex: 0 0 7rem;
+}
+.aya-machines-backend:not(.aya-machines-backend--ollama) :is(.aya-machines-discovery, .aya-machines-backend-detail) { margin-left: calc(7rem + 10px); }
 .aya-machines-backend .aya-modal-input { flex: 1; min-width: 0; }
+.aya-machines-backend--ollama {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 16px;
+}
+.aya-machines-backend-kind,
+.aya-machines-backend--ollama label { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+.aya-machines-backend-kind select.aya-modal-input { flex: 0 1 15rem; width: 15rem; min-width: min(10rem, 100%); max-width: 100%; }
+.aya-machines-backend--ollama .aya-machines-port { flex: 0 1 7.5rem; width: 7.5rem; min-width: min(6rem, 100%); max-width: 100%; }
+@media (max-width: 500px) {
+  .aya-machines-backend:not(.aya-machines-backend--ollama) :is(.aya-machines-backend-kind, .aya-machines-backend-field) { flex-direction: column; align-items: stretch; }
+  .aya-machines-backend:not(.aya-machines-backend--ollama) :is(.aya-machines-backend-kind, .aya-machines-backend-field) > span { flex-basis: auto; }
+  .aya-machines-backend:not(.aya-machines-backend--ollama) .aya-machines-backend-kind select.aya-modal-input { flex: auto; width: 100%; }
+  .aya-machines-backend:not(.aya-machines-backend--ollama) :is(.aya-machines-discovery, .aya-machines-backend-detail) { margin-left: 0; }
+  .aya-settings-actions--compute { flex-wrap: wrap; }
+  .aya-settings-actions--compute .aya-settings-actions-note { flex: 0 0 100%; }
+}
 .aya-machines-discovery { display: grid; gap: 6px; }
 .aya-machines-discovery-candidate { display: flex; align-items: center; gap: 10px; }
 .aya-machines-discovery-candidate span { min-width: 0; overflow-wrap: anywhere; }
@@ -3627,4 +3656,12 @@ select.aya-modal-input {
 .aya-settings-kanban-create-note {
   font-size: 11px;
   color: var(--fg-secondary);
+}
+/* Settings > Presets > Opens as: the hint under the Terminal / Conversation choice. */
+.aya-preset-hint {
+  display: block;
+  margin-top: 6px;
+  color: var(--fg-tertiary);
+  font-size: 11px;
+  line-height: 1.35;
 }

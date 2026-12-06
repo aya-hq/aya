@@ -427,7 +427,6 @@ test("two writer processes and a reader racing on one dir: every record stays wh
 
 test(
   "reap: GC does not delete a record a new host rewrote while the reaper probed (pid reused)",
-  { todo: "known, not fixed: needs the pid reused by a new host within the milliseconds between probe and unlink" },
   async (t) => {
     const dir = freshDir(t);
     const old = { pid: 8100, pgid: 8100, version: "0.7.0", scriptHash: "old", startTime: "T-old", nonce: "old" };
@@ -641,7 +640,7 @@ test('failed ps requires independent ESRCH; denied or undecidable kernel presenc
  try {for(const code of ['ESRCH','EPERM','EAGAIN']){
   process.kill=(pid,signal)=>{calls.push([pid,signal]);throw Object.assign(Error('injected kernel result'),{code});};
   assert.deepEqual(readProcInfo(4242),{alive:code==='EPERM',probeFailed:code!=='ESRCH',startTime:null,command:null});
- }assert.deepEqual(calls,[[4242,0],[4242,0],[4242,0]]);}finally{process.kill=kill;}
+ }assert.deepEqual(calls,[[4242,0],[4242,0],[4242,0],[4242,0],[4242,0]],'a miss on a pid the kernel still has (EPERM) is observed three times');}finally{process.kill=kill;}
 });
 
 // --- the async readers the startup reap uses -------------------------------------

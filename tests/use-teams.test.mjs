@@ -2,58 +2,10 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import { join } from "node:path";
+import { hookState, importWithFakeReact, renderWith } from "./helpers/fake-react.mjs";
 
-const require = createRequire(import.meta.url);
-const MODULE = join(process.cwd(), "dist-test", "hooks", "useTeams.js");
-const reactId = createRequire(MODULE).resolve("react");
-
-let rendering = null;
-const fakeReact = {
-  useState(initial) {
-    const h = rendering;
-    const index = h.index++;
-    if (!h.slots[index]) {
-      const slot = { value: typeof initial === "function" ? initial() : initial };
-      slot.set = (next) => { slot.value = typeof next === "function" ? next(slot.value) : next; };
-      h.slots[index] = slot;
-    }
-    const slot = h.slots[index];
-    return [slot.value, slot.set];
-  },
-  useCallback(fn, deps) {
-    const h = rendering;
-    const index = h.index++;
-    const previous = h.slots[index];
-    if (previous && previous.deps.length === deps.length && previous.deps.every((value, i) => Object.is(value, deps[i]))) return previous.fn;
-    h.slots[index] = { fn, deps };
-    return fn;
-  },
-  useRef(initial) {
-    const h = rendering;
-    const index = h.index++;
-    return h.slots[index] ??= { current: initial };
-  },
-  useEffect(effect, deps) {
-    const h = rendering;
-    const index = h.index++;
-    const previous = h.slots[index];
-    if (!previous || previous.deps.length !== deps.length || !previous.deps.every((value, i) => Object.is(value, deps[i]))) {
-      h.pendingEffects.push(() => {
-        previous?.cleanup?.();
-        const cleanup = effect();
-        h.slots[index] = { deps, cleanup };
-      });
-    }
-  },
-};
-
-const savedReact = require.cache[reactId];
-require.cache[reactId] = { id: reactId, filename: reactId, loaded: true, exports: fakeReact };
-const { useTeams } = await import(MODULE);
-if (savedReact) require.cache[reactId] = savedReact;
-else delete require.cache[reactId];
+const { useTeams } = await importWithFakeReact(join(process.cwd(), "dist-test", "hooks", "useTeams.js"));
 
 function deferred() {
   let resolve;
@@ -85,7 +37,7 @@ function summary(role, assignments = {}) {
 }
 
 function mount(teamList, projects = [{ slug: "game", directory: "/project" }], activeProjectId = "game", teamAssign = async () => {}) {
-  const state = { index: 0, slots: [], pendingEffects: [], result: null };
+  const state = hookState();
   const intervals = [];
   let currentProjects = projects;
   const originalWindow = globalThis.window;
@@ -97,15 +49,7 @@ function mount(teamList, projects = [{ slug: "game", directory: "/project" }], a
       teamAssign,
     },
   };
-  const render = () => {
-    state.index = 0;
-    rendering = state;
-    try { state.result = useTeams({ projects: currentProjects, activeProjectId, activeProjectRemote: false }); }
-    finally { rendering = null; }
-    const effects = state.pendingEffects.splice(0);
-    for (const effect of effects) effect();
-    return state.result;
-  };
+  const render = () => renderWith(state, () => useTeams({ projects: currentProjects, activeProjectId, activeProjectRemote: false }));
   render();
   return {
     render,

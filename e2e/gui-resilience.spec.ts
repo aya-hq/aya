@@ -1,14 +1,14 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedEnv } from './helpers/seed';
-import { mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { installFakeCodexGui, seedCodexGui } from './helpers/codex-gui';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 function guiSeed() {
-  const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Codex GUI' }, presetList: [{ id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui' }] });
-  const bin = join(seed.root, 'bin'); mkdirSync(bin);
+  const seed = seedCodexGui();
   const starts = join(seed.root, 'agent-starts.log');
-  writeFileSync(join(bin, 'codex'), `#!/usr/bin/env node\nrequire('node:fs').appendFileSync(${JSON.stringify(starts)},process.pid+'\\n');require(${JSON.stringify(resolve('tests/helpers/fake-codex-gui.cjs'))});\n`, { mode: 0o755 });
-  seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, 'codex') };
+  // Over the installed fake: the same fake, logging each start.
+  writeFileSync(seed.launchEnv!.AYA_E2E_CODEX_BIN, `#!/usr/bin/env node\nrequire('node:fs').appendFileSync(${JSON.stringify(starts)},process.pid+'\\n');require(${JSON.stringify(resolve('tests/helpers/fake-codex-gui.cjs'))});\n`);
   return { seed, starts };
 }
 
@@ -28,7 +28,7 @@ test('a new GUI goal is active after completing its predecessor', async () => {
     await expect(gui.locator('.aya-gui-goal-objective')).toHaveText('Second objective');
     await expect(gui.getByRole('article', { name: 'Goal set', exact: true })).toHaveCount(2);
     await expect(gui.getByRole('article', { name: 'Goal completed' })).toContainText('First objective');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('renderer crashes preserve the running GUI process, streamed answer and pending approval', async () => {
@@ -79,7 +79,7 @@ test('renderer crashes preserve the running GUI process, streamed answer and pen
     await live(`[...document.querySelectorAll('button')].find(button => button.textContent === 'Reconnect').click()`);
     await expect.poll(() => live<string>(`document.querySelector('.aya-gui-header [role="status"]')?.textContent`)).toBe('Ready');
     expect(readFileSync(starts, 'utf8').trim().split('\n')).toHaveLength(2);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('an artifact render failure preserves the conversation, running agent and draft', async () => {
@@ -101,14 +101,12 @@ test('an artifact render failure preserves the conversation, running agent and d
     expect(readFileSync(starts, 'utf8').trim().split('\n')).toHaveLength(1);
     await gui.getByRole('button', { name: 'Stop', exact: true }).click();
     await expect(gui.getByRole('status', { name: 'Turn status' })).toHaveText('Interrupted');
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test('a recovered GUI reports the running session approval mode, not an edited preset', async () => {
   const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Codex GUI' }, presetList: [{ id: 'gui', name: 'Codex GUI', icon: '◆', color: '', command: 'codex', agent: 'codex', interfaceMode: 'gui', unsafeMode: true }] });
-  const bin = join(seed.root, 'bin'); mkdirSync(bin);
-  writeFileSync(join(bin, 'codex'), `#!/usr/bin/env node\nrequire(${JSON.stringify(resolve('tests/helpers/fake-codex-gui.cjs'))});\n`, { mode: 0o755 });
-  seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, 'codex') };
+  installFakeCodexGui(seed);
   const app = await launchApp(seed);
   try {
     const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
@@ -138,6 +136,7 @@ test('a recovered GUI reports the running session approval mode, not an edited p
     await expect.poll(() => live<string>(`document.querySelector('.aya-gui-header [role="status"]')?.textContent`)).toBe('Disconnected');
     await live(`[...document.querySelectorAll('button')].find(button => button.textContent === 'Reconnect').click()`);
     await expect.poll(() => live<string>(`document.querySelector('.aya-gui-header [role="status"]')?.textContent`)).toBe('Ready');
-    expect(await live<boolean>(`!!document.querySelector('.aya-gui-unsafe-badge')`)).toBe(false);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+    // The pane keeps its own permission mode; the edited preset only sets the mode of new panes.
+    expect(await live<boolean>(`!!document.querySelector('.aya-gui-unsafe-badge')`)).toBe(true);
+  } finally { await cleanUpSeeded(seed, app); }
 });

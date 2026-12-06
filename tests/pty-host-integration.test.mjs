@@ -133,6 +133,18 @@ test("PtyHostClient: write reaches the PTY and is echoed back via the data event
   );
 });
 
+test("PtyHostClient: a write cut off after some bytes reaches main as uncertain, not as a host error", async (t) => {
+  const wc = fakeWebContents(), client = new PtyHostClient(HOST_SCRIPT);
+  client.attachWebContents(wc);
+  t.after(() => client.shutdown().catch(() => {}));
+  await client.spawn({ ptyId: "cut-1", command: "stty raw -echo; echo $((6*7))ready; sleep 30", cwd: TMP_AYA_HOME, cols: 80, rows: 24 });
+  await waitFor(() => ptyEventsFor(wc, "cut-1").filter((e) => e.type === "data").map((e) => e.chunk).join("").includes("42ready"));
+  const cut = client.write("cut-1", "x".repeat(1024 * 1024));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  process.kill(await client.getPid("cut-1"), "SIGKILL");
+  await assert.rejects(cut, { code: "PTY_HOST_INPUT_UNCERTAIN" });
+});
+
 test("PtyHostClient: search returns hits across living PTYs", async (t) => {
   const wc = fakeWebContents();
   const client = new PtyHostClient(HOST_SCRIPT);

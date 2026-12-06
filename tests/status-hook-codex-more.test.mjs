@@ -6,9 +6,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { isolateHome } from "./helpers/isolate-home.mjs";
 
 const root = mkdtempSync(join(tmpdir(), "aya-status-codex-"));
@@ -46,12 +46,7 @@ test("the config path is config.toml in CODEX_HOME and the script lives in AYA_H
 
 test("status with no config and no script is neither configured nor a conflict", async () => {
   reset();
-  assert.deepEqual(await codex.statusCodexHookStatus(), {
-    configured: false,
-    conflict: false,
-    scriptPath: SCRIPT,
-    configPath: CONFIG,
-  });
+  assert.deepEqual(await codex.statusCodexHookStatus(), { configured: false, conflict: false, scriptPath: SCRIPT, configPath: CONFIG });
 });
 
 test("install into a missing Codex home creates it, writes our notify line and an executable script", async () => {
@@ -84,14 +79,44 @@ test("install leaves a user's own notify byte-for-byte, writes no script and rep
   assert.equal(existsSync(SCRIPT), false);
 });
 
+test("install leaves a config.toml it cannot read as it was and answers not configured instead of failing", async () => {
+  const start = `model = "gpt-5"\n`;
+  reset(start);
+  chmodSync(CONFIG, 0o000); // reset() and test.after still delete an unreadable file
+  assert.equal((await codex.installStatusCodexHook()).configured, false);
+  chmodSync(CONFIG, 0o644);
+  assert.equal(readConfig(), start);
+  assert.equal(existsSync(SCRIPT), false);
+});
+
+test("install and uninstall write through a linked config.toml and leave a link to nothing as it was", async (t) => {
+  const target = join(root, "dotfiles", "config.toml");
+  t.after(() => chmodSync(dirname(target), 0o700)); // a failed step still leaves a dir test.after can delete
+  const start = `model = "gpt-5"\n`;
+  reset();
+  mkdirSync(codexHome, { recursive: true });
+  symlinkSync(target, CONFIG);
+  assert.equal((await codex.installStatusCodexHook()).configured, false);
+  assert.equal(readlinkSync(CONFIG), target);
+  mkdirSync(join(root, "dotfiles"), { recursive: true });
+  writeFileSync(target, start);
+  assert.equal((await codex.installStatusCodexHook()).configured, true);
+  assert.equal(readFileSync(target, "utf8"), `${OURS}\n${start}`);
+  chmodSync(dirname(target), 0o500); // a read-only dotfiles dir or Nix store: Disable fails and our line keeps its script
+  await assert.rejects(codex.uninstallStatusCodexHook());
+  assert.equal((await codex.statusCodexHookStatus()).configured, true);
+  chmodSync(dirname(target), 0o700);
+  await codex.uninstallStatusCodexHook();
+  assert.equal(readlinkSync(CONFIG), target);
+  assert.equal(readFileSync(target, "utf8"), start);
+  chmodSync(dirname(target), 0o500);
+  assert.equal((await codex.installStatusCodexHook()).configured, false);
+  assert.equal(readFileSync(target, "utf8"), start);
+});
+
 test("our notify line without the script is not configured, and install writes the script back", async () => {
   reset(`${OURS}\n`);
-  assert.deepEqual(await codex.statusCodexHookStatus(), {
-    configured: false,
-    conflict: false,
-    scriptPath: SCRIPT,
-    configPath: CONFIG,
-  });
+  assert.deepEqual(await codex.statusCodexHookStatus(), { configured: false, conflict: false, scriptPath: SCRIPT, configPath: CONFIG });
   const status = await codex.installStatusCodexHook();
   assert.equal(status.configured, true);
   assert.equal(existsSync(SCRIPT), true);
@@ -125,6 +150,12 @@ test("uninstall with no Codex config does not create one", async () => {
   assert.equal(existsSync(codexHome), false);
   assert.equal(status.configured, false);
   assert.equal(status.conflict, false);
+});
+
+test("an install and an uninstall started together run one after the other", async () => {
+  reset();
+  await Promise.all([codex.installStatusCodexHook(), codex.uninstallStatusCodexHook()]);
+  assert.deepEqual([readConfig(), existsSync(SCRIPT)], ["", false]);
 });
 
 test("a notify under a table is not a conflict for status", async () => {

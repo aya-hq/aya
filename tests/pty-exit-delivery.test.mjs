@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import {isolateHome} from './helpers/isolate-home.mjs';
-fs.mkdirSync('test-results',{recursive:true});const home=fs.mkdtempSync(path.resolve('test-results/exit-delivery-'));isolateHome(home);
+import {isolateHome,shortTmp} from './helpers/isolate-home.mjs';
+const home=shortTmp('exit-delivery-');isolateHome(home);
 const {PtyHostClient}=await import('../dist-electron/pty-host-client.js');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const event=(generation=1)=>({type:'event',event:{type:'exit',ptyId:'p',exitCode:23,ownerExit:{generation,event:7}}});

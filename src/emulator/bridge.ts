@@ -187,6 +187,7 @@ export function createEmulatorAya(scenario: EmScenario): AyaApi {
       return undefined as never;
     },
     ptyWrite: noopAsync,
+    ptyInitialPrompt: noopAsync,
     ptyRemoteReconnect: async () => false,
     e2eDropRemoteBridge: async () => false,
     ptyResize: noopAsync,
@@ -195,6 +196,11 @@ export function createEmulatorAya(scenario: EmScenario): AyaApi {
     // No live process to read a cwd from; the status bar falls back to the
     // scenario's spawn cwd (its worktree binding or the project dir).
     ptyCwd: async () => null as never,
+    ptyServers: async () => [],
+    ptyStopServer: async () => ({ forced: false }),
+    tuiArtifacts: async () => [],
+    openTuiArtifact: noopAsync,
+    onTuiArtifactsChange: () => () => {},
     ptySearch: async () => [] as never,
     harnessSearch: async () => [] as never,
     harnessSearchCancel: noopAsync,
@@ -637,6 +643,8 @@ export function createEmulatorAya(scenario: EmScenario): AyaApi {
     githubCliAvailable: async () => false as never,
     createWorktree: async () => ({ ok: false, error: "Not available in the emulator" }),
     createWorktreeBatch: async () => ({ created: [], errors: ["Not available in the emulator"] }),
+    createFanOutWorktrees: async () => ({ base: null, results: [], error: "Not available in the emulator" }),
+    fanOutDiff: async () => "",
     worktreeBranchRemovalInfo: async () => ({ branch: null, canDelete: false, reason: "Not available in the emulator", unmerged: null }),
     removeWorktreeAndBranch: async () => ({ ok: false, error: "Not available in the emulator" }),
     removeWorktree: async () => ({ ok: false, error: "Not available in the emulator" }),
@@ -692,6 +700,7 @@ export function createEmulatorAya(scenario: EmScenario): AyaApi {
     onShortcut: noopSubscription,
     onOpenProject: noopSubscription,
     openProjectDone: () => {},
+    openProjectFailed: () => {},
 
     // web sharing (Settings-only)
     webStatus: noopAsync,

@@ -1,12 +1,12 @@
 {
   "name": "aya",
-  "version": "0.20.0",
+  "version": "0.21.3",
   "private": true,
   "description": "Agentic terminal manager — Claude Code / Codex / shell sessions organized across projects.",
   "engines": {
     "node": ">=24 <25 || >=26 <27"
   },
-  "homepage": "https://github.com/khasinski/aya",
+  "homepage": "https://github.com/aya-hq/aya",
   "author": {
     "name": "Chris Hasiński",
     "email": "krzysztof.hasinski@gmail.com"
@@ -104,7 +104,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "khasinski",
+        "owner": "aya-hq",
         "repo": "aya"
       }
     ],
