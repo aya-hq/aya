@@ -1,81 +1,10 @@
 // Exercise TeamsModal's list refresh ordering without mounting the terminal UI.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import { join } from "node:path";
+import { hookState, importWithFakeReact, renderWith } from "./helpers/fake-react.mjs";
 
-const require = createRequire(import.meta.url);
-const MODULE = join(process.cwd(), "dist-test", "components", "TeamsModal.js");
-const reactId = createRequire(MODULE).resolve("react");
-const jsxRuntimeId = createRequire(MODULE).resolve("react/jsx-runtime");
-
-let rendering = null;
-const fakeReact = {
-  useState(initial) {
-    const h = rendering;
-    const index = h.index++;
-    if (!h.slots[index]) {
-      const slot = { value: typeof initial === "function" ? initial() : initial };
-      slot.set = (next) => { slot.value = typeof next === "function" ? next(slot.value) : next; };
-      h.slots[index] = slot;
-    }
-    const slot = h.slots[index];
-    return [slot.value, slot.set];
-  },
-  useCallback(fn, deps) {
-    const h = rendering;
-    const index = h.index++;
-    const previous = h.slots[index];
-    if (previous && previous.deps.length === deps.length && previous.deps.every((value, i) => Object.is(value, deps[i]))) return previous.fn;
-    h.slots[index] = { fn, deps };
-    return fn;
-  },
-  useMemo(factory, deps) {
-    const h = rendering;
-    const index = h.index++;
-    const previous = h.slots[index];
-    if (previous && previous.deps.length === deps.length && previous.deps.every((value, i) => Object.is(value, deps[i]))) return previous.value;
-    const value = factory();
-    h.slots[index] = { value, deps };
-    return value;
-  },
-  useRef(initial) {
-    const h = rendering;
-    const index = h.index++;
-    return h.slots[index] ??= { current: initial };
-  },
-  useEffect(effect, deps) {
-    const h = rendering;
-    const index = h.index++;
-    const previous = h.slots[index];
-    if (!previous || previous.deps.length !== deps.length || !previous.deps.every((value, i) => Object.is(value, deps[i]))) {
-      h.pendingEffects.push(() => {
-        previous?.cleanup?.();
-        const cleanup = effect();
-        h.slots[index] = { deps, cleanup };
-      });
-    }
-  },
-};
-
-const savedReact = require.cache[reactId];
-const savedJsxRuntime = require.cache[jsxRuntimeId];
-require.cache[reactId] = { id: reactId, filename: reactId, loaded: true, exports: fakeReact };
-require.cache[jsxRuntimeId] = {
-  id: jsxRuntimeId,
-  filename: jsxRuntimeId,
-  loaded: true,
-  exports: {
-    Fragment: Symbol.for("react.fragment"),
-    jsx: (type, props) => ({ type, props }),
-    jsxs: (type, props) => ({ type, props }),
-  },
-};
-const { TeamsModal } = await import(MODULE);
-if (savedReact) require.cache[reactId] = savedReact;
-else delete require.cache[reactId];
-if (savedJsxRuntime) require.cache[jsxRuntimeId] = savedJsxRuntime;
-else delete require.cache[jsxRuntimeId];
+const { TeamsModal } = await importWithFakeReact(join(process.cwd(), "dist-test", "components", "TeamsModal.js"));
 
 function deferred() {
   let resolve;
@@ -161,13 +90,7 @@ function findNode(node, predicate) {
 }
 
 function renderComponent(element) {
-  const state = { index: 0, slots: [], pendingEffects: [] };
-  rendering = state;
-  let tree;
-  try { tree = element.type(element.props); }
-  finally { rendering = null; }
-  for (const effect of state.pendingEffects.splice(0)) effect();
-  return tree;
+  return renderWith(hookState(), () => element.type(element.props));
 }
 
 function findButton(node, label) {
@@ -188,7 +111,7 @@ function findTeamsBody(node) {
 }
 
 function mount(teamList, teamSave, tabs = [], project = { slug: "game", name: "Game", directory: "/project" }, terminals = {}, api = {}) {
-  const state = { index: 0, slots: [], pendingEffects: [], tree: null };
+  const state = hookState();
   const intervals = [];
   let currentProject = project;
   const originalWindow = globalThis.window;
@@ -197,22 +120,13 @@ function mount(teamList, teamSave, tabs = [], project = { slug: "game", name: "G
     clearInterval: () => {},
     aya: { teamList, teamSave, teamPresets: async () => [], ...api },
   };
-  const render = () => {
-    state.index = 0;
-    rendering = state;
-    try {
-      state.tree = TeamsModal({
-        project: { ...currentProject, tabs },
-        intelligence: {},
-        waiting: {},
-        terminals,
-        onClose: () => {},
-      });
-    } finally { rendering = null; }
-    const effects = state.pendingEffects.splice(0);
-    for (const effect of effects) effect();
-    return state.tree;
-  };
+  const render = () => renderWith(state, () => TeamsModal({
+    project: { ...currentProject, tabs },
+    intelligence: {},
+    waiting: {},
+    terminals,
+    onClose: () => {},
+  }));
   render();
   return {
     render,
