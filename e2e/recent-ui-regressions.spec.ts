@@ -1,6 +1,6 @@
-import { readFileSync, writeFileSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { test, expect, launchApp, closeAndWait } from "./fixtures";
+import { test, expect, launchApp, cleanUpSeeded } from "./fixtures";
 import { seedCodexGui } from "./helpers/codex-gui";
 import { fireShortcut } from "./helpers/shortcut";
 
@@ -36,7 +36,7 @@ test("Stacked Kanban header controls accept native mouse clicks", async () => {
     await header.getByPlaceholder("Column name…").fill("Backlog");
     await header.getByPlaceholder("Column name…").press("Enter");
     await expect(page.getByTestId("kanban-column-backlog")).toBeVisible();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test("workspace file preview closes when switching away from its conversation", async () => {
@@ -60,7 +60,7 @@ test("workspace file preview closes when switching away from its conversation", 
     await expect(preview).toHaveCount(0);
     await first.getByRole("link", { name: "Review source" }).click();
     await expect(preview).toContainText("review target");
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
 
 test("a failed split conversation keeps its bounds and releases its agent when closed", async () => {
@@ -96,5 +96,5 @@ test("a failed split conversation keeps its bounds and releases its agent when c
     await fireShortcut(app, "close-tab");
     await expect(failure).toHaveCount(0);
     await expect.poll(isBusy).toBe(false);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

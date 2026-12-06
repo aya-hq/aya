@@ -1,6 +1,6 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedEnv } from './helpers/seed';
-import { copyFileSync, chmodSync, mkdirSync, rmSync } from 'node:fs';
+import { copyFileSync, chmodSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 test('Claude GUI enables Chrome at startup and supports connection commands without sending a model prompt', async () => {
@@ -37,5 +37,5 @@ test('Claude GUI enables Chrome at startup and supports connection commands with
     await expect(gui.getByRole('alert')).toContainText('Stop the current turn');
     await expect(gui.getByRole('status', { name: 'Turn status' })).toContainText('is working');
     await gui.getByRole('button', { name: 'Stop', exact: true }).click();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

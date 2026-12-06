@@ -78,9 +78,10 @@ export function hostPidsForHome(ayaHome: string): number[] {
     .filter((pid) => Number.isInteger(pid) && pid > 0);
 }
 
-/** Reap the seeded home's pty hosts, then delete its root even if that throws. */
-export async function cleanUpSeeded(s: SeededEnv): Promise<void> {
+/** Close `app` if given, reap the seeded home's pty hosts, then delete its root even if that throws (retrying ENOTEMPTY). */
+export async function cleanUpSeeded(s: SeededEnv, app?: ElectronApplication): Promise<void> {
   try {
+    if (app) await closeAndWait(app);
     await reapPtyHosts(s.ayaHome);
   } finally {
     rmSync(s.root, { recursive: true, force: true, maxRetries: REMOVE_RETRY_COUNT, retryDelay: REMOVE_RETRY_DELAY_MS });

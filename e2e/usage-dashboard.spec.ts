@@ -1,6 +1,6 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedEnv } from './helpers/seed';
-import { mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 test('usage shows local token trends, model filters and separate account limits', async () => {
   const seed = seedEnv({ singleTab: { presetId: 'shell', name: 'Shell' }, codexRateLimits: { primary: { used_percent: 38, resets_at: Math.floor(Date.now() / 1000) + 3600, window_minutes: 300 }, secondary: { used_percent: 72, resets_at: Math.floor(Date.now() / 1000) + 86400, window_minutes: 10080 } } });
@@ -42,5 +42,5 @@ test('usage shows local token trends, model filters and separate account limits'
     await usage.getByRole('button', { name: 'Close usage' }).press('Escape');
     await expect(usage).toHaveCount(0);
     await expect(window.getByRole('button', { name: 'Open usage', exact: true })).toBeFocused();
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });

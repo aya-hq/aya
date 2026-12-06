@@ -1,6 +1,5 @@
-import { test, expect, launchApp, closeAndWait } from './fixtures';
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
 import { seedCodexGui } from './helpers/codex-gui';
-import { rmSync } from 'node:fs';
 
 test('steering is sent once while pending and can be retried after failure', async () => {
   const seed = seedCodexGui();
@@ -40,5 +39,5 @@ test('steering is sent once while pending and can be retried after failure', asy
     await gui.getByRole('button', { name: 'Steer ↗' }).click();
     await expect(prompt).toHaveValue('');
     await expect.poll(steers).toBe(3);
-  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+  } finally { await cleanUpSeeded(seed, app); }
 });
