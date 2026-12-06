@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.23.0 - 2026-12-07
+
+- Share artifacts between terminal and Conversation GUI sessions in the same project. Other sessions can open and update the same artifact, including after its original terminal closes.
+- Terminal counters now show “1 terminal” for a single session.
+
 ## v0.22.0 - 2026-12-06
 
 - Find projects across saved Aya hosts in Recent projects. Search by project name, host, or path and open a project directly. The catalog starts refreshing when you first use the menu and updates about every five minutes.
