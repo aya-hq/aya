@@ -276,7 +276,7 @@ export const AYA_CAPABILITIES: readonly Capability[] = [
   {
     command: "artifact list",
     usage: "aya artifact list [--json]",
-    summary: "List this pane's artifacts made with aya present: id, kind, revision, title.",
+    summary: "List this project's artifacts made with aya present: id, kind, revision, title.",
     notes: ["Shows only this pane's own artifacts."],
   },
   {

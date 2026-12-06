@@ -29,7 +29,7 @@ export interface TuiArtifactInput {
   description?: string;
   artifactId?: string;
 }
-export interface StoredArtifact { artifact: GuiArtifact; terminalId?: string; updatedAt: number }
+export interface StoredArtifact { artifact: GuiArtifact; terminalId?: string; projectSlug?: string; updatedAt: number }
 export type { TuiArtifactSummary };
 /** `opened`: the caller opens a window for it (aya present without --no-open). */
 /** `removed`: artifacts (of any pane) the store dropped to stay within its limits. */
@@ -65,6 +65,7 @@ function validStored(value: unknown, terminalId: string): StoredArtifact | null 
 }
 
 export interface TuiArtifactStoreOptions {
+  projects?: () => Promise<ReadonlyArray<{ slug: string; tabs: ReadonlyArray<{id: string}> }>>;
   max?: number;
   now?: () => number;
   /** Where each pane's artifacts are kept; none keeps them in memory only. */
@@ -87,6 +88,17 @@ export class TuiArtifactStore {
   private readonly sizes = new WeakMap<StoredArtifact, number>();
   private bytes = 0;
   private loading: Promise<void> | null = null;
+  private readonly projects?: TuiArtifactStoreOptions["projects"];
+  async projectOf(id?: string): Promise<string | undefined> {
+    if (!id || !this.projects) return undefined;
+    return (await this.projects()).find(p => p.tabs.some(t => t.id === id))?.slug;
+  }
+  async forPane(id?: string) {
+    await this.load();
+    const slug = await this.projectOf(id);
+    return this.list().filter(item => !id || (slug && item.projectSlug ? item.projectSlug === slug : item.terminalId === id));
+  }
+
   private readonly max: number;
   private readonly now: () => number;
   private readonly dir?: string;
@@ -96,6 +108,7 @@ export class TuiArtifactStore {
   private readonly writeDelayMs: number;
   constructor(options: TuiArtifactStoreOptions | number = {}, now?: () => number) {
     const o = typeof options === "number" ? { max: options, now } : options;
+    this.projects = o.projects;
     this.max = o.max ?? MAX_TUI_ARTIFACTS;
     this.now = o.now ?? (() => Date.now());
     this.dir = o.dir;
@@ -119,13 +132,18 @@ export class TuiArtifactStore {
     const names = (await readdir(this.dir).catch(() => [] as string[])).filter((n) => /^[a-f0-9]{64}\.json$/.test(n));
     const files = (await Promise.all(names.map(async (name) => ({ name, mtime: (await stat(path.join(this.dir!, name)).catch(() => null))?.mtimeMs })))).filter((f): f is { name: string; mtime: number } => f.mtime !== undefined).sort((a, b) => b.mtime - a.mtime);
     const found: StoredArtifact[] = [];
+    const projects = await this.projects?.().catch(() => []);
     for (const { name, mtime } of files) {
       if (found.filter((item) => item.updatedAt >= mtime).length >= this.max) break;
       try {
-        const file = await readStoredJson(path.join(this.dir, name), this.fileLimit) as { terminalId?: unknown; items?: unknown };
+        const file = await readStoredJson(path.join(this.dir, name), this.fileLimit) as { terminalId?: unknown; projectSlug?: string; items?: unknown };
         if (!str(file?.terminalId) || this.fileFor(file.terminalId) !== path.join(this.dir, name) || !Array.isArray(file.items)) continue;
+        const slug = file.projectSlug || projects?.find(p => p.tabs.some(t => t.id === file.terminalId))?.slug;
+        if (slug && !file.projectSlug) {
+          await writeFileAtomic(path.join(this.dir, name), JSON.stringify({...file, projectSlug: slug}), 0o600).catch(error => console.warn("[aya] could not save artifact project", error));
+        }
         // Files list newest first; reversed, artifacts stored in the same millisecond keep their order.
-        for (const raw of [...file.items].reverse()) { const item = validStored(raw, file.terminalId); if (item) found.push(item); }
+        for (const raw of [...file.items].reverse()) { const item = validStored(raw, file.terminalId); if (item) found.push({...item, projectSlug: slug}); }
       } catch { /* not ours or damaged: leave it */ }
     }
     // Oldest first, so the newest are the last kept and the map's order stays "oldest first"; this run's own win.
@@ -182,9 +200,11 @@ export class TuiArtifactStore {
     const run = async () => {
       const file = this.fileFor(terminalId);
       // Each item is encoded once, newest first, until the next would not fit.
-      const head = `{"version":1,"terminalId":${JSON.stringify(terminalId)},"items":[`, parts: string[] = [];
+      const items = this.list(terminalId);
+      const projectSlug = items.find(item => item.projectSlug)?.projectSlug;
+      const head = JSON.stringify({version: 1, terminalId, projectSlug}).slice(0,-1) + ',"items":[', parts: string[] = [];
       let bytes = Buffer.byteLength(head) + 2;
-      for (const item of this.list(terminalId).slice(0, this.perPane)) {
+      for (const item of items.slice(0, this.perPane)) {
         const part = encodeItem(item), size = Buffer.byteLength(part) + (parts.length ? 1 : 0);
         if (bytes + size > this.fileLimit) break;
         parts.push(part); bytes += size;
@@ -224,23 +244,35 @@ export class TuiArtifactStore {
     await this.load();
     const previous = input.artifactId ? this.items.get(input.artifactId) : undefined;
     if (input.artifactId && !previous) throw new Error(`no artifact "${input.artifactId}"; list them with aya artifact list`);
-    if (previous && previous.terminalId !== terminalId) throw new Error(`artifact "${input.artifactId}" belongs to another pane`);
+    const projectSlug = await this.projectOf(terminalId);
+    if (previous && (previous.projectSlug ? previous.projectSlug !== projectSlug : previous.terminalId !== terminalId)) {
+      throw new Error(previous.projectSlug ? "artifact belongs to another project" : "artifact belongs to another pane");
+    }
     let root = input.imagePath ? path.dirname(path.resolve(input.imagePath)) : input.workspaceDir || input.htmlBaseDir || process.cwd();
     if (input.htmlBaseDir && path.relative(root, input.htmlBaseDir).split(path.sep).includes('..')) root = input.htmlBaseDir;
     const built = await presentArtifact(root, {
       kind: input.kind, title: input.title, html: input.html, path: input.imagePath ? path.basename(input.imagePath) : undefined,
       columns: input.columns, rows: input.rows, value: input.value, description: input.description, assets: input.assets,
     }, { htmlBaseDir: input.htmlBaseDir });
-    const artifact = { ...built, id: previous ? previous.artifact.id : built.id, revision: previous ? (previous.artifact.revision ?? 1) + 1 : 1 } as GuiArtifact;
+    const latest = input.artifactId ? this.items.get(input.artifactId) : undefined;
+    if (input.artifactId && !latest) throw new Error("artifact expired during update");
+    const artifact = { ...built, id: latest?.artifact.id ?? built.id, revision: (latest?.artifact.revision ?? (latest ? 1 : 0)) + 1 } as GuiArtifact;
+    return this.record(artifact, terminalId, projectSlug, opened);
+  }
+
+  record(artifact: GuiArtifact, publisherId: string | undefined, projectSlug: string | undefined, opened: boolean) {
+    const previous = this.items.get(artifact.id);
+    const terminalId = previous?.terminalId ?? publisherId;
+    if (previous && (previous.projectSlug ? previous.projectSlug !== projectSlug : previous.terminalId !== publisherId)) throw new Error("artifact belongs to another project");
     this.remove(artifact.id);
-    this.add({ artifact, ...(terminalId ? { terminalId } : {}), updatedAt: this.now() });
+    this.add({ artifact, projectSlug, ...(terminalId ? { terminalId } : {}), updatedAt: this.now() });
     retainArtifactMedia('tui:' + artifact.id, artifact.kind === 'html' ? artifact.media || [] : []);
     if (artifact.kind === 'html' && artifact.media?.length) scheduleConversationAssetCollection();
     const { touched, removed } = this.trim();
     touched.add(terminalId);
     for (const pane of touched) void this.persist(pane);
     const stored = this.items.get(artifact.id)!;
-    for (const listener of this.listeners) { try { listener(terminalId, stored, { updated: Boolean(previous), opened, removed }); } catch (error) { console.warn("[aya] TUI artifact listener failed", error); } }
+    for (const listener of this.listeners) { try { listener(publisherId, stored, { updated: Boolean(previous), opened, removed }); } catch (error) { console.warn("[aya] TUI artifact listener failed", error); } }
     return { stored, updated: Boolean(previous) };
   }
 
@@ -262,7 +294,7 @@ export class TuiArtifactStore {
   async prune(live: ReadonlySet<string>, minAgeMs = PRUNE_AFTER_MS): Promise<void> {
     await this.load();
     const cutoff = this.now() - minAgeMs, newest = new Map<string, number>();
-    for (const { terminalId, updatedAt } of this.items.values()) if (terminalId) newest.set(terminalId, Math.max(newest.get(terminalId) ?? 0, updatedAt));
+    for (const { terminalId, projectSlug, updatedAt } of this.items.values()) if (terminalId) newest.set(terminalId, Math.max(newest.get(terminalId) ?? 0, projectSlug ? Infinity : updatedAt));
     await Promise.all([...newest].filter(([id, at]) => !live.has(id) && at <= cutoff).map(([id]) => this.forget(id)));
     if (!this.dir) return;
     const keep = new Set([...live, ...newest.keys()].map((id) => path.basename(this.fileFor(id))));
@@ -270,7 +302,10 @@ export class TuiArtifactStore {
     for (const name of names.filter((n) => /^[a-f0-9]{64}\.json$/.test(n) && !keep.has(n))) {
       const file = path.join(this.dir, name);
       const modified = (await stat(file).catch(() => null))?.mtimeMs;
-      if (modified !== undefined && modified <= cutoff) await unlink(file).catch(() => {});
+      if (modified !== undefined && modified <= cutoff) {
+        const saved = await readStoredJson(file, this.fileLimit).catch(() => null) as {projectSlug?: string} | null;
+        if (saved && !saved.projectSlug) await unlink(file).catch(() => {});
+      }
     }
   }
 }
@@ -287,8 +322,8 @@ export function describeArtifact(item: StoredArtifact): string {
 
 let shared: TuiArtifactStore | null = null;
 /** The store main.ts uses, kept under AYA_HOME. */
-export function tuiArtifactStore(): TuiArtifactStore {
-  if (!shared) shared = new TuiArtifactStore({ dir: DEFAULT_TUI_ARTIFACTS_DIR });
+export function tuiArtifactStore(projects?: TuiArtifactStoreOptions["projects"]): TuiArtifactStore {
+  if (!shared) shared = new TuiArtifactStore({ dir: DEFAULT_TUI_ARTIFACTS_DIR, projects });
   return shared;
 }
 
@@ -297,5 +332,5 @@ export function tuiArtifactStore(): TuiArtifactStore {
 export async function paneTuiArtifacts(terminalId: string): Promise<GuiArtifact[]> {
   const store = tuiArtifactStore();
   await store.load();
-  return store.list(terminalId).map((item) => item.artifact);
+  return (await store.forPane(terminalId)).map((item) => item.artifact);
 }

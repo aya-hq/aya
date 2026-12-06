@@ -588,12 +588,12 @@ async function handleRequest(
     }
     await art.store.load();
     if (request.type === "artifact-open") {
-      const item = art.store.get(request.artifactId);
-      if (!item || (caller.terminalId && item.terminalId !== caller.terminalId)) throw new Error(`no artifact "${request.artifactId}"; list them with aya artifact list`);
+      const item = (await art.store.forPane(caller.terminalId)).find(entry => entry.artifact.id === request.artifactId);
+      if (!item) throw new Error(`no artifact "${request.artifactId}"; list them with aya artifact list`);
       art.show(item.artifact);
       return { output: `opened ${item.artifact.id}\n` };
     }
-    const items = art.store.list(caller.terminalId);
+    const items = await art.store.forPane(caller.terminalId);
     if (request.json) return { output: `${JSON.stringify(items.map((i) => ({ id: i.artifact.id, kind: i.artifact.kind, title: i.artifact.title, revision: i.artifact.revision ?? 1, updatedAt: i.updatedAt })), null, 2)}\n` };
     return { output: items.length ? `${items.map(describeArtifact).join("\n")}\n` : "no artifacts\n" };
   }

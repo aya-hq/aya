@@ -1544,7 +1544,7 @@ function TerminalViewComponent({
           />
         }
         modeSwitch={onSwitchMode ? { run: (force) => switchModeRef.current?.(force) ?? Promise.resolve(null) } : undefined}
-        artifacts={artifacts ?? <TuiArtifactsButton terminalId={terminal.id} focused={isActive && isVisible} />}
+        artifacts={artifacts ?? <TuiArtifactsButton key={terminal.projectSlug} projectSlug={terminal.projectSlug} terminalId={terminal.id} focused={isActive && isVisible} />}
       >
         {terminal.remoteHost && (
           <span className="aya-pane-remote-label" title={`Remote: ${terminal.remoteHost}`}>

@@ -97,7 +97,7 @@ Usage:
                                      --description; --id updates in place.
                                      Local video/audio src files attach automatically;
                                      --asset <path> attaches media for JS players
-  aya artifact list [--json]         List this pane's artifacts
+  aya artifact list [--json]         List this project's artifacts
   aya artifact open <id>             Open an artifact's window again
   aya rules fetch <https-url> --agent <name> [--replace]
                                      Bring a user screen-rule file in from the

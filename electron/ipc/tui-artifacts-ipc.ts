@@ -17,19 +17,19 @@ export interface TuiArtifactsIpcDeps {
 
 export function registerTuiArtifactsIpc({ ipcMain, store, show, broadcast }: TuiArtifactsIpcDeps): void {
   store.onChange((terminalId, item, { updated, opened, removed }) => {
-    if (terminalId || removed.length) broadcast({ terminalId: terminalId ?? "", artifact: summarizeArtifact(item), updated, opened, ...(removed.length ? { removed } : {}) });
+    if (terminalId || removed.length) broadcast({ terminalId: terminalId ?? "", ...(item.projectSlug ? {projectSlug: item.projectSlug} : {}), artifact: summarizeArtifact(item), updated, opened, ...(removed.length ? { removed } : {}) });
   });
   ipcMain.handle("tui-artifacts:list", async (_e, rawPtyId: unknown) => {
     const ptyId = requireString(rawPtyId, "tui-artifacts:list.ptyId");
     await store.load();
-    return store.list(ptyId).map(summarizeArtifact);
+    return (await store.forPane(ptyId)).map(summarizeArtifact);
   });
   ipcMain.handle("tui-artifacts:open", async (_e, rawPtyId: unknown, rawId: unknown) => {
     const ptyId = requireString(rawPtyId, "tui-artifacts:open.ptyId");
     const id = requireString(rawId, "tui-artifacts:open.id");
     await store.load();
-    const item = store.get(id);
-    if (!item || item.terminalId !== ptyId) throw new Error(`This pane has no artifact "${id}"`);
+    const item = (await store.forPane(ptyId)).find(entry => entry.artifact.id === id);
+    if (!item) throw new Error(`This pane has no artifact "${id}"`);
     show(item.artifact);
   });
 }

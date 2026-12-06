@@ -1,6 +1,6 @@
-# Artifacts for TUI panes
+# Project artifacts
 
-The Conversation view shows artifacts in a drawer beside the messages (see `experimental-conversation-gui.md`). A pane
+Terminal and Conversation sessions in a project share an artifact library. The Conversation view shows artifacts in a drawer beside the messages (see `experimental-conversation-gui.md`). A pane
 that only has a terminal gets the same four kinds through the `aya` CLI; each one opens in its own Aya window.
 
 ```
@@ -21,7 +21,7 @@ opencode, Pi and Antigravity) has one line telling it to show charts, tables, di
 with `aya present`, never as ASCII art, so it presents without being asked to. The Conversation view's developer
 instructions say the same for its `aya_present` tool.
 
-A pane with artifacts shows an artifacts button (the Conversation view's cube icon with the count, labelled
+Every terminal in a project with artifacts shows an artifacts button (the Conversation view's cube icon with the count, labelled
 "Artifacts (N)") in its header. It lists each artifact's title, kind, revision and time; choosing one opens its window.
 An artifact stored with `--no-open`, or one that arrives while the pane is not focused, colours the button until the
 list is opened.
@@ -34,10 +34,11 @@ Media is streamed separately from the HTML, with seeking support; each file can 
 
 - HTML runs in the same isolated `aya-widget:` frame as in the Conversation view: no Node, filesystem, network or Aya
   API access. `window.ayaWidget.suggest(text)` copies the text to the clipboard (there is no conversation to receive it).
-- A pane lists and opens only its own artifacts, and cannot update another pane's.
+- Terminals in the same project list, open and update the same artifact IDs. Other projects have separate lists.
 - Artifacts are kept on disk per pane under `AYA_HOME/tui-artifacts/` (the pane's newest 50, in at most 32 MiB) and
-  come back after Aya restarts; Aya holds the newest 100 across all panes. A closed pane's artifacts are removed a
-  week after its last one. Only the latest revision is kept (the Conversation view's ten-revision history does not
-  apply), and the window shows that revision.
-- Main-process code can read a pane's artifacts with `paneTuiArtifacts(terminalId)` (electron/tui-artifacts.ts): full
+  come back after Aya restarts. Aya holds the newest 100 across all panes. Project artifacts survive closing their
+  original terminal. Older terminal files acquire a project when Aya can match their terminal ID to a saved project.
+  Earlier GUI artifacts join the library when their conversation reconnects. The project library keeps the latest
+  revision. Conversations also keep their own revision history.
+- Main-process code can read the project's artifacts with `paneTuiArtifacts(terminalId)` (electron/tui-artifacts.ts): full
   `GuiArtifact`s, newest first, as the Conversation view's artifact drawer takes them.

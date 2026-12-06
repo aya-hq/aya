@@ -197,3 +197,23 @@ test("startup reads the newest pane files until they hold the kept artifacts, an
     closeSync(fd);
   }
 });
+
+test("project members can update legacy artifacts after the original pane closes and Aya restarts", async () => {
+  const dir = freshDir();
+  const old = new TuiArtifactStore({dir});
+  const first = (await old.present(metric("Migration"), "original")).stored.artifact;
+  await old.flush();
+  const members = [{id:"original"}, {id:"sibling"}];
+  const projects = async () => [{slug:"one", tabs:members}, {slug:"two", tabs:[{id:"foreign"}]}];
+  const migrated = new TuiArtifactStore({dir, projects});
+  assert.equal((await migrated.forPane("sibling"))[0].artifact.id, first.id);
+  members.shift();
+  const second = await migrated.present(metric("Updated","2",first.id), "sibling");
+  assert.equal(second.stored.artifact.revision, 2);
+  assert.deepEqual(await migrated.forPane("foreign"), []);
+  await assert.rejects(migrated.present(metric("Wrong","3",first.id), "foreign"), /another project/);
+  await migrated.flush();
+  const restarted = new TuiArtifactStore({dir, projects});
+  await restarted.prune(new Set(["sibling","foreign"]), 0);
+  assert.equal((await restarted.forPane("sibling"))[0].artifact.value,"2");
+});

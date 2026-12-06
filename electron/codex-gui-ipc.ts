@@ -20,7 +20,7 @@ import { GuiRecoveryJournal } from './gui-recovery-journal';
 import { listAgentServersBatched,localServerUrl,stopAgentServer } from './agent-servers';
 import { GuiTurnDiffs,handleGuiDiffAction } from './gui-turn-diff';
 import { adoptTerminalSession,withTerminalArtifacts } from './gui-mode-switch';
-import { paneTuiArtifacts } from './tui-artifacts';
+import { paneTuiArtifacts, tuiArtifactStore } from './tui-artifacts';
 import { guiPermissionModes,initialGuiPermissionMode,parseGuiPermissionMode } from '../shared/gui-permission-mode.cjs';
 import { guiRequest,type GuiActions,type GuiResult } from '../shared/gui-actions.cjs';
 import { AYA_HOME } from './paths';
@@ -57,7 +57,9 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
   registerWidgetProtocol();
   const turnDiffs = new GuiTurnDiffs();
   // A turn cut short by a close or reconnect must not lend its start snapshot to the next turn.
-  const panels = new GuiPanelState(async (id, snapshot) => { await saveConversation(id, snapshot); await archiveConversation(snapshot); }, clearWidgetDocuments, key => turnDiffs.forget(key));
+  const library = tuiArtifactStore();
+  const subscriptions = new Map<string, () => void>();
+  const panels = new GuiPanelState(async (id, snapshot) => { await saveConversation(id, snapshot); await archiveConversation(snapshot); }, clearWidgetDocuments, key => { turnDiffs.forget(key); subscriptions.get(key)?.(); subscriptions.delete(key); });
   const { artifacts, artifactVersions, sessions, snapshots, attachments } = panels;
   activeGuiSessions = sessions;
   const saveRevisions = new WeakMap<object, number>();
@@ -71,11 +73,19 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     for (const panelKey of snapshots.keys()) if (panelKey.startsWith(`${ownerId}:`)) recoverablePanels.add(panelKey);
   };
   const imageReferences = new Map<number, Map<string, { key: string; id: string; revision?: number }>>();
-  const withPanelArtifacts = (key: string, view: Record<string, unknown>) => ({
-    ...view,
-    artifacts: [...(artifacts.get(key)?.values() || [])],
-    artifactHistory: Object.fromEntries(artifactVersions.get(key) || []),
-  });
+  const withPanelArtifacts = (key: string, view: Record<string, unknown>, includeProject = false) => {
+    const pane = key.slice(key.indexOf(':') + 1);
+    // A snapshot keeps conversation history. Sibling artifacts are rejoined from the project library on connect.
+    const belongsInView = (artifactId: string) => {
+      const item = library.get(artifactId);
+      return includeProject || !item?.projectSlug || item.terminalId === pane;
+    };
+    return {
+      ...view,
+      artifacts: [...(artifacts.get(key)?.values() || [])].filter(a => belongsInView(a.id)),
+      artifactHistory: Object.fromEntries([...(artifactVersions.get(key) || [])].filter(([id]) => belongsInView(id))),
+    };
+  };
   ipcMain.handle('codex-gui', async (event, id: string, rawAction: unknown, rawValue: unknown) => {
     if (event.senderFrame !== event.sender.mainFrame) throw Error('Main frame required');
     if (typeof id !== 'string' || id.length > 200) throw Error('Invalid panel');
@@ -115,7 +125,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       if (recoverablePanels.has(key) && sessions.has(key)) {
         const current = snapshots.get(key);
         if (!matchesGuiBinding(current, value)) throw Error('Recovered panel binding does not match');
-        return { ...withPanelArtifacts(key, current.view || {}), recoveryRunning: sessions.get(key)!.session.running };
+        return { ...withPanelArtifacts(key, current.view || {}, true), recoveryRunning: sessions.get(key)!.session.running };
       }
       if (sessions.has(key)) throw Error('Close the current connection before loading another conversation');
       panels.forget(key);
@@ -260,6 +270,8 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       const previous = snapshots.get(key); if (previous?.view) previous.view = { ...previous.view, eventSequence: 0 };
       event.sender.send('codex-gui:event', id, { method: 'aya/sessionEpoch', params: {} });
       const journal = new GuiRecoveryJournal(); journals.set(key, journal);
+      await library.load();
+      const projectSlug = await library.projectOf(id);
       const session = createGuiSession(agent, function emitToPanel(rawPayload) {
         if (panels.closing.has(key) || sessions.get(key)?.session !== session) return;
         turnDiffs.observe(key, params.cwd, rawPayload, emitToPanel);
@@ -270,6 +282,12 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
         if (payload.method === 'aya/artifact') {
           const artifact = payload.params.artifact as GuiArtifact;
           let owned = artifacts.get(key); if (!owned) { owned = new Map(); artifacts.set(key, owned); }
+          if (projectSlug) {
+            const previous = library.get(artifact.id);
+            artifact.revision = Math.max(artifact.revision || 1, (previous?.artifact.revision || 0) + 1);
+            library.record(artifact, id, projectSlug, payload.params.open === true);
+            session.restoreArtifacts([artifact]);
+          }
           owned.set(artifact.id, artifact);
           let versions = artifactVersions.get(key); if (!versions) { versions = new Map(); artifactVersions.set(key, versions); } versions.set(artifact.id, [...(versions.get(artifact.id) || []).slice(-9), artifact]);
         }
@@ -282,6 +300,28 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       session.setPromptSuggestions?.(params.promptSuggestions === true);
       try {
         const saved = snapshots.get(key);
+        if (projectSlug) {
+          const owned = artifacts.get(key) ?? new Map<string, GuiArtifactEntry>();
+          artifacts.set(key, owned);
+          for (const legacy of owned.values()) {
+            if (!library.get(legacy.id)) {
+              // A missing old attachment must not prevent the agent from connecting.
+              const artifact = 'deferred' in legacy ? await hydrateConversationArtifact(legacy).catch(() => null) : legacy;
+              if (artifact && !library.get(legacy.id)) library.record(artifact, id, projectSlug, false);
+            }
+          }
+          const share = (artifact: GuiArtifact) => {
+            if (owned.get(artifact.id)?.revision === artifact.revision) return;
+            owned.set(artifact.id, artifact);
+            session.restoreArtifacts([artifact]);
+            const update = journal.record({method: 'aya/artifact', params: {artifact, open: false}});
+            if (!recoverablePanels.has(key) && !event.sender.isDestroyed()) event.sender.send('codex-gui:event', id, update);
+          };
+          for (const item of library.list().reverse()) if (item.projectSlug === projectSlug) share(item.artifact);
+          subscriptions.set(key, library.onChange((publisherId, item) => {
+            if (item.projectSlug === projectSlug && publisherId !== id) share(item.artifact);
+          }));
+        }
         const result = await session.connect(params.cwd, '', params.configDir?.trim().replace(/^(?:~|\$HOME)(?=\/|$)/, homedir()), (saved?.view?.importNotice || (Array.isArray(saved?.view?.messages) && saved.view.messages.some((m: { type?: string; delivery?: string }) => m.type !== 'goal' && m.type !== 'settings' && m.delivery !== 'failed'))) ? saved?.threadId : undefined, unsafeMode, chosenMode);
         const connected = sessions.get(key);
         const permissionMode = result.permissionMode ?? initialGuiPermissionMode(agent, unsafeMode);

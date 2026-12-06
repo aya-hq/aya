@@ -26,8 +26,9 @@ export function withArtifact(list: TuiArtifactSummary[], artifact: TuiArtifactSu
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, "");
 
-export function TuiArtifactsButton({ terminalId, focused = true }: {
+export function TuiArtifactsButton({ terminalId, projectSlug, focused = true }: {
   terminalId: string;
+  projectSlug: string;
   /** The pane has the user's attention: a new artifact that opened its own window is then not marked unseen. */
   focused?: boolean;
 }) {
@@ -44,13 +45,13 @@ export function TuiArtifactsButton({ terminalId, focused = true }: {
     const off = window.aya.onTuiArtifactsChange((change) => {
       const removed = change.removed;
       if (removed?.length) { setArtifacts((old) => withoutArtifacts(old, removed)); setUnseen((old) => old.filter((id) => !removed.includes(id))); }
-      if (change.terminalId !== terminalId) return;
+      if (change.projectSlug ? change.projectSlug !== projectSlug : change.terminalId !== terminalId) return;
       setArtifacts((old) => withArtifact(old, change.artifact));
       if (!change.opened || !focusedRef.current || !document.hasFocus()) setUnseen((old) => old.includes(change.artifact.id) ? old : [...old, change.artifact.id]);
     });
     void window.aya.tuiArtifacts(terminalId).then((list) => { if (live) setArtifacts((old) => old.reduceRight(withArtifact, list)); }).catch(() => {});
     return () => { live = false; off(); };
-  }, [terminalId]);
+  }, [terminalId, projectSlug]);
   useEffect(() => {
     if (!expanded) { setError(""); return; }
     setUnseen([]);
@@ -71,7 +72,7 @@ export function TuiArtifactsButton({ terminalId, focused = true }: {
   return <>
     <button ref={button} type="button" className="aya-gui-icon-button aya-gui-artifact-button aya-tui-artifacts-button"
       data-unseen={unseen.length > 0 || undefined} aria-label={label} aria-expanded={expanded} aria-haspopup="dialog"
-      title={unseen.length ? `${unseen.length} new artifact${unseen.length === 1 ? "" : "s"} from aya present` : "Artifacts this pane's agent presented"}
+      title={unseen.length ? `${unseen.length} new artifact${unseen.length === 1 ? "" : "s"} from aya present` : "Project artifacts"}
       onClick={() => setExpanded(!expanded)}>
       <span className="aya-gui-icon" aria-hidden="true">deployed_code</span>{artifacts.length > 0 && <b aria-hidden="true">{artifacts.length}</b>}
     </button>

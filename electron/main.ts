@@ -227,7 +227,7 @@ const ptyHost = new PtyHostClient(PTY_HOST_SCRIPT);
 let remotePtySessions: RemotePtySessions | null = null;
 const userRulePolicyInstance=crypto.randomBytes(16).toString("hex");
 const hostRuleEpoch=(epoch:number)=>`${userRulePolicyInstance}:${epoch}`;
-const tuiArtifactStore = sharedTuiArtifactStore();
+const tuiArtifactStore = sharedTuiArtifactStore(listProjects);
 void tuiArtifactStore.load();
 const userRuleProvider = new UserRuleProvider(path.join(AYA_HOME, "screen-rules"), builtinRuleSet, {
   log: (reason, digest) => diagnosticsLog.append("user-screen-rules-unavailable", { reason, digest }),
