@@ -344,6 +344,14 @@ export interface RemoteConnection {
   hidden?: boolean;
 }
 
+export interface RemoteCatalogHost {
+  sshTarget: string;
+  label: string;
+  hostId?: string;
+  projects: Array<{ name: string; directory: string }>;
+  status: "refreshing" | "ready" | "unavailable";
+}
+
 export interface RemoteProfilePreview {
   presetId: string;
   name: string;
@@ -979,6 +987,8 @@ export interface AyaApi {
   ): Promise<string>;
   listRemotePresets(sshTarget: string): Promise<Preset[]>;
   checkRemoteHealth(sshTarget: string): Promise<RemoteHealthResult>;
+  remoteProjectCatalog(): Promise<RemoteCatalogHost[]>;
+  resolveRemoteProject(target: string, hostId: string, directory: string): Promise<RemoteProjectCreateResult>;
   listRemoteConnections(): Promise<RemoteConnection[]>;
   forgetRemoteConnection(sshTarget: string): Promise<void>;
   installRemoteRuntime(sshTarget: string): Promise<RemoteRuntimeInstallResult>;

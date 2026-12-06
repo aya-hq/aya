@@ -1,5 +1,6 @@
+import type { RemoteCatalogHost } from "../../shared/ipc-types";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ProjectConfig } from "../types";
+import type { ProjectConfig, RemoteProjectCreateResult } from "../types";
 import { compactDir } from "../project-path";
 import { recentMenuProjects } from "../project-reload";
 
@@ -11,6 +12,7 @@ export function RecentProjectsMenu({
   homeDir,
   blockChrome,
   onOpenProject,
+  onRemoteProject,
   buttonClassName,
   menuClassName = "",
 }: {
@@ -18,12 +20,38 @@ export function RecentProjectsMenu({
   openProjects?: ProjectConfig[];
   homeDir: string;
   blockChrome: boolean;
+  onRemoteProject: (result: RemoteProjectCreateResult, target: string) => Promise<void>;
   onOpenProject: (slug: string) => void;
   buttonClassName: string;
   menuClassName?: string;
 }) {
   const [showRecent, setShowRecent] = useState(false);
   const [recentFilter, setRecentFilter] = useState("");
+  const [hosts, setHosts] = useState<RemoteCatalogHost[]>([]);
+  const [catalogError, setCatalogError] = useState("");
+  const [opening, setOpening] = useState(false);
+  const catalogStarted = useRef(false);
+  useEffect(() => {
+    if (showRecent) catalogStarted.current = true;
+    if (!catalogStarted.current) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function read() {
+      let delay = 60_000;
+      try {
+        const rows = await window.aya.remoteProjectCatalog();
+        if (disposed) return;
+        setHosts(rows);
+        setCatalogError("");
+        if (showRecent && rows.some(h => h.status === "refreshing")) delay = 1000;
+      } catch {
+        if (!disposed) setCatalogError("Could not load saved hosts.");
+      }
+      if (!disposed) timer = setTimeout(read, delay);
+    }
+    void read();
+    return () => { disposed = true; clearTimeout(timer); };
+  }, [showRecent]);
   const recentRef = useRef<HTMLDivElement>(null);
   const recentFilterRef = useRef<HTMLInputElement>(null);
 
@@ -56,19 +84,38 @@ export function RecentProjectsMenu({
     };
   }, [showRecent]);
 
+  const focusFilter = recentProjects.length > 1 || hosts.length > 0;
   useEffect(() => {
     if (!showRecent) {
       setRecentFilter("");
       return;
     }
-    if (recentProjects.length <= 1) return;
+
+    if (!focusFilter) return;
     const id = window.requestAnimationFrame(() => {
       recentFilterRef.current?.focus();
       recentFilterRef.current?.select();
     });
     return () => window.cancelAnimationFrame(id);
-  }, [showRecent, recentProjects.length]);
+  }, [showRecent, focusFilter]);
 
+  const query = recentFilter.trim().toLowerCase();
+  const discovered = hosts.flatMap(host => host.projects.filter(project => {
+    const known = recentProjects.some(p => p.remote?.directory === project.directory &&
+      p.remote.hostId === host.hostId);
+    return !known && [project.name, project.directory, host.label, host.sshTarget].some(v => v.toLowerCase().includes(query));
+  }).map(project => ({ host, project })));
+  async function openRemote(host: RemoteCatalogHost, directory: string) {
+    if (!host.hostId || opening) return;
+    setOpening(true);
+    try {
+      const result = await window.aya.resolveRemoteProject(host.sshTarget, host.hostId, directory);
+      await onRemoteProject(result, host.sshTarget);
+      setShowRecent(false);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : String(error));
+    } finally { setOpening(false); }
+  }
   return (
     <div className="aya-recent-projects" ref={recentRef}>
       <button
@@ -94,7 +141,7 @@ export function RecentProjectsMenu({
       {showRecent && (
         <div className={`aya-recent-menu ${menuClassName}`.trim()} role="menu">
           <div className="aya-recent-menu-title">Recent projects</div>
-          {recentProjects.length > 0 && (
+          {(recentProjects.length > 0 || hosts.length > 0) && (
             <div className="aya-recent-menu-filter">
               <span
                 className="aya-recent-menu-filter-icon"
@@ -113,14 +160,14 @@ export function RecentProjectsMenu({
                     setShowRecent(false);
                   }
                 }}
-                placeholder="Filter projects"
+                placeholder="Search project, host or path"
                 aria-label="Filter recent projects"
               />
             </div>
           )}
-          {recentProjects.length === 0 ? (
+          {recentProjects.length === 0 && !hosts.length ? (
             <div className="aya-recent-menu-empty">No closed projects</div>
-          ) : filteredRecentProjects.length === 0 ? (
+          ) : filteredRecentProjects.length === 0 && !discovered.length && !hosts.some(h => h.status === "refreshing") ? (
             <div className="aya-recent-menu-empty">No matching projects</div>
           ) : (
             filteredRecentProjects.map((p) => (
@@ -135,11 +182,23 @@ export function RecentProjectsMenu({
               >
                 <span className="aya-recent-menu-name">{p.name}</span>
                 <span className="aya-recent-menu-path">
-                  {compactDir(p.directory, homeDir)}
+                  {p.remote ? `${p.remote.label} (${p.remote.sshTarget}) · ${p.remote.directory}` : `Local · ${compactDir(p.directory, homeDir)}`}
                 </span>
               </button>
             ))
           )}
+          {discovered.length > 0 && <div className="aya-recent-menu-title">Projects on saved hosts</div>}
+          {discovered.map(({ host, project }) => (
+            <button key={JSON.stringify([host.sshTarget, project.directory])} role="menuitem"
+              className="aya-recent-menu-item" disabled={opening}
+              onClick={() => void openRemote(host, project.directory)}>
+              <span className="aya-recent-menu-name">{project.name}</span>
+              <span className="aya-recent-menu-path">{host.label} ({host.sshTarget}) · {project.directory}</span>
+            </button>
+          ))}
+          {hosts.some(h => h.status === "refreshing") && <div className="aya-recent-menu-empty" role="status">Refreshing remote projects…</div>}
+          {hosts.filter(h => h.status === "unavailable").map(h => <div key={h.sshTarget} className="aya-recent-menu-empty">{h.sshTarget} · unavailable</div>)}
+          {catalogError && <div className="aya-recent-menu-empty">{catalogError}</div>}
         </div>
       )}
     </div>

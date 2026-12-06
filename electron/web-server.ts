@@ -206,6 +206,8 @@ export const WEB_BRIDGE_INVOKE_CHANNELS = [
   "remote:health",
   "remote:list-directory",
   "remote:list-presets",
+  "remote:project-catalog",
+  "remote:resolve-project",
   "sessions:list-monitored",
   "snippets:list",
   "snippets:save",

@@ -1409,6 +1409,7 @@ export function App() {
               onRailResize={setRailWidth}
               onSelectProject={setActiveProjectId}
               onOpenProject={openProjectBySlug}
+              onRemoteProject={onCreateRemoteProject}
               onNewProject={showNewProjectModal}
               onCloseProject={closeProject}
               onMoveProjectToWindow={moveProjectToWindow}
@@ -1462,6 +1463,7 @@ export function App() {
               closedProjects={closedProjects}
               onSelectProject={setActiveProjectId}
               onOpenProject={openProjectBySlug}
+              onRemoteProject={onCreateRemoteProject}
               onNewProject={showNewProjectModal}
               onCloseProject={closeProject}
               onMoveProjectToWindow={moveProjectToWindow}

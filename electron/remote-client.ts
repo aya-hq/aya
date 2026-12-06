@@ -343,7 +343,7 @@ function seconds(ms: number): string {
   return `${ms / 1000}s`;
 }
 
-export const remoteNodeBridge = (timeoutMs: number, inputPayload = false): string => `
+export const remoteNodeBridge = (timeoutMs: number, inputPayload = false, snapshotOnly = false): string => `
 const net = require("node:net");
 const id = process.argv[1];
 const payload = ${inputPayload ? 'require("node:fs").readFileSync(0, "utf8")' : 'Buffer.from(process.argv[2], "base64").toString("utf8")'};
@@ -386,7 +386,7 @@ client.on("data", (chunk) => {
       continue;
     }
     if (message && (message.type === "snapshot" || message.code === "snapshot_failed")) {
-      sendRequest();
+      ${snapshotOnly ? "finish(0);" : "sendRequest();"}
     }
     if (message && message.id === id) finish(0);
   }
@@ -511,12 +511,13 @@ function requirePresets(value: unknown): Preset[] {
 
 export function runRemoteRequest(
   sshTarget: string,
-  request: Record<string, unknown>,
+  request: Record<string, unknown> | null,
   timeouts: RemoteTimeouts = REMOTE_TIMEOUTS,
 ): Promise<{
   host: RemoteHostInfo;
   presets: Preset[];
   recentProjects: ProjectConfig[];
+  projects: ProjectConfig[];
   response: RemoteMessage;
 }> {
   // Never an option: a target such as -oProxyCommand=... would run a local command. The project config checks its
@@ -526,7 +527,7 @@ export function runRemoteRequest(
   const json = JSON.stringify({ ...request, id });
   const viaStdin = Buffer.byteLength(json) > 16 * 1024;
   const payload = viaStdin ? "" : Buffer.from(json, "utf8").toString("base64");
-  const remoteCommand = `${remoteRequestPrefix(target)}node -e ${shellQuote(remoteNodeBridge(timeouts.bridgeMs, viaStdin))} ${shellQuote(
+  const remoteCommand = `${remoteRequestPrefix(target)}node -e ${shellQuote(remoteNodeBridge(timeouts.bridgeMs, viaStdin, request === null))} ${shellQuote(
     id,
   )} ${shellQuote(payload)}`;
 
@@ -574,6 +575,11 @@ export function runRemoteRequest(
               if (!isRecord(message.snapshot)) throw new Error("Remote Aya sent a snapshot without its data.");
               presets = requirePresets(message.snapshot.presets);
               allProjects = requireProjects(message.snapshot.projects);
+              if (request === null) {
+                if (!host) throw new Error("Remote Aya snapshot arrived before hello.");
+                resolve({ host, presets, projects: allProjects, recentProjects: [], response: message });
+                return;
+              }
               recentProjects = orderRecentProjects(
                 allProjects,
                 requireRecentProjectSlugs(message.snapshot.projectState),
@@ -593,7 +599,7 @@ export function runRemoteRequest(
                 reject(new Error("Remote Aya response arrived before hello."));
                 return;
               }
-              resolve({ host, presets, recentProjects, response: message });
+              resolve({ host, presets, recentProjects, projects: allProjects, response: message });
               return;
             }
           }

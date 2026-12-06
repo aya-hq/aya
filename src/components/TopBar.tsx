@@ -1,3 +1,4 @@
+import type { RemoteProjectCreateResult } from "../types";
 import { CLAUDE_BRAND_COLOR, CODEX_BRAND_COLOR, GROK_BRAND_COLOR } from "../colors";
 import {
   memo,
@@ -51,6 +52,7 @@ interface Props {
    *  so the user can't stack Settings on top of it. */
   blockChrome: boolean;
   onSelectProject: (slug: string) => void;
+  onRemoteProject: (result: RemoteProjectCreateResult, target: string) => Promise<void>;
   onOpenProject: (slug: string) => void;
   onNewProject: () => void;
   /** Closes the project tab without deleting the project config. */
@@ -96,6 +98,7 @@ function TopBarImpl({
   blockChrome,
   onSelectProject,
   onOpenProject,
+  onRemoteProject,
   onNewProject,
   onCloseProject,
   onMoveProjectToWindow,
@@ -537,6 +540,7 @@ function TopBarImpl({
           homeDir={homeDir}
           blockChrome={blockChrome}
           onOpenProject={onOpenProject}
+          onRemoteProject={onRemoteProject}
           buttonClassName="aya-iconbtn"
         />
         <button

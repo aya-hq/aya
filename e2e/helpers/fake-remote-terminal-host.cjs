@@ -78,7 +78,9 @@ const serverOptions = () => ({
   host: { id: "fakehost", name: "Fake remote host", platform: process.platform, user: "e2e" },
   getSnapshot: async () => {
     const project = readProject();
-    return { projects: [project], projectState: { version: 1, order: [project.slug], open: [project.slug], recent: [project.slug] }, presets: [...presets, ...await profileStore.presets()] };
+    const others = fs.readdirSync(path.dirname(projectFile)).filter(name => name.endsWith(".json") && name !== path.basename(projectFile))
+      .map(name => JSON.parse(fs.readFileSync(path.join(path.dirname(projectFile), name), "utf8")));
+    return { projects: [project, ...others], projectState: { version: 1, order: [project.slug], open: [project.slug], recent: [project.slug] }, presets: [...presets, ...await profileStore.presets()] };
   },
   createProject: async (name, directory) => ({ slug: name, name, directory, tabs: [] }),
   syncProfiles: raw => profileStore.sync(raw),

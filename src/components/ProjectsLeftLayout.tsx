@@ -1,3 +1,4 @@
+import type { RemoteProjectCreateResult } from "../types";
 import {
   RECENT_MENU_WIDTH_PX,
   MENU_VIEWPORT_EDGE_PX,
@@ -50,6 +51,7 @@ interface Props {
   railWidth: number;
   onRailResize: (width: number) => void;
   onSelectProject: (slug: string) => void;
+  onRemoteProject: (result: RemoteProjectCreateResult, target: string) => Promise<void>;
   onOpenProject: (slug: string) => void;
   onNewProject: () => void;
   onCloseProject: (slug: string) => void;
@@ -126,6 +128,7 @@ function ProjectsLeftLayoutImpl({
   onRailResize,
   onSelectProject,
   onOpenProject,
+  onRemoteProject,
   onNewProject,
   onCloseProject,
   onMoveProjectToWindow,
@@ -819,6 +822,7 @@ function ProjectsLeftLayoutImpl({
               homeDir={homeDir}
               blockChrome={blockChrome}
               onOpenProject={onOpenProject}
+              onRemoteProject={onRemoteProject}
               buttonClassName="aya-iconbtn"
             />
           </div>
