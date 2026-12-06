@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-const { existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
+const { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const { dirname, join } = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { renderLocalSummarySource } = require("./local-summary-source.cjs");
@@ -68,3 +68,5 @@ if (swiftResult.error && swiftResult.error.code === "ENOENT") {
 } else if (swiftResult.status !== 0) {
   console.warn("Could not build optional Foundation Models helper; local summaries will be unavailable.");
 }
+// The build goes on without the helper, so one from an earlier build must not be packaged with it.
+if (swiftResult.status !== 0) rmSync(summaryOut, { force: true });
