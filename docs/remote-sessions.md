@@ -1,10 +1,86 @@
 # Aya Remote Sessions Spec
 
-Status: host-side terminal-session transport is implemented; remote client UI
-and workspace rendering remain future work. The existing v1 `hello`, snapshot,
+Status: SSH terminal control, reconnect, saved environments, isolated Claude/Codex
+profiles and a managed Linux runtime are implemented. The existing v1 `hello`, snapshot,
 directory, and project commands remain available on the owner-only
 `aya-remote.sock`. A client can opt into terminal protocol v2 on the same
 connection.
+
+## Managed SSH environments
+
+Open **Settings > Compute > SSH environments**, or **Open project > Remote**.
+Use a normal SSH alias or `user@host`. Previously connected hosts are saved;
+choosing one in the project picker connects and opens its directory browser.
+Opening a saved project reattaches its host-owned terminal IDs.
+
+**Prepare machine** installs a headless runtime under
+`~/.aya/remote-runtime/<package-checksum>` and a user service named
+`aya-remote-<client-id>.service`. It needs Linux, Node.js 24 or 26, a C compiler,
+and systemd user services. Matching Node development headers are used when
+available; otherwise the installer fetches them from nodejs.org and checks their
+published SHA-256. No npm installation or Electron is needed on the host.
+User lingering is checked/enabled so logout does not stop the runtime. If the
+host disallows that operation, preparation explains the command its administrator
+must run. Preparation never silently falls back to a nonpersistent shell.
+
+Each local Aya installation gets its own host state at
+`~/.aya/r/<client-id>`. Existing remote Aya projects, presets, Claude and Codex
+configuration stay separate. SSH authentication and host trust remain OpenSSH's
+responsibility; Aya stores no SSH password. Managed terminal bridges use
+keepalives, bounded readiness/request deadlines and reconnect after laptop wake.
+
+The user service supervises a worker that owns the remote protocol server and
+the existing `PtyHostClient`. Its terminal authority is held only in the
+supervisor's memory and inherited through a private pipe. Replacing a crashed
+worker reattaches the existing PTY host; it never recreates a running agent.
+Graceful service stop publishes the existing one-use ownership transfer ticket.
+No host capability or native-owner credential is written to disk or environment.
+The supervisor itself is the outer continuity boundary: killing it and its
+worker without a graceful transfer can leave preserved processes unavailable
+for automatic reattachment. A machine reboot ends processes; it does not resume
+an agent turn automatically.
+
+### Local agent profiles
+
+After preparing the host, choose **My agent configuration**, select local
+Claude/Codex presets, review the preview, and **Sync selected profiles**.
+Supported presets invoke `claude` or `codex` directly with portable model/profile
+options. Shell wrappers, explicit local paths, unattended/unsafe modes and
+conversation-resume arguments require a separate portable preset.
+
+Sync copies declarative settings, instructions, skills, agent definitions,
+commands and rules. It omits credentials, environment blocks, history, caches,
+project trust entries, hooks, MCP and machine-local callbacks. It reports
+omitted local paths and services, skips symlinked skills, and bounds file count,
+file size and total transfer size. Skills/scripts are copied as authored;
+their own dependencies and any embedded secrets must be reviewed in the preview.
+
+Uploads have SHA-256 revisions and publish through staging plus an atomic
+index replacement. A failed upload cannot replace the selected revision.
+Profiles use `CLAUDE_CONFIG_DIR` or `CODEX_HOME` inside Aya's state, and the
+launch clears inherited provider credential variables. The first terminal
+signs in using the agent's normal login flow; subsequent terminals on the same
+profile revision share its native login/history store. A new configuration
+revision has a new writable scope and may need a separate login. Credentials
+are never repeatedly overwritten by synchronization or copied back to the laptop.
+
+Existing terminals keep their revision and native state after another sync.
+Only a new/restarted terminal uses the newly selected revision. Detach closes
+the bridge; **End remote session** ends the host process. Forgetting a saved
+connection hides it from recents while preserving routing for existing saved
+projects, and does not stop or delete anything on the host.
+
+### Validation
+
+`tests/remote-runtime.test.mjs` runs real PTYs and verifies bridge loss, worker
+SIGKILL/recovery, graceful runtime replacement, exact process continuity,
+offline output replay and config isolation. `tests/remote-profiles.test.mjs`
+covers config filtering, atomic publication, tampering, traversal, concurrent
+launches and native history preservation. `e2e/remote-environments.spec.ts`
+exercises saved-host reconnect and profile preview/sync through the desktop UI.
+`tests/helpers/check-remote-runtime-package.cjs <archive> <tests-directory>`
+checks a standalone Linux package, including its native build, without desktop
+dependencies.
 
 ## Goal
 

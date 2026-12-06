@@ -20,6 +20,35 @@ const { SSH_OPTIONS } = await import("../dist-electron/ssh.js");
 const root = mkdtempSync(join(tmpdir(), "aya-rc-more-"));
 test.after(() => rmSync(root, { recursive: true, force: true }));
 
+test("silent bridges time out before spawning, and ambiguous input is never resent", async t => {
+  class Bridge extends EventEmitter {
+    stdin = new PassThrough(); stdout = new PassThrough(); stderr = new PassThrough();
+    exitCode = null; signalCode = null; kills = 0;
+    kill(signal) { this.kills++; this.signalCode = signal; this.emit("close", null, signal); }
+  }
+  const keepAlive = setTimeout(() => {}, 1000);
+  t.after(() => clearTimeout(keepAlive));
+  const silent = new Bridge();
+  const first = new RemoteTerminalClient(silent, { readyMs: 20 });
+  first.on("error", () => {});
+  await assert.rejects(first.spawnTerminal("project", "shell", 80, 24, "terminal"), /did not become ready/);
+  assert.equal(silent.kills, 1);
+  assert.equal(silent.stdin.readableLength, 0, "no spawn was sent without a ready handshake");
+
+  const bridge = new Bridge();
+  const second = new RemoteTerminalClient(bridge, { requestMs: 20 });
+  second.on("error", () => {});
+  const requests = [];
+  bridge.stdin.on("data", chunk => {
+    const request = JSON.parse(String(chunk)); requests.push(request);
+    if (request.type === "session:open") bridge.stdout.write(JSON.stringify({ type: "session:ready", protocol: 2, id: request.id }) + "\n");
+  });
+  bridge.stdout.write(JSON.stringify({ type: "snapshot", protocol: 1 }) + "\n");
+  await assert.rejects(second.write("terminal", "run-once\n"), error => error.code === "REMOTE_CONNECTION_LOST" && /acknowledgement was lost/.test(error.message));
+  assert.equal(requests.filter(r => r.type === "pty:write").length, 1);
+  assert.equal(bridge.kills, 1);
+});
+
 test("remote spawn's final guard runs after SSH readiness and before pty:spawn is written", async () => {
   class FakeBridge extends EventEmitter {
     stdin = new PassThrough();
@@ -147,6 +176,7 @@ test("RemoteTerminalClient spawns SSH with the hardened non-interactive options"
   const argv = client.bridge.spawnargs;
   assert.equal(argv[0], "ssh");
   assert.deepEqual(argv.slice(1), [
+    "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
     ...SSH_OPTIONS.flatMap((option) => ["-o", option]),
     "--", "safe-alias", "aya remote --stdio",
   ]);

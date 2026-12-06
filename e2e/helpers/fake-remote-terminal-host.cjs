@@ -27,6 +27,8 @@ const { RemotePtySessions } = require("../../dist-electron/remote-pty-sessions.j
 const { restoreRemoteTerminalSessions } = require("../../dist-electron/remote-session-restore.js");
 const { ownerProcessStartIdentity } = require("../../dist-electron/pty-owner-client.js");
 const { MAX_PTY_PANES } = require("../../dist-electron/pty-pane-limits.js");
+const { RemoteProfileStore } = require("../../dist-electron/remote-profiles.js");
+const profileStore = new RemoteProfileStore(home);
 
 let host;
 let sessions;
@@ -76,9 +78,10 @@ const serverOptions = () => ({
   host: { id: "fakehost", name: "Fake remote host", platform: process.platform, user: "e2e" },
   getSnapshot: async () => {
     const project = readProject();
-    return { projects: [project], projectState: { version: 1, order: [project.slug], open: [project.slug], recent: [project.slug] }, presets };
+    return { projects: [project], projectState: { version: 1, order: [project.slug], open: [project.slug], recent: [project.slug] }, presets: [...presets, ...await profileStore.presets()] };
   },
   createProject: async (name, directory) => ({ slug: name, name, directory, tabs: [] }),
+  syncProfiles: raw => profileStore.sync(raw),
   ...(sessions ? { terminalSessions: sessions } : {}),
 });
 function startServer() { stopServer = startRemoteServerOn(socket, serverOptions()); serverOpen = true; }

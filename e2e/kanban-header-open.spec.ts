@@ -23,8 +23,15 @@ for (const layout of ["projects-left", "stacked", "classic"]) {
       })).toEqual(tabAppearance);
       await window.screenshot({ path: testInfo.outputPath("kanban-launcher-inactive.png") });
     }
+    const terminalTab = (id: string) => window.locator(
+      `${layout === "classic" ? ".aya-sidebar-row" : '[data-testid="termtab"]'}[data-terminal-id="${id}"]`,
+    );
+    const terminalPane = (id: string) => window.locator(`[data-testid="terminal-pane"][data-terminal-id="${id}"]`);
+    // Select the second terminal so a fallback to the first would fail.
+    await terminalTab(seeded.tabIds.right).click();
     await button.click();
-    await expect(window.getByTestId("kanban-pane")).toBeVisible();
+    const board = window.getByTestId("kanban-pane");
+    await expect(board).toBeVisible();
     if (layout === "projects-left") {
       await expect(button).toHaveClass(/aya-tab--active/);
       await window.screenshot({ path: testInfo.outputPath("kanban-launcher-active.png") });
@@ -33,13 +40,28 @@ for (const layout of ["projects-left", "stacked", "classic"]) {
     const tabs = () => JSON.parse(readFileSync(join(seeded.ayaHome, "projects", "e2e-proj.json"), "utf8")).tabs as { id: string; presetId: string }[];
     await expect.poll(() => tabs().filter(tab => tab.presetId === "board")).toHaveLength(1);
     const boardId = tabs().find(tab => tab.presetId === "board")!.id;
-    // Switch away before reopening so this exercises selection of the saved board.
-    if (layout === "classic") await window.locator(".aya-sidebar-row").first().click();
-    else await window.getByTestId("termtab").first().click();
-    await expect(window.getByTestId("kanban-pane")).toBeHidden();
     await button.click();
-    await expect(window.getByTestId("kanban-pane")).toBeVisible();
+    await expect(board).toBeHidden();
+    await expect(button).not.toHaveAttribute("aria-current", "true");
+    await expect(terminalPane(seeded.tabIds.right)).toBeVisible();
+    if (layout === "classic") {
+      await expect(terminalPane(seeded.tabIds.left)).toBeVisible();
+      await expect(terminalPane(seeded.tabIds.right)).toHaveClass(/aya-pane--active-split/);
+    }
+    await button.click();
+    await expect(board).toHaveAttribute("data-terminal-id", boardId);
     await expect.poll(() => tabs().filter(tab => tab.presetId === "board").map(tab => tab.id)).toEqual([boardId]);
+
+    if (layout === "projects-left") {
+      const lastTab = terminalTab(seeded.tabIds.right);
+      await lastTab.hover();
+      await lastTab.getByLabel("Close terminal shell 2").click();
+      await expect(terminalTab(seeded.tabIds.right)).toHaveCount(0);
+      await expect(board).toBeVisible();
+      await button.click();
+      await expect(terminalPane(seeded.tabIds.left)).toBeVisible();
+      await expect(board).toBeHidden();
+    }
   });
 }
 

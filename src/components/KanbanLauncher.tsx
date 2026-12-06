@@ -11,11 +11,11 @@ function boardSummary(board: BoardSnapshot): string {
     .join(" · ");
 }
 
-export function KanbanLauncher({ projectSlug, active, compact = false, onOpen }: {
+export function KanbanLauncher({ projectSlug, active, compact = false, onToggle }: {
   projectSlug: string | null;
   active: boolean;
   compact?: boolean;
-  onOpen: () => void;
+  onToggle: () => void;
 }) {
   const [snapshot, setSnapshot] = useState<{ slug: string; text: string } | null>(null);
   const [refreshVersion, requestRefresh] = useReducer(version => version + 1, 0);
@@ -50,8 +50,11 @@ export function KanbanLauncher({ projectSlug, active, compact = false, onOpen }:
       aria-label="Kanban"
       aria-description={summary || undefined}
       aria-current={active ? "true" : undefined}
-      title={`Open Kanban board for this project${summary ? `\n${summary}` : ""}`}
-      onClick={() => { requestRefresh(); onOpen(); }}
+      title={`${active ? "Return to the last terminal" : "Open Kanban board for this project"}${summary ? `\n${summary}` : ""}`}
+      onClick={() => {
+        if (!active) requestRefresh();
+        onToggle();
+      }}
     >
       <span className={compact ? undefined : "aya-sidebar-icon"} style={{ color: "#58a6ff" }}>▦</span>
       <span className={compact ? undefined : "aya-termtab-main"}>

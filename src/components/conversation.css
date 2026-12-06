@@ -336,7 +336,7 @@
 .aya-conversation .aya-chat-code pre { margin: 0; border-radius: 0; white-space: pre; overflow-wrap: normal; tab-size: 4; }
 .aya-chat-diagram > p { padding: 0 12px; color: var(--fg-secondary); }
 .aya-chat-diagram .aya-chat-code { margin: 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; }
-.aya-chat-diagram-preview { overflow: auto; padding: 16px; background: #fff; }
+.aya-chat-diagram-preview { overflow: auto; padding: 16px; background: var(--bg); }
 .aya-conversation .aya-chat-diagram-preview img { max-height: none; width: auto; height: auto; margin: auto; }
 .aya-chat-image { display: inline-flex; max-width: 100%; margin: 8px 0; vertical-align: middle; }
 .aya-conversation .aya-chat-image-open { display: block; max-width: 100%; padding: 0; overflow: hidden; border-radius: 8px; background: var(--bg-code); cursor: zoom-in; }

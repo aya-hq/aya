@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
-  BUILTIN_BOARD,
   getPreset,
   type Preset,
   type TeamSummary,
@@ -11,6 +10,7 @@ import { useDragReorder } from "../hooks/useDragReorder";
 import { handleMenuNavigation, handleRovingItemKeyDown, isContextMenuKey, moveItem } from "../keyboard-navigation";
 import { paneRoles } from "../team-view";
 import { PRESET_ID_BOARD } from "../preset-ids";
+import { groupTerminalsByWorktree, worktreeName } from "../worktree";
 import { TerminalStatusDot } from "./TerminalStatusDot";
 import { TeamRoleChip, TeamRoleMenuItems } from "./TeamRole";
 import { WorktreeCreateDialog, WorktreeRemoveDialog } from "./WorktreeDialogs";
@@ -37,6 +37,7 @@ interface Props {
   onLaunch: (preset: Preset, cwd?: string) => void;
   updatePreparing?: boolean;
   worktrees?: Worktree[];
+  terminalCwds: Readonly<Record<string, string>>;
   /** The project's own directory (the "main" worktree cwd). */
   projectDir?: string;
   projectId?: string;
@@ -67,6 +68,7 @@ interface Props {
   onAssignTeamRole?: (team: string, role: string, paneId: string | null) => void;
   onWorktreeDialogOpenChange?: (open: boolean) => void;
   kanbanEnabled?: boolean;
+  onActivateKanban: () => void;
 }
 
 const NO_TEAMS: TeamSummary[] = [];
@@ -90,6 +92,7 @@ function SidebarImpl({
   onLaunch,
   updatePreparing = false,
   worktrees = [],
+  terminalCwds,
   projectDir,
   projectId,
   projectRemote = false,
@@ -112,6 +115,7 @@ function SidebarImpl({
   onAssignTeamRole,
   onWorktreeDialogOpenChange,
   kanbanEnabled = false,
+  onActivateKanban,
 }: Props) {
   const roles = paneRoles(teams);
   // Right-click context menu state. Positioned at the cursor; closes on
@@ -227,19 +231,7 @@ function SidebarImpl({
       setCreateWorktreeTarget(null);
     }
   }, [createWorktreeTarget, projectDir, projectId]);
-  const worktreeName = (p: string): string =>
-    p.replace(/\/+$/, "").split("/").pop() || p;
-  // One section per worktree (main first). Terminals whose cwd matches no known
-  // worktree fall under the main/project section so nothing goes missing.
-  const wtPaths = new Set(worktrees.map((w) => w.path));
-  const groups = showWorktrees
-    ? worktrees.map((w) => ({
-        worktree: w,
-        terminals: visibleTerminals.filter(
-          (t) => t.cwd === w.path || (w.isMain && !wtPaths.has(t.cwd)),
-        ),
-      }))
-    : null;
+  const groups = showWorktrees ? groupTerminalsByWorktree(worktrees, visibleTerminals, terminalCwds) : null;
 
   const reorderVisibleTerminals = useCallback(
     (orderedVisibleIds: string[]) => {
@@ -344,7 +336,7 @@ function SidebarImpl({
           menuOpenerRef.current = e.currentTarget;
           setMenu({ x: e.clientX, y: e.clientY, terminalId: t.id });
         }}
-        title={`${t.name} — ${t.cwd}`}
+        title={`${t.name} — ${terminalCwds[t.id] ?? t.cwd}`}
       >
         <span
           className="aya-sidebar-icon"
@@ -429,13 +421,7 @@ function SidebarImpl({
             projectSlug={projectId ?? null}
             active={Boolean(boardTab && boardTab.id === activeId)}
             compact
-            onOpen={() => {
-              if (boardTab) {
-                onSelect(boardTab.id);
-              } else {
-                onLaunch(BUILTIN_BOARD);
-              }
-            }}
+            onToggle={onActivateKanban}
           />
         )}
       </div>

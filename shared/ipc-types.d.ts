@@ -332,6 +332,37 @@ export interface RemoteHostInfo {
   user: string;
 }
 
+export interface RemoteConnection {
+  sshTarget: string;
+  label: string;
+  mode: "existing" | "managed";
+  hostId?: string;
+  clientId?: string;
+  build?: string;
+  lastConnectedAt?: string;
+  /** Hidden from recents; retained routing still serves existing saved projects. */
+  hidden?: boolean;
+}
+
+export interface RemoteProfilePreview {
+  presetId: string;
+  name: string;
+  agent: "claude" | "codex";
+  revision: string;
+  files: string[];
+  warnings: string[];
+}
+
+export interface RemoteProfileSyncResult {
+  profiles: RemoteProfilePreview[];
+  presets: Preset[];
+}
+
+export interface RemoteRuntimeInstallResult {
+  connection: RemoteConnection;
+  message: string;
+}
+
 
 export interface RemoteDirectoryEntry {
   name: string;
@@ -948,6 +979,11 @@ export interface AyaApi {
   ): Promise<string>;
   listRemotePresets(sshTarget: string): Promise<Preset[]>;
   checkRemoteHealth(sshTarget: string): Promise<RemoteHealthResult>;
+  listRemoteConnections(): Promise<RemoteConnection[]>;
+  forgetRemoteConnection(sshTarget: string): Promise<void>;
+  installRemoteRuntime(sshTarget: string): Promise<RemoteRuntimeInstallResult>;
+  previewRemoteProfiles(presetIds: string[]): Promise<RemoteProfilePreview[]>;
+  syncRemoteProfiles(sshTarget: string, presetIds: string[]): Promise<RemoteProfileSyncResult>;
   machinesStatus(): Promise<{ version: number; machines: MachineView[] }>;
   machinesSetup(): Promise<{ machines: MachineSetup[]; hosts: KnownHost[] }>;
   machinesCommand(argv: string[]): Promise<string>;

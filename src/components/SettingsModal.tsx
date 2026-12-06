@@ -424,7 +424,7 @@ export function SettingsModal({
                 <SettingsHeader icon="dns" title="Compute">
                   {isWeb
                     ? "Compute settings and monitoring are available in the desktop app."
-                    : "Monitor local and remote computers, GPU and memory use, model servers, and claims in the status bar. Aya never loads or unloads a model."}
+                    : "Configure saved SSH environments and monitor local and remote computers, GPU and memory use, model servers, and claims in the status bar. Aya never loads or unloads a model."}
                 </SettingsHeader>
                 {!isWeb && (
                   <MachinesSettings key={backendGeneration} onDirtyChange={onBackendDirtyChange} onSavingChange={setBackendSaving} />

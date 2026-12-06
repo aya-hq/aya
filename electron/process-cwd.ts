@@ -3,8 +3,9 @@
 // into a git worktree an agent just created. The status bar's git surface wants
 // the directory the console is actually in, so it asks for this.
 //
-// macOS has no /proc, so we shell out to lsof (~70ms, hence: active terminal
-// only, on the existing 3s status poll). Linux reads /proc/<pid>/cwd directly.
+// macOS has no /proc, so we shell out to lsof (~70ms). The renderer polls
+// the active terminal and limits background worktree checks to one per tick.
+// Linux reads /proc/<pid>/cwd directly.
 // Windows: unsupported, callers fall back to the spawn cwd.
 
 import { execFile } from "node:child_process";

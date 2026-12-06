@@ -15,6 +15,11 @@ import {
   listRemotePresets,
 } from "../remote-client";
 import { requireString } from "../validation";
+import { listPresets } from "../presets";
+import { forgetRemoteConnection, listRemoteConnections, remoteConnection, saveRemoteConnection } from "../remote-connections";
+import { installRemoteRuntime } from "../remote-runtime-package";
+import { exportRemoteProfile, remoteProfilePreview, REMOTE_PROFILE_MAX_BYTES } from "../remote-profiles";
+import { runRemoteRequest } from "../remote-client";
 
 export interface RemoteIpcDeps {
   ipcMain: Pick<IpcMain, "handle">;
@@ -23,13 +28,39 @@ export interface RemoteIpcDeps {
 
 export function registerRemoteIpc(deps: RemoteIpcDeps): void {
   const { ipcMain } = deps;
+  const selectedProfiles = async (raw: unknown) => {
+    if (!Array.isArray(raw) || !raw.length || raw.length > 32 || raw.some(id => typeof id !== "string" || id.length > 128) || new Set(raw).size !== raw.length) throw new Error("Select between 1 and 32 distinct agent presets.");
+    const presets = await listPresets();
+    return Promise.all(raw.map(async id => {
+      const preset = presets.find(p => p.id === id);
+      if (!preset) throw new Error("The selected local preset no longer exists.");
+      return exportRemoteProfile(preset);
+    }));
+  };
+  ipcMain.handle("remote:connections", () => listRemoteConnections(deps.ayaHome));
+  ipcMain.handle("remote:forget", (_e, target: unknown) => forgetRemoteConnection(requireString(target, "remote:forget.target"), deps.ayaHome));
+  ipcMain.handle("remote:install", (_e, target: unknown) => installRemoteRuntime(requireString(target, "remote:install.target")));
+  ipcMain.handle("remote:profile-preview", (_e, ids: unknown) => selectedProfiles(ids).then(bundles => bundles.map(remoteProfilePreview)));
+  ipcMain.handle("remote:profile-sync", async (_e, target: unknown, ids: unknown) => {
+    const sshTarget = requireString(target, "remote:profile-sync.target");
+    if (remoteConnection(sshTarget)?.mode !== "managed") throw new Error("Prepare this machine with Aya Remote before synchronizing profiles.");
+    const profiles = await selectedProfiles(ids);
+    if (Buffer.byteLength(JSON.stringify(profiles)) > REMOTE_PROFILE_MAX_BYTES) throw new Error("Selected profiles exceed 1 MiB. Synchronize fewer presets at once.");
+    const { response } = await runRemoteRequest(sshTarget, { type: "profile:sync", profiles });
+    if (response.type !== "profile:sync-result" || !Array.isArray(response.presets)) throw new Error("The host did not confirm the profile sync.");
+    return { profiles: profiles.map(remoteProfilePreview), presets: response.presets };
+  });
   ipcMain.handle(
     "remote:list-directory",
     async (_e, sshTarget: unknown, directory: unknown) =>
       listRemoteDirectory(
         requireString(sshTarget, "remote:list-directory.sshTarget"),
         typeof directory === "string" ? directory : undefined,
-      ),
+      ).then(async listing => {
+        await saveRemoteConnection({ sshTarget: requireString(sshTarget, "remote:list-directory.sshTarget"), label: listing.host.name,
+          hostId: listing.host.id, mode: "existing", lastConnectedAt: new Date().toISOString() }, deps.ayaHome);
+        return listing;
+      }),
   );
   ipcMain.handle(
     "remote:create-directory",

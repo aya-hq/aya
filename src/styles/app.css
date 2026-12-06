@@ -1683,6 +1683,9 @@ body {
 .aya-termtabs--stacked .aya-termtab::after { display: none; }
 .aya-termtabs--stacked .aya-termtab > .aya-tab-close { opacity: 0; top: calc(50% - 6px); }
 .aya-termtabs--stacked .aya-termtab:hover > .aya-tab-close { opacity: 1; }
+.aya-stacked-worktree { display: flex; flex-direction: column; flex: 0 0 auto; min-width: 0; }
+.aya-stacked-worktree-label { cursor: default; }
+.aya-stacked-worktree-label:hover { background: transparent; color: var(--fg-tertiary); }
 .aya-stacked-headerslot {
   flex: 1 1 0;
   min-width: 0;

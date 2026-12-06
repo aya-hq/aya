@@ -140,6 +140,11 @@ const api: AyaApi = {
     ipcRenderer.invoke("remote:list-presets", sshTarget),
   checkRemoteHealth: (sshTarget) =>
     ipcRenderer.invoke("remote:health", sshTarget),
+  listRemoteConnections: () => ipcRenderer.invoke("remote:connections"),
+  forgetRemoteConnection: (target) => ipcRenderer.invoke("remote:forget", target),
+  installRemoteRuntime: (target) => ipcRenderer.invoke("remote:install", target),
+  previewRemoteProfiles: (ids) => ipcRenderer.invoke("remote:profile-preview", ids),
+  syncRemoteProfiles: (target, ids) => ipcRenderer.invoke("remote:profile-sync", target, ids),
   machinesStatus: () => ipcRenderer.invoke("machines:status"),
   machinesSetup: () => ipcRenderer.invoke("machines:setup"),
   machinesDiscover: (id) => ipcRenderer.invoke("machines:discover", id),

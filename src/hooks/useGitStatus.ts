@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { mergeGitInfo, type GitInfo } from "../project-helpers";
 import { GIT_STATUS_POLL_INTERVAL_MS } from "../ui-timing";
+import { PRESET_ID_BOARD } from "../preset-ids";
 import { gitContextCwd } from "../worktree";
 import type { GitHubLink, ProjectConfig, TerminalState, WorktreeStatus } from "../types";
 
@@ -14,6 +15,8 @@ interface GitStatusOptions {
   projectFallbacks: Record<string, string>;
   activeTerminal: TerminalState | null;
   activeTabId: string | null;
+  projectTerminals: readonly TerminalState[];
+  trackWorktreeTerminals: boolean;
   projectsRef: RefObject<ProjectConfig[]>;
   activeProjectIdRef: RefObject<string | null>;
   findProject: (projects: ProjectConfig[], slug: string) => ProjectConfig | null;
@@ -21,12 +24,16 @@ interface GitStatusOptions {
   samePollPayload: <T>(prev: T, next: T) => boolean;
 }
 
+const EMPTY_CWDS: Readonly<Record<string, string>> = {};
+
 export function useGitStatus({
   projects,
   activeProjectId,
   projectFallbacks,
   activeTerminal,
   activeTabId,
+  projectTerminals,
+  trackWorktreeTerminals,
   projectsRef,
   activeProjectIdRef,
   findProject,
@@ -45,6 +52,14 @@ export function useGitStatus({
   // project it was read for, so after a switch the previous project's list
   // neither shows nor unpins the new project's pin.
   const [worktreeRead, setWorktreeRead] = useState<{ slug: string; list: WorktreeStatus[] } | null>(null);
+  const [observedCwds, setObservedCwds] = useState<{ slug: string; paths: Record<string, string> }>();
+  const terminalCwds = observedCwds && observedCwds.slug === activeProjectId ? observedCwds.paths : EMPTY_CWDS;
+  const rememberCwd = useCallback((slug: string, id: string, cwd: string) => {
+    setObservedCwds(previous => {
+      const paths = previous?.slug === slug ? previous.paths : {};
+      return paths[id] === cwd ? previous : { slug, paths: { ...paths, [id]: cwd } };
+    });
+  }, []);
   // Bumped after a create/remove so the poll effect re-fires immediately;
   // without it a freshly created worktree would wait out the poll interval.
   const [worktreeNudge, setWorktreeNudge] = useState(0);
@@ -72,24 +87,51 @@ export function useGitStatus({
   // Follow the console: read the active terminal's REAL cwd (a `cd` — or an
   // agent that made itself a worktree and moved into it — leaves the spawn cwd
   // behind) and resolve it to the enclosing checkout root, since the cwd can be
-  // a subdirectory. Active terminal only, on the git cadence: ~70ms on macOS
-  // (lsof; there is no /proc), so this is not something to run per tab.
+  // a subdirectory. Only the active terminal needs a separate git root lookup.
   const liveCwdRef = useRef<string | null>(null);
   useEffect(() => {
     liveCwdRef.current = null;
     setLiveCheckout(null);
-    if (!activeTabId || !activeProjectCheckout) return;
+    if (!activeTabId || !activeProjectId || !activeProjectCheckout) return;
     const task = createPollingTask(async signal => {
       const cwd = await window.aya.ptyCwd(activeTabId);
       if (signal.aborted || !cwd || cwd === liveCwdRef.current) return null;
       return { cwd, root: await window.aya.getGitRoot(cwd) };
     }, result => {
       if (!result) return;
+      rememberCwd(activeProjectId, activeTabId, result.cwd);
       liveCwdRef.current = result.cwd; setLiveCheckout(result.root);
     });
     const stop = pollVisible(task.refresh, GIT_STATUS_POLL_INTERVAL_MS);
     return () => { stop(); task.stop(); };
-  }, [activeTabId, activeProjectCheckout, pollVisible]);
+  }, [activeTabId, activeProjectId, activeProjectCheckout, pollVisible, rememberCwd]);
+
+  const inactiveTerminals = useRef<readonly TerminalState[]>([]);
+  inactiveTerminals.current = projectTerminals;
+  const activeTab = useRef(activeTabId);
+  activeTab.current = activeTabId;
+  const hasLinkedWorktree = worktrees.some(tree => !tree.isMain && !tree.bare && !tree.prunable);
+  useEffect(() => {
+    if (!trackWorktreeTerminals || !activeProjectId || !activeProjectCheckout || !hasLinkedWorktree) return;
+    // Probe one inactive terminal per tick. On macOS each probe spawns lsof,
+    // so a project with many tabs must not turn a refresh into a process burst.
+    let cursor = 0;
+    const task = createPollingTask(async () => {
+      const candidates = inactiveTerminals.current.filter(terminal =>
+        terminal.id !== activeTab.current && terminal.exitCode === null &&
+        terminal.presetId !== PRESET_ID_BOARD && !terminal.remoteHost && !terminal.sshTarget,
+      );
+      if (!candidates.length) return null;
+      const terminal = candidates[cursor++ % candidates.length];
+      const cwd = await window.aya.ptyCwd(terminal.id);
+      return cwd && { id: terminal.id, cwd };
+    }, result => {
+      // The active poll now owns the tab if it was selected during the read.
+      if (result && result.id !== activeTab.current) rememberCwd(activeProjectId, result.id, result.cwd);
+    });
+    const stop = pollVisible(task.refresh, GIT_STATUS_POLL_INTERVAL_MS);
+    return () => { stop(); task.stop(); };
+  }, [trackWorktreeTerminals, activeProjectId, activeProjectCheckout, hasLinkedWorktree, pollVisible, rememberCwd]);
 
   // The checkout the status bar's git surface describes, in priority order:
   // what the user pinned in the picker, else where the console actually is,
@@ -196,6 +238,7 @@ export function useGitStatus({
   return {
     setGit,
     worktrees,
+    terminalCwds,
     pinnedCheckout,
     activeGitDirectory,
     activeGit,
