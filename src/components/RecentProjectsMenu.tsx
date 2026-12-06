@@ -30,7 +30,10 @@ export function RecentProjectsMenu({
   const [hosts, setHosts] = useState<RemoteCatalogHost[]>([]);
   const [catalogError, setCatalogError] = useState("");
   const [opening, setOpening] = useState(false);
+  const catalogStarted = useRef(false);
   useEffect(() => {
+    if (showRecent) catalogStarted.current = true;
+    if (!catalogStarted.current) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     async function read() {
