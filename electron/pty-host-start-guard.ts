@@ -118,7 +118,7 @@ export interface HostCreationPermit extends HostCreationProof {
 /** hostCreationProof without blocking main: the same records, the same fail-closed states, each ps awaited. The
  *  answer must be confirmed with permit.confirm() immediately before the fork it permits. */
 export async function hostCreationPermit(directory=DEFAULT_DIRECTORY(),probe:(pid:number)=>ProcInfo|Promise<ProcInfo>=readProcInfoAsync,
-  ownerFile=ownerFileFor(directory)):Promise<HostCreationPermit>{
+  ownerFile=ownerFileFor(directory),reads=2):Promise<HostCreationPermit>{
   let inventory:CreationInventory;
   try{inventory=readCreationInventory(directory,ownerFile);}
   catch{const proof:HostCreationProof={state:"unknown",hosts:[]};return {...proof,confirm:()=>proof};}
@@ -128,7 +128,11 @@ export async function hostCreationPermit(directory=DEFAULT_DIRECTORY(),probe:(pi
     try{info=await probe(entry.pid);}catch{/* Unknown remains unknown. */}
     states.push(info?stateOf(entry,()=>info):"unknown");
   }
-  const proof=proofOf(inventory,states,inventoryUnchanged(inventory));
+  const unchanged=inventoryUnchanged(inventory);
+  // A record written or removed while the probes ran (an exiting host removes the owner record) voids this
+  // observation, not the hosts: observe again, `reads` times in all. One that keeps changing stays unknown.
+  if(!unchanged&&reads>1)return hostCreationPermit(directory,probe,ownerFile,reads-1);
+  const proof=proofOf(inventory,states,unchanged);
   return {...proof,confirm:()=>proof.state==="gone"&&!inventoryUnchanged(inventory)?proofOf(inventory,states,false):proof};
 }
 // The sync form: startHost without a permit (tests, scripts) and the fallback. Per call ~2-4 ms of ps per record.
