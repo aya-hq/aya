@@ -80,6 +80,8 @@ test('a ps miss on a pid the kernel still signals (an exiting process) is observ
   try{assert.equal((await read(process.pid)).probeFailed,true);assert.equal(calls,3,'a miss that persists stays unknown');}finally{restore();}
   calls=0;restore=fakePs(()=>{calls++;throw Object.assign(Error('spawn ps EAGAIN'),{code:'EAGAIN'});});
   try{assert.equal((await read(process.pid)).probeFailed,true);assert.equal(calls,1);}finally{restore();}
+  const bounds=[];restore=fakePs((_command,_args,options)=>{bounds.push(options.timeout);const end=Date.now()+60;while(Date.now()<end);throw Object.assign(Error('Command failed: ps'),{status:1,code:1});});
+  try{assert.equal((await read(process.pid,100)).probeFailed,true);assert.equal(bounds.length,2,'no repeat once the bound is spent');assert.equal(bounds[0],100);assert.ok(bounds[1]>0&&bounds[1]<=40,`a repeat gets only what is left: ${bounds[1]}`);}finally{restore();}
  }
 });
 test('absent/refused socket with a proven live record or unreadable registry never reaches startHost',async()=>{
