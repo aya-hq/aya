@@ -78,7 +78,7 @@ function makeDispatchFixture() {
   const sent = [];
   let deliveryError;
   let hold = null;
-  let attempts = 0;
+  let attempts = 0, duringSend;
   const start = () => registerBoardIpc({
     ipcMain: { handle: (channel, fn) => handlers.set(channel, fn) },
     ayaHome: fx.home,
@@ -87,6 +87,7 @@ function makeDispatchFixture() {
     sendToPane: async (projectSlug, paneId, text) => {
       attempts++;
       if (deliveryError) throw deliveryError;
+      await duringSend?.();
       sent.push({ projectSlug, paneId, text });
     },
   });
@@ -94,6 +95,7 @@ function makeDispatchFixture() {
   return {
     ...fx, sent,
     failDelivery(error) { deliveryError = error; },
+    whileSending(change) { duringSend = change; },
     setHold(value) { hold = value; },
     attempts() { return attempts; },
     flush() { return notices.flush(); },
@@ -286,6 +288,17 @@ test("card and column CRUD plus terminal claim and release rules", async () => {
   } finally {
     fx.cleanup();
   }
+});
+
+test("sending a card to a pane answers with the board as it is once the prompt is typed", async () => {
+  const fx = makeDispatchFixture();
+  try {
+    await addBoardCard(fx.home, fx.project, { title: "Existing task" });
+    fx.whileSending(() => addBoardColumn(fx.home, fx.project, "Backlog"));
+    const answer = await fx.call("board:send-to-pane", { cardId: "t-1", targetId: "pane-1" });
+    assert.deepEqual(answer.columns.map(c => c.id), (await getBoard(fx.home, fx.project)).columns.map(c => c.id));
+    assert.equal(answer.cards[0].columnId, "in-progress");
+  } finally { fx.cleanup(); }
 });
 
 test("returning a dispatched card to Todo tells its agent to stop that task", async () => {

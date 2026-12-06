@@ -274,14 +274,15 @@ export function registerBoardIpc(deps: BoardIpcDeps) {
     if (!target) throw new Error("Choose a pane from this project.");
     // Before the claim: rules that cannot be read must not leave the card taken without its prompt.
     const projectRules = await readProjectBoardRules(project.directory);
-    const { board, card } = await claimBoardCard(ayaHome, project, cardId, {
+    const { card } = await claimBoardCard(ayaHome, project, cardId, {
       paneId: target.id,
       paneName: target.name,
       replace: true,
     });
     const prompt = formatBoardPrompt(card, projectRules);
     await deps.sendToPane(project.slug, target.id, prompt);
-    return board;
+    // Typing can take a while; a change made meanwhile (a new column) must not be overwritten by the claim's snapshot.
+    return getBoard(ayaHome, project);
   });
 
   ipcMain.handle("board:release-pane", async (_event, rawReq: unknown) => {
