@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## v0.22.0 - 2026-12-06
+
+- Find projects across saved Aya hosts in Recent projects. Search by project name, host, or path and open a project directly. The catalog starts refreshing when you first use the menu and updates about every five minutes.
+- Save SSH environments, sync selected Claude and Codex profiles, and reconnect to running terminal sessions on managed Linux hosts.
+- Group terminals by their worktree, switch back from Kanban to the previous terminal, and keep conversation diagrams in sync with the current theme.
+- Moving projects between windows waits for the destination to save. Aya Web preserves other clients’ project changes when saving.
 
 - The Machines status panel and Settings tab are now called Compute. The `aya machines` commands and saved machine settings stay the same.
 - Compute warns before discarding unsaved server settings when leaving the tab or closing Settings.
