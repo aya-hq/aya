@@ -157,9 +157,11 @@ function readRecordFile(full: string): string | null | undefined {
   }
 }
 
-/** Remove a host's record only after another process confirms its death/reuse. */
-export function removeHostRecord(pid: number, dir: string = HOST_REGISTRY_DIR): void {
+/** Remove a host's record only after another process confirms its death/reuse. With `nonce`, only while the file
+ *  still holds that record: a new host on the reused pid may have written its own since it was read. */
+export function removeHostRecord(pid: number, dir: string = HOST_REGISTRY_DIR, nonce?: string): void {
   try {
+    if (nonce !== undefined && JSON.parse(readRecordFile(recordPath(dir, pid)) ?? "null")?.nonce !== nonce) return;
     fs.rmSync(recordPath(dir, pid), { force: true });
   } catch {
     // best effort
@@ -427,6 +429,8 @@ export async function reapStaleHostRecords(
   // Full-system snapshot only if a kill actually happens (log decoration is not
   // worth a per-launch system-wide ps on the common keep path).
   let procs: Array<{ pid: number; ppid: number }> | null = null;
+  // A dead or reused pid: drop its record, unsignalled.
+  const collect = (rec: HostRecord) => { removeHostRecord(rec.pid, dir, rec.nonce); summary.gc.push(rec.pid); };
 
   for (const rec of records) {
     let info = await deps.readProcInfo(rec.pid);
@@ -443,10 +447,7 @@ export async function reapStaleHostRecords(
       // still safe when a successful probe shows the pid conclusively gone or
       // reused; otherwise dead unknown-hash records would accumulate forever.
       if (isSameRecordedProcess(rec, info, hostScript)) summary.skipped.push(rec.pid);
-      else {
-        removeHostRecord(rec.pid, dir);
-        summary.gc.push(rec.pid);
-      }
+      else collect(rec);
       continue;
     }
     if (kind === "compatible") {
@@ -454,10 +455,7 @@ export async function reapStaleHostRecords(
       // the exact process we recorded; a dead OR reused pid gets GC'd (checking
       // start time, not just liveness, so a reused pid isn't mistaken for ours).
       if (isSameRecordedProcess(rec, info, hostScript)) summary.keptCompatible.push(rec.pid);
-      else {
-        removeHostRecord(rec.pid, dir);
-        summary.gc.push(rec.pid);
-      }
+      else collect(rec);
       continue;
     }
     if (rec.pid === socketHost) {
@@ -466,8 +464,7 @@ export async function reapStaleHostRecords(
     }
     // Stale record. Only signal if we are CERTAIN this pid is that exact host.
     if (!isReapableHost(rec, info, hostScript, deps.selfPid)) {
-      removeHostRecord(rec.pid, dir);
-      summary.gc.push(rec.pid);
+      collect(rec);
       continue;
     }
     if (procs === null) {
@@ -480,8 +477,7 @@ export async function reapStaleHostRecords(
         continue;
       }
       if (!isReapableHost(rec, info, hostScript, deps.selfPid)) {
-        removeHostRecord(rec.pid, dir);
-        summary.gc.push(rec.pid);
+        collect(rec);
         continue;
       }
     }
@@ -502,7 +498,7 @@ export async function reapStaleHostRecords(
       // through and drop the record.
     }
     summary.killedDescendants.push(...observed);
-    removeHostRecord(rec.pid, dir);
+    removeHostRecord(rec.pid, dir, rec.nonce);
     summary.reaped.push(rec.pid);
   }
   return summary;

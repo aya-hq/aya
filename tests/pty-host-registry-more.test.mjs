@@ -427,7 +427,6 @@ test("two writer processes and a reader racing on one dir: every record stays wh
 
 test(
   "reap: GC does not delete a record a new host rewrote while the reaper probed (pid reused)",
-  { todo: "known, not fixed: needs the pid reused by a new host within the milliseconds between probe and unlink" },
   async (t) => {
     const dir = freshDir(t);
     const old = { pid: 8100, pgid: 8100, version: "0.7.0", scriptHash: "old", startTime: "T-old", nonce: "old" };
