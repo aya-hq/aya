@@ -159,6 +159,7 @@ test("late results respect token/clear edits, manual URL, backend changes and un
   await panel.getByRole("button", { name: "Search again", exact: true }).click();
   await expect.poll(() => app.evaluate(() => (globalThis as typeof globalThis & { discoveries?: PendingDiscovery[] }).discoveries!.length)).toBe(6);
   await window.keyboard.press("Escape");
+  await window.getByRole("dialog", { name: "Discard server changes?" }).getByRole("button", { name: "Discard changes" }).click();
   panel = await openMachinesSettings(window, app);
   backend = panel.getByRole("combobox", { name: "Backend for darwine" });
   await backend.selectOption("openai-compatible");

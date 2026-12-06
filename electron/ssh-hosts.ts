@@ -1,4 +1,4 @@
-// The Host aliases in ~/.ssh/config, for `aya machines hosts` and Settings > Machines; it connects to nothing and writes nothing.
+// The Host aliases in ~/.ssh/config, for `aya machines hosts` and Settings > Compute; it connects to nothing and writes nothing.
 
 import { promises as fs } from "node:fs";
 import * as path from "node:path";

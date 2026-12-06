@@ -1,4 +1,4 @@
-// Text for the machines status bar item and Settings > Machines: the facts `aya machines` prints, so color is never the only signal.
+// Text for the machines status bar item and Settings > Compute: the facts `aya machines` prints, so color is never the only signal.
 
 import type { MachineClaim, MachineReach, MachineStatus, MachineView } from "./types";
 import { gib, gibFromMiB } from "./units";
@@ -119,7 +119,7 @@ export function claimText(c: MachineClaim, now: Date): string {
 
 /** The status bar icon's accessible name and tooltip: every machine with its state in words. */
 export function barLabel(views: MachineView[]): string {
-  return `Machines: ${views.map((v) => `${v.id} ${health(v.status).word.toLowerCase()}${v.claim ? ", claimed" : ""}`).join("; ")}`;
+  return `Compute: ${views.map((v) => `${v.id} ${health(v.status).word.toLowerCase()}${v.claim ? ", claimed" : ""}`).join("; ")}`;
 }
 
 /** The Settings answer to an add, as sentences: who was added and the CLI's notes, without its draft lines. */

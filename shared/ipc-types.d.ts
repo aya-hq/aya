@@ -1270,7 +1270,7 @@ export interface MachineView {
 }
 
 
-/** A machine as saved, without its status: what Settings > Machines lists. */
+/** A machine as saved, without its status: what Settings > Compute lists. */
 export type Machine = Omit<MachineView, "status">;
 
 

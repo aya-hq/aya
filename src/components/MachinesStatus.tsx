@@ -1,5 +1,5 @@
 // The status bar's machines item: one icon, so six machines never fill the bar; its popover says what each has loaded
-// and who claimed it. Hidden until a machine is added (Settings > Machines or `aya machines add`).
+// and who claimed it. Hidden until a machine is added (Settings > Compute or `aya machines add`).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MachineView } from "../types";
@@ -104,9 +104,9 @@ export function MachinesStatus({ onManage, onOpenTerminal }: { onManage: () => v
         data-testid="machines-toggle"
         className="aya-statusbar-item aya-statusbar-button"
         type="button"
-        aria-label={error ? `Machines: ${error}` : barLabel(machines)}
+        aria-label={error ? `Compute: ${error}` : barLabel(machines)}
         aria-expanded={open}
-        title={error ? `Machines: ${error}` : barLabel(machines)}
+        title={error ? `Compute: ${error}` : barLabel(machines)}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => setOpen((o) => !o)}
       >
@@ -115,10 +115,10 @@ export function MachinesStatus({ onManage, onOpenTerminal }: { onManage: () => v
         </span>
       </button>
       {open && (
-        <div className="aya-statusbar-popover aya-statusbar-popover--machines" role="dialog" aria-label="Machines">
+        <div className="aya-statusbar-popover aya-statusbar-popover--machines" role="dialog" aria-label="Compute">
           <div className="aya-statusbar-popover-title">
             <span>
-              Machines · {ready} of {machines.length} ready{checked ? ` · checked ${clock(checked)}` : ""}
+              Compute · {ready} of {machines.length} ready{checked ? ` · checked ${clock(checked)}` : ""}
             </span>
             <button
               className="aya-statusbar-popover-action"

@@ -371,7 +371,7 @@ aya team debug ux-fix -f                               # read and follow that lo
 
 # See your Ollama machines (read-only over ssh; see docs/machines.md)
 aya machines                                           # GPU, CPU, memory, hot models
-aya machines add "athena is the 4090 box"              # one sentence; you confirm in Aya (or Settings > Machines)
+aya machines add "athena is the 4090 box"              # one sentence; you confirm in Aya (or Settings > Compute)
 aya machines claim athena "run5 timed collection"      # advisory: says who uses it; refused if someone else holds it
 
 # Every command above, as JSON, for an agent to read

@@ -29,7 +29,7 @@ export async function openMachinesSettings(window: Page, app: ElectronApplicatio
   await fireShortcut(app, "open-settings");
   const settings = window.locator(".aya-modal--settings");
   await expect(settings).toBeVisible();
-  await settings.getByRole("tab", { name: /Machines/ }).click();
+  await settings.getByRole("tab", { name: /Compute/ }).click();
   const panel = settings.locator(".aya-machines-settings");
   await expect(panel).toBeVisible();
   return panel;
