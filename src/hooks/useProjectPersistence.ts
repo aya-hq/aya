@@ -194,7 +194,6 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
 
       const fallbackPreset = loadedPresets[0] ?? BUILTIN_SHELL;
 
-      // Auto-add a shell tab to projects that have none (and persist).
       const seededProjects = loadedProjects.map((project) => {
         const seeded = withFirstTab(project, fallbackPreset);
         if (seeded !== project) void window.aya.updateProject(seeded);

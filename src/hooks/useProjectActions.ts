@@ -383,9 +383,7 @@ export function useProjectActions({
         return true;
       } catch (err) {
         // A replayed aya open after a reload: the old page's create of this directory can reach main after this page
-        // read the project list, so the name is taken by the very project to open.
-        // A failed lookup falls through to the create's own error. The old page may be gone before it gave the project
-        // its first tab, so that is added here.
+        // read the project list, so the name is taken by the very project to open, which may still have no tab.
         const found = (await window.aya.listProjects().catch(() => [])).find((p) => !p.remote && p.directory === directory);
         if (found) {
           const existing = withFirstTab(found, presetsRef.current[0] ?? BUILTIN_SHELL);

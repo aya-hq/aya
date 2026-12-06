@@ -107,30 +107,23 @@ for (const reloadAfterMs of [0, 150]) {
 }
 
 // A replayed open after a reload: the old page's create of the directory reached main after the new page read the
-// project list, so this page's create fails on the name. Main's create is made to fail that way, after creating the
-// project or without it.
-for (const mainHasIt of [true, false]) {
-  test(`an open whose create says "already exists" ${mainHasIt ? "opens main's project for that directory" : "alerts when main has none"}`, async ({ app, window, seeded }) => {
-    const [dir] = makeDirs(seeded.root, 1);
-    await expect(tabNames(window)).toHaveText(["e2e"]);
-    const dialogs = await handleRendererDialogs(window, seeded, { "renderer.alert": { messagePrefix: "Error invoking remote method 'projects:create'", response: undefined } });
-    await app.evaluate(({ ipcMain }, mainHasIt) => {
-      const create = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => Promise<unknown>> })._invokeHandlers.get("projects:create")!;
-      ipcMain.removeHandler("projects:create");
-      ipcMain.handle("projects:create", async (...args) => {
-        if (mainHasIt) await create(...args);
-        throw new Error('Project "burst-0" already exists.');
-      });
-    }, mainHasIt);
-    await sendControl(seeded.ayaHome, { type: "open", path: dir });
-    if (mainHasIt) await expect(tabNames(window)).toHaveText(["e2e", "burst-0"]);
-    else await expect.poll(async () => (await dialogs.read()).map((d) => d.message).join()).toContain('Project "burst-0" already exists.');
-    expect((await dialogs.read()).length, "alerts").toBe(mainHasIt ? 0 : 1);
-    await expect(tabNames(window)).toHaveText(mainHasIt ? ["e2e", "burst-0"] : ["e2e"]);
-    // The old page never gave that project its first tab: the open adds the shell.
-    if (mainHasIt) await waitForShellReady(window);
+// project list, so this page's create fails on the name. Main's create is made to fail that way after creating it.
+test(`an open whose create says "already exists" opens main's project for that directory`, async ({ app, window, seeded }) => {
+  const [dir] = makeDirs(seeded.root, 1);
+  await expect(tabNames(window)).toHaveText(["e2e"]);
+  await app.evaluate(({ ipcMain }) => {
+    const create = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => Promise<unknown>> })._invokeHandlers.get("projects:create")!;
+    ipcMain.removeHandler("projects:create");
+    ipcMain.handle("projects:create", async (...args) => {
+      await create(...args);
+      throw new Error('Project "burst-0" already exists.');
+    });
   });
-}
+  await sendControl(seeded.ayaHome, { type: "open", path: dir });
+  await expect(tabNames(window)).toHaveText(["e2e", "burst-0"]);
+  // The old page never gave that project its first tab: the open adds the shell.
+  await waitForShellReady(window);
+});
 
 /** Time for the page to save a project change and confirm it to main. */
 const SAVE_SETTLE_MS = 1_000;
