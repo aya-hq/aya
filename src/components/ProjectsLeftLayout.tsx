@@ -6,7 +6,6 @@ import {
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CLAUDE_BRAND_COLOR, CODEX_BRAND_COLOR, GROK_BRAND_COLOR } from "../colors";
 import {
-  BUILTIN_BOARD,
   getPreset,
   type GrokUsage,
   type Preset,
@@ -14,7 +13,9 @@ import {
   type TeamSummary,
   type TerminalState,
   type UsageAccount,
+  type Worktree,
 } from "../types";
+import { groupTerminalsByWorktree, worktreeName } from "../worktree";
 import type { SettingsTab } from "../settings-tabs";
 import { useDragReorder } from "../hooks/useDragReorder";
 import { handleMenuNavigation, handleRovingItemKeyDown, isContextMenuKey, moveItem } from "../keyboard-navigation";
@@ -67,6 +68,8 @@ interface Props {
 
   // Terminals (top tabs)
   terminals: TerminalState[];
+  worktrees: readonly Worktree[];
+  terminalCwds: Readonly<Record<string, string>>;
   activeTerminalId: string | null;
   presets: Preset[];
   recentlyActiveIds: ReadonlySet<string>;
@@ -77,6 +80,7 @@ interface Props {
   onLaunchTerminal: (preset: Preset) => void;
   updatePreparing?: boolean;
   kanbanEnabled?: boolean;
+  onActivateKanban: () => void;
   onReorderTerminals: (orderedIds: string[]) => void;
   onRestartTerminal: (id: string) => void;
   /** Teams per project slug: role chips, rail unread sums, Team role items. */
@@ -131,6 +135,8 @@ function ProjectsLeftLayoutImpl({
   projectBadges = {},
   projectSummaries = {},
   terminals,
+  worktrees,
+  terminalCwds,
   activeTerminalId,
   presets,
   recentlyActiveIds,
@@ -141,6 +147,7 @@ function ProjectsLeftLayoutImpl({
   onLaunchTerminal,
   updatePreparing = false,
   kanbanEnabled = false,
+  onActivateKanban,
   onReorderTerminals,
   onRestartTerminal,
   teamsByProject = NO_TEAMS_BY_PROJECT,
@@ -567,142 +574,150 @@ function ProjectsLeftLayoutImpl({
       projectSlug={activeProjectId}
       active={Boolean(boardTab && boardTab.id === activeTerminalId)}
       compact={stacked}
-      onOpen={() => {
-        if (boardTab) {
-          onSelectTerminal(boardTab.id);
-        } else {
-          onLaunchTerminal(BUILTIN_BOARD);
-        }
-      }}
+      onToggle={onActivateKanban}
     />
   ) : null;
 
+  const renderTerminalTab = (t: TerminalState) => {
+    const isActive = t.id === activeTerminalId;
+    const preset = getPreset(presets, t.presetId);
+    const remoteHost = t.remoteHost ?? projects.find((project) => project.slug === t.projectSlug)?.remote?.label;
+    const isRenaming = renamingId === t.id;
+    const isDragging = dragId === t.id;
+    const summary = terminalSummaries[t.id]?.trim();
+    const isDropTarget = termDrop?.id === t.id;
+    const dropClass = isDropTarget
+      ? termDrop.before
+        ? "aya-tab--drop-before"
+        : "aya-tab--drop-after"
+      : "";
+    return (
+      <div
+        key={t.id}
+        role="tab"
+        aria-selected={isActive}
+        tabIndex={rovingTerminalId === t.id ? 0 : -1}
+        data-testid="termtab"
+        data-terminal-id={t.id}
+        data-terminal-name={t.name}
+        className={`aya-tab aya-termtab ${isActive ? "aya-tab--active" : ""} ${
+          isDragging ? "aya-tab--dragging" : ""
+        } ${dropClass}`}
+        style={{ flex: "0 0 auto" }}
+        draggable={!isRenaming}
+        {...termDragHandlers(t.id)}
+        onClick={() => !isRenaming && onSelectTerminal(t.id)}
+        onFocus={() => setFocusedTerminalId(t.id)}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) return;
+          if (e.key === "Delete") {
+            e.preventDefault();
+            onCloseTerminal(t.id);
+            return;
+          }
+          if (isContextMenuKey(e.nativeEvent)) {
+            e.preventDefault();
+            terminalMenuOpenerRef.current = e.currentTarget;
+            const rect = e.currentTarget.getBoundingClientRect();
+            setMenu({ x: rect.left, y: rect.bottom, id: t.id });
+            return;
+          }
+          handleRovingItemKeyDown(e, (target) => {
+            pendingRovingTerminalFocus.current = target;
+            setFocusedTerminalId(target.dataset.terminalId ?? null);
+          });
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          terminalMenuOpenerRef.current = e.currentTarget;
+          setMenu({ x: e.clientX, y: e.clientY, id: t.id });
+        }}
+        title={`${t.name} — ${terminalCwds[t.id] ?? t.cwd}${summary ? ` · ${summary}` : ""}`}
+      >
+        <span
+          className="aya-sidebar-icon"
+          style={preset.color ? { color: preset.color } : undefined}
+        >
+          {preset.icon}
+        </span>
+        <TerminalStatusDot terminal={t} recentlyActive={recentlyActiveIds.has(t.id)} />
+        <span className="aya-termtab-main">
+          {isRenaming ? (
+            <input
+              ref={termInputRef}
+              className="aya-tab-rename"
+              value={termDraft}
+              onChange={(e) => setTermDraft(e.target.value)}
+              onClick={(e) => e.stopPropagation()}
+              onBlur={commitTermRename}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  commitTermRename();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setRenamingId(null);
+                }
+              }}
+              autoFocus
+            />
+          ) : (
+            <span
+              className="aya-tab-name"
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                startTermRename(t);
+              }}
+            >
+              {remoteHost && (
+                <span className="aya-tab-remote-chip" title={`Remote: ${remoteHost}`} aria-label={`Remote: ${remoteHost}`}>
+                  <span aria-hidden="true" style={{ fontFamily: "Material Symbols Outlined" }}>lan</span>
+                  Remote: {remoteHost}
+                </span>
+              )}
+              {t.name}
+            </span>
+          )}
+          {!isRenaming && summary && (
+            <span className="aya-termtab-summary">{summary}</span>
+          )}
+          {roles[t.id] && <TeamRoleChip role={roles[t.id]} />}
+        </span>
+        {t.bell && <span className="aya-bell aya-bell--alert" />}
+        <button
+          type="button"
+          className="aya-tab-close"
+          aria-hidden="true"
+          tabIndex={-1}
+          onClick={(e) => {
+            e.stopPropagation();
+            onCloseTerminal(t.id);
+          }}
+          aria-label={`Close terminal ${t.name}`}
+          title={`Close terminal ${t.name}`}
+        >
+          ×
+        </button>
+      </div>
+    );
+  };
+
+  const terminalGroups = stacked && worktrees.some(tree => !tree.isMain && !tree.bare && !tree.prunable)
+    ? groupTerminalsByWorktree(worktrees, visibleTerminals, terminalCwds)
+    : null;
   const termTabsNode = (
         <div className={`aya-tabs aya-termtabs${stacked ? " aya-termtabs--stacked" : ""}`} ref={tabsRef}>
           <div className="aya-termtab-list" role="tablist" aria-label="Terminals">
-          {visibleTerminals.map((t) => {
-            const isActive = t.id === activeTerminalId;
-            const preset = getPreset(presets, t.presetId);
-            const remoteHost = t.remoteHost ?? projects.find((project) => project.slug === t.projectSlug)?.remote?.label;
-            const isRenaming = renamingId === t.id;
-            const isDragging = dragId === t.id;
-            const summary = terminalSummaries[t.id]?.trim();
-            const isDropTarget = termDrop?.id === t.id;
-            const dropClass = isDropTarget
-              ? termDrop.before
-                ? "aya-tab--drop-before"
-                : "aya-tab--drop-after"
-              : "";
-            return (
-              <div
-                key={t.id}
-                role="tab"
-                aria-selected={isActive}
-                tabIndex={rovingTerminalId === t.id ? 0 : -1}
-                data-testid="termtab"
-                data-terminal-id={t.id}
-                data-terminal-name={t.name}
-                className={`aya-tab aya-termtab ${isActive ? "aya-tab--active" : ""} ${
-                  isDragging ? "aya-tab--dragging" : ""
-                } ${dropClass}`}
-                style={{ flex: "0 0 auto" }}
-                draggable={!isRenaming}
-                {...termDragHandlers(t.id)}
-                onClick={() => !isRenaming && onSelectTerminal(t.id)}
-                onFocus={() => setFocusedTerminalId(t.id)}
-                onKeyDown={(e) => {
-                  if (e.target !== e.currentTarget) return;
-                  if (e.key === "Delete") {
-                    e.preventDefault();
-                    onCloseTerminal(t.id);
-                    return;
-                  }
-                  if (isContextMenuKey(e.nativeEvent)) {
-                    e.preventDefault();
-                    terminalMenuOpenerRef.current = e.currentTarget;
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    setMenu({ x: rect.left, y: rect.bottom, id: t.id });
-                    return;
-                  }
-                  handleRovingItemKeyDown(e, (target) => {
-                    pendingRovingTerminalFocus.current = target;
-                    setFocusedTerminalId(target.dataset.terminalId ?? null);
-                  });
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  terminalMenuOpenerRef.current = e.currentTarget;
-                  setMenu({ x: e.clientX, y: e.clientY, id: t.id });
-                }}
-                title={`${t.name} — ${t.cwd}${summary ? ` · ${summary}` : ""}`}
-              >
-                <span
-                  className="aya-sidebar-icon"
-                  style={preset.color ? { color: preset.color } : undefined}
-                >
-                  {preset.icon}
-                </span>
-                <TerminalStatusDot terminal={t} recentlyActive={recentlyActiveIds.has(t.id)} />
-                <span className="aya-termtab-main">
-                  {isRenaming ? (
-                    <input
-                      ref={termInputRef}
-                      className="aya-tab-rename"
-                      value={termDraft}
-                      onChange={(e) => setTermDraft(e.target.value)}
-                      onClick={(e) => e.stopPropagation()}
-                      onBlur={commitTermRename}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          commitTermRename();
-                        } else if (e.key === "Escape") {
-                          e.preventDefault();
-                          setRenamingId(null);
-                        }
-                      }}
-                      autoFocus
-                    />
-                  ) : (
-                    <span
-                      className="aya-tab-name"
-                      onDoubleClick={(e) => {
-                        e.stopPropagation();
-                        startTermRename(t);
-                      }}
-                    >
-                      {remoteHost && (
-                        <span className="aya-tab-remote-chip" title={`Remote: ${remoteHost}`} aria-label={`Remote: ${remoteHost}`}>
-                          <span aria-hidden="true" style={{ fontFamily: "Material Symbols Outlined" }}>lan</span>
-                          Remote: {remoteHost}
-                        </span>
-                      )}
-                      {t.name}
-                    </span>
-                  )}
-                  {!isRenaming && summary && (
-                    <span className="aya-termtab-summary">{summary}</span>
-                  )}
-                  {roles[t.id] && <TeamRoleChip role={roles[t.id]} />}
-                </span>
-                {t.bell && <span className="aya-bell aya-bell--alert" />}
-                <button
-                  type="button"
-                  className="aya-tab-close"
-                  aria-hidden="true"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onCloseTerminal(t.id);
-                  }}
-                  aria-label={`Close terminal ${t.name}`}
-                  title={`Close terminal ${t.name}`}
-                >
-                  ×
-                </button>
+            {terminalGroups ? terminalGroups.filter(group => group.terminals.length > 0).map(({ worktree, terminals }) => (
+              <div className="aya-stacked-worktree" role="group" aria-label={`Terminals in ${worktreeName(worktree.path)}`} key={worktree.path}>
+                <div className="aya-worktree-header aya-stacked-worktree-label" title={worktree.path}>
+                  <span className="aya-worktree-header-icon" aria-hidden="true">⑂</span>
+                  <span className="aya-worktree-header-name">{worktreeName(worktree.path)}</span>
+                  {worktree.branch && <span className="aya-worktree-header-branch">{worktree.branch}</span>}
+                </div>
+                {terminals.map(renderTerminalTab)}
               </div>
-            );
-          })}
+            )) : visibleTerminals.map(renderTerminalTab)}
           </div>
           {!stacked && kanbanToggleNode}
           {!stacked && launcherNode}

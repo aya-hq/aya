@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ApiCandidate, KnownHost, MachineSetup } from "../types";
 import { addAnswerText, MACHINES_CHANGED_EVENT, reachText } from "../machines-view";
+import { RemoteConnections } from "./RemoteConnections";
 
 // The fields are off while a save runs, as the backend select is: the save reloads the machines, and an editor whose
 // URL or token state changed comes back new (its key), dropping what was typed meanwhile.
@@ -139,6 +140,8 @@ export function MachinesSettings() {
 
   return (
     <div className="aya-machines-settings">
+      <RemoteConnections />
+      <div className="aya-settings-section-title">Model servers</div>
       {machines.length === 0 ? (
         <div className="aya-modal-hint">No machines yet. Add one below; Aya then shows it in the status bar.</div>
       ) : (

@@ -29,9 +29,14 @@ test("registers exactly the remote and machines channels", () => {
     "remote:create-directory",
     "remote:create-project",
     "remote:health",
+    "remote:connections",
+    "remote:forget",
+    "remote:install",
+    "remote:profile-preview",
+    "remote:profile-sync",
     "remote:list-directory",
     "remote:list-presets",
-  ]);
+  ].sort());
 });
 
 test("machines:configure takes only a configure command, with an optional text token", async () => {

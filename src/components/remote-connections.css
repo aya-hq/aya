@@ -1,0 +1,17 @@
+.aya-remote-connections { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; min-width: 0; }
+.aya-remote-connections p { margin: 0; }
+.aya-remote-connections .aya-modal-label { display: flex; flex-direction: column; gap: 6px; }
+.aya-remote-saved-list { display: flex; flex-direction: column; gap: 6px; }
+.aya-remote-saved-row { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 7px; }
+.aya-remote-saved-connect { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; text-align: left; background: transparent; color: inherit; border: 0; padding: 4px; cursor: pointer; }
+.aya-remote-saved-connect > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.aya-remote-saved-connect strong, .aya-remote-saved-connect small { overflow-wrap: anywhere; }
+.aya-remote-saved-connect small { opacity: .7; margin-top: 3px; }
+.aya-remote-setup-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.aya-remote-profile-picker { display: flex; flex-direction: column; gap: 9px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.aya-remote-profile-choice { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.aya-remote-profile-preview { font-size: 12px; overflow-wrap: anywhere; }
+.aya-remote-profile-preview summary { cursor: pointer; }
+.aya-remote-profile-preview ul { padding-left: 20px; max-height: 140px; overflow: auto; }
+.aya-remote-setup-message { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.aya-remote-saved-connect:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }

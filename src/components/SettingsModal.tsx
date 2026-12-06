@@ -377,7 +377,7 @@ export function SettingsModal({
                 <SettingsHeader icon="dns" title="Machines">
                   {isWeb
                     ? "Machine servers are configured from the desktop app."
-                    : "Your model servers: Ollama or an OpenAI-compatible API. Their state shows in the status bar; Aya never loads or unloads a model."}
+                    : "Saved SSH environments and model servers. Remote agents keep running on their host when you disconnect."}
                 </SettingsHeader>
                 {isWeb ? (
                   <div className="aya-modal-hint">Machine settings are available in the desktop app.</div>

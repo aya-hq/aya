@@ -164,6 +164,7 @@ export class RemoteTerminalManager {
     if (existing) this.terminals.set(request.ptyId, terminal);
     this.bind(request.ptyId, terminal, client);
 
+    let spawnSubmitted = false;
     try {
       if (existing || request.attachOnly || request.attachIfReused) {
         this.terminals.set(request.ptyId, terminal);
@@ -183,7 +184,10 @@ export class RemoteTerminalManager {
         // before writing pty:spawn. Once that frame is sent, the remote host
         // owns the PTY; finish registering it locally so an update restart can
         // reattach to that same host session instead of abandoning it.
-        await client.spawnTerminal(project, request.presetId ?? "", request.cols, request.rows, request.ptyId, this.deps.assertSpawnAllowed);
+        await client.spawnTerminal(project, request.presetId ?? "", request.cols, request.rows, request.ptyId, () => {
+          this.deps.assertSpawnAllowed?.();
+          spawnSubmitted = true;
+        });
         this.terminals.set(request.ptyId, terminal);
         await this.attach(request.ptyId, terminal);
       }
@@ -194,7 +198,7 @@ export class RemoteTerminalManager {
       this.unbind(terminal, client);
       if (terminal.client === client) terminal.client = null;
       await client.detach().catch(() => {});
-      if (existing?.established && !isUnsupportedV2(error) && !isMissingRemoteTerminal(error)) {
+      if ((existing?.established || spawnSubmitted && (error as { code?: string }).code === "REMOTE_CONNECTION_LOST") && !isUnsupportedV2(error) && !isMissingRemoteTerminal(error)) {
         terminal.established = true;
         terminal.reconnectEnabled = true;
         this.terminals.set(request.ptyId, terminal);
@@ -220,6 +224,21 @@ export class RemoteTerminalManager {
     terminal.reconnectEnabled = true;
     this.deps.sendEvent({ type: "remote-connection", ptyId, host: terminal.hostLabel, connected: false, retryInMs: 0 });
     return this.tryReconnect(ptyId, terminal);
+  }
+
+  /** Laptop sleep is a transport event, never a remote process lifecycle event. */
+  suspendConnections(): void {
+    for (const [id, terminal] of this.terminals) {
+      const client = terminal.client;
+      if (!client || terminal.exited) continue;
+      client.destroy?.();
+      this.connectionLost(id, terminal, client);
+    }
+  }
+
+  async reconnectDisconnected(): Promise<void> {
+    await Promise.allSettled([...this.terminals].filter(([, t]) => t.established && !t.exited && t.reconnectEnabled && !t.client)
+      .map(([id]) => this.reconnectNow(id)));
   }
 
   async write(ptyId: string, data: string): Promise<boolean | undefined> {

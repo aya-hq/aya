@@ -331,7 +331,22 @@ export class PtyHostClient {
   // (or reaches the old one) before the old host has exited.
   private replacing: Promise<boolean> | null = null;
 
-  constructor(private readonly hostScript: string, private readonly prepare: typeof prepareSpawn = prepareSpawn) {}
+  constructor(private readonly hostScript: string, private readonly prepare: typeof prepareSpawn = prepareSpawn, continuityAuthority?: Buffer) {
+    // Headless runtime workers inherit this only through their supervisor's
+    // private pipe. It is never a disk key, environment value or public IPC.
+    if (continuityAuthority) {
+      if (continuityAuthority.length !== 64) throw new Error("Invalid inherited terminal authority");
+      this.hostAuthKey = Buffer.from(continuityAuthority.subarray(0, 32));
+      this.ownerSecret.set(continuityAuthority.subarray(32));
+      this.ownsOwnerKey = true;
+    }
+  }
+
+  /** In-memory continuity for the private headless supervisor, never renderer/socket data. */
+  continuityAuthority(): Buffer {
+    if (!this.isConnected() || !this.hostAuthKey || !this.ownsOwnerKey || this.disposed) throw new Error("Terminal continuity authority is unavailable");
+    return Buffer.concat([this.hostAuthKey, this.ownerSecret]);
+  }
 
   attachWebContents(webContents: WebContents | PtyEventSink): void {
     this.sinks.add(webContents);

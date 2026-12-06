@@ -25,6 +25,7 @@ import {
 	autoUpdater as nativeAutoUpdater,
 	nativeImage,
 	Notification,
+	powerMonitor,
 	shell,
 	systemPreferences,
 	type BrowserWindowConstructorOptions,
@@ -668,6 +669,14 @@ function registerIpc(): TeamRunner {
     assertSpawnAllowed,
     outputSinks: () => [...ayaWindows].filter((win) => !win.isDestroyed()).map((win) => win.webContents.id),
   });
+  const suspendRemoteConnections = () => remoteTerminalManager.suspendConnections();
+  const resumeRemoteConnections = () => { void remoteTerminalManager.reconnectDisconnected(); };
+  powerMonitor.on("suspend", suspendRemoteConnections);
+  powerMonitor.on("resume", resumeRemoteConnections);
+  app.once("before-quit", () => {
+    powerMonitor.removeListener("suspend", suspendRemoteConnections);
+    powerMonitor.removeListener("resume", resumeRemoteConnections);
+  });
   forgetRemoteOutputSink = (webContentsId) => remoteTerminalManager.forgetOutputSink(webContentsId);
   if (process.env.AYA_E2E_RUN === "1") {
     ipcMain.handle("e2e:remote-drop-bridge", (_event, ptyId: unknown) => {
@@ -682,7 +691,7 @@ function registerIpc(): TeamRunner {
     // remote route bypass the host's own update freeze after that await.
     assertSpawnAllowed();
     if (project?.remote) {
-      const mode = await remoteTerminalManager.spawn(spawn, project.remote.sshTarget, project.slug, project.remote.label);
+      const mode = await remoteTerminalManager.spawn(spawn, project.remote.sshTarget, project.remote.directory, project.remote.label);
       if (mode === "remote") return true;
       // Old hosts cannot detach PTYs from SSH. Preserve the previous behavior,
       // but tell the user that closing this terminal will end the session.

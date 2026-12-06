@@ -6,6 +6,7 @@ import type {
 } from "../types";
 import { closeFromBackdropClick,markBackdropMouseDown } from "./modal-backdrop";
 import { useModalFocus } from './useModalFocus';
+import { RemoteConnections } from "./RemoteConnections";
 
 interface Props {
   defaultDirectory?: string;
@@ -94,6 +95,7 @@ export function NewProjectModal({
   );
   const [remoteHealthLoading, setRemoteHealthLoading] = useState(false);
   const [remoteLoading, setRemoteLoading] = useState(false);
+  const [remoteSetupBusy, setRemoteSetupBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [directoryStatus, setDirectoryStatus] =
@@ -109,7 +111,7 @@ export function NewProjectModal({
     applied: string;
   } | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  useModalFocus(dialogRef, onCancel, { blocked: submitting });
+  useModalFocus(dialogRef, onCancel, { blocked: submitting || remoteSetupBusy });
 
   useEffect(() => {
     const input = directoryRef.current;
@@ -153,9 +155,10 @@ export function NewProjectModal({
     }
   };
 
-  const listRemote = async (nextPath?: string) => {
+  const listRemote = async (nextPath?: string, targetOverride?: string) => {
     if (!onListRemoteDirectory || remoteLoading || submitting) return;
-    const target = sshTarget.trim();
+    const target = (targetOverride ?? sshTarget).trim();
+    if (targetOverride && target !== sshTarget.trim()) setRemoteTarget(target);
     if (!target) {
       setError("Remote host is required.");
       return;
@@ -180,6 +183,7 @@ export function NewProjectModal({
   const createRemoteFolder = async () => {
     if (
       !onCreateRemoteDirectory ||
+      !onListRemoteDirectory ||
       remoteLoading ||
       submitting ||
       !remoteListing
@@ -199,7 +203,10 @@ export function NewProjectModal({
     try {
       const createdPath = await onCreateRemoteDirectory(target, nextPath);
       setRemoteNewFolder("");
-      await listRemote(createdPath);
+      const listing = await onListRemoteDirectory(target, createdPath);
+      setRemoteListing(listing);
+      setRemotePath(listing.path);
+      setRemoteConnected(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -316,7 +323,7 @@ export function NewProjectModal({
       className="aya-modal-backdrop"
       onMouseDown={markBackdropMouseDown}
       onClick={
-        submitting ? undefined : (e) => closeFromBackdropClick(e, onCancel)
+        submitting || remoteSetupBusy ? undefined : (e) => closeFromBackdropClick(e, onCancel)
       }
     >
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} className="aya-modal" onClick={(e) => e.stopPropagation()}>
@@ -380,6 +387,8 @@ export function NewProjectModal({
 
         {remoteVisible && canUseRemote && (
           <div className="aya-remote-picker">
+            <RemoteConnections target={sshTarget} busy={submitting || remoteLoading} onBusyChange={setRemoteSetupBusy}
+              onConnect={target => void listRemote(undefined, target)} onProfilesSynced={() => void listRemote(remotePath)} />
             <label className="aya-modal-label">Remote host</label>
             <div className="aya-modal-input-row">
               <input
@@ -390,7 +399,7 @@ export function NewProjectModal({
                   if (e.key === "Enter") void listRemote();
                 }}
                 placeholder="user@host"
-                disabled={submitting || remoteLoading}
+                disabled={submitting || remoteLoading || remoteSetupBusy}
                 spellCheck={false}
               />
               {remoteConnected ? (
@@ -404,7 +413,7 @@ export function NewProjectModal({
                     setRemotePath("");
                     setError(null);
                   }}
-                  disabled={submitting || remoteLoading}
+                  disabled={submitting || remoteLoading || remoteSetupBusy}
                 >
                   Disconnect
                 </button>
@@ -412,7 +421,7 @@ export function NewProjectModal({
                 <button
                   className="aya-modal-btn"
                   onClick={() => void listRemote()}
-                  disabled={submitting || remoteLoading || !sshTarget.trim()}
+                  disabled={submitting || remoteLoading || remoteSetupBusy || !sshTarget.trim()}
                 >
                   {remoteLoading ? "Connecting..." : "Connect"}
                 </button>
@@ -425,6 +434,7 @@ export function NewProjectModal({
                     submitting ||
                     remoteLoading ||
                     remoteHealthLoading ||
+                    remoteSetupBusy ||
                     !sshTarget.trim()
                   }
                 >
@@ -440,15 +450,14 @@ export function NewProjectModal({
                     setRemoteHealth(null);
                     setError(null);
                   }}
-                  disabled={submitting || remoteLoading}
+                  disabled={submitting || remoteLoading || remoteSetupBusy}
                 >
                   Local directory
                 </button>
               )}
             </div>
             <div className="aya-modal-hint aya-remote-help">
-              Remote projects connect over SSH and require Aya to be installed
-              and running on the other computer.
+              Connect to an existing Aya host, or prepare a Linux machine with a persistent runtime. Closing your laptop detaches the view; the host keeps the session.
             </div>
             {remoteHealth && (
               <div
@@ -578,7 +587,7 @@ export function NewProjectModal({
           <button
             className="aya-modal-btn"
             onClick={onCancel}
-            disabled={submitting}
+            disabled={submitting || remoteSetupBusy}
           >
             Cancel
           </button>
@@ -587,6 +596,7 @@ export function NewProjectModal({
             onClick={submit}
             disabled={
               submitting ||
+              remoteSetupBusy ||
               (remoteVisible
                 ? !sshTarget.trim() || !remotePath.trim() || remoteLoading
                 : !directory.trim() ||

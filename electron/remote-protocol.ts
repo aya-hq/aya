@@ -82,6 +82,7 @@ export function parseRemoteTerminalRequest(value: unknown): RemoteTerminalReques
 }
 
 export type RemoteMessage =
+  | { type: "profile:sync-result"; protocol: number; id: string; presets: Preset[] }
   | {
       type: "hello";
       protocol: typeof REMOTE_PROTOCOL_VERSION;

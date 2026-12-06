@@ -3,7 +3,31 @@
 // single source for turning that binding into a persisted WorkingTab and back,
 // so no persist path (launch / rename / reorder / close) can silently drop it.
 
-import type { ProjectConfig, TerminalState, WorkingTab } from "./types";
+import type { ProjectConfig, TerminalState, WorkingTab, Worktree } from "./types";
+
+export function worktreeName(path: string): string {
+  return path.replace(/\/+$/, "").split("/").pop() || path;
+}
+
+export function groupTerminalsByWorktree(
+  worktrees: readonly Worktree[],
+  terminals: readonly TerminalState[],
+  liveCwds: Readonly<Record<string, string>>,
+) {
+  const groups = worktrees.map(worktree => ({ worktree, terminals: [] as TerminalState[] }));
+  const fallback = groups.find(group => group.worktree.isMain) ?? groups[0];
+  // Match complete directory segments, longest first for nested checkouts.
+  const roots = groups
+    .filter(({ worktree }) => !worktree.bare && !worktree.prunable)
+    .map(group => ({ group, path: group.worktree.path.replace(/\/+$/, "") }))
+    .sort((a, b) => b.path.length - a.path.length);
+  for (const terminal of terminals) {
+    const cwd = (liveCwds[terminal.id] ?? terminal.cwd).replace(/\/+$/, "");
+    const match = roots.find(({ path }) => cwd === path || cwd.startsWith(path + "/"));
+    (match?.group ?? fallback)?.terminals.push(terminal);
+  }
+  return groups;
+}
 
 /** The project's canonical base directory - the cwd a plain (non-worktree) tab
  *  runs in. Remote projects live at their remote directory. */

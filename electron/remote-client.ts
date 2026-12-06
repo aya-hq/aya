@@ -15,6 +15,7 @@ import { REMOTE_MAX_FRAME_BYTES, REMOTE_PROTOCOL_VERSION, REMOTE_TERMINAL_PROTOC
 import { shellQuote } from "./pane-command";
 import { socketPathLimit } from "./socket-path";
 import { isSshTarget, requireSshTarget, sshArgs, runSsh } from "./ssh";
+import { remoteBridgeCommand, remoteRequestPrefix } from "./remote-connections";
 
 export interface RemoteTimeouts {
   bridgeMs: number;
@@ -43,6 +44,7 @@ interface PendingTerminalRequest {
   expected: string[];
   resolve: (message: Record<string, unknown>) => void;
   reject: (error: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 /** Multiplexes v2 terminal requests over the existing line-framed
@@ -60,24 +62,33 @@ export class RemoteTerminalClient extends EventEmitter {
   private deferredExitEvents: Array<{ terminalId: string; exitCode?: number; killed?: true }> = [];
   private outputFlushScheduled = false;
   private snapshotReceived = false;
+  private hostProjects: Array<{ slug: string; directory: string }> = [];
   private opened = false;
   private closed = false;
   private outputPaused = false;
+  private readonly readyTimer: ReturnType<typeof setTimeout>;
+  private stderr = "";
 
-  constructor(private readonly bridge: ChildProcess) {
+  constructor(private readonly bridge: ChildProcess, private readonly timeouts: { readyMs?: number; requestMs?: number } = {}) {
     super();
     if (!bridge.stdin || !bridge.stdout) throw new Error("Remote terminal bridge needs piped stdin and stdout.");
     bridge.stdout.setEncoding("utf8");
     this.ready = new Promise<void>((resolve, reject) => { this.readyResolve = resolve; this.readyReject = reject; });
+    void this.ready.catch(() => {});
+    this.readyTimer = setTimeout(() => this.timeout("The remote terminal did not become ready. Check the host runtime and reconnect."), timeouts.readyMs ?? 25_000);
+    this.readyTimer.unref?.();
     bridge.stdout.on("data", (chunk: string) => this.onData(chunk));
     // Killing an SSH/bridge process while it is writing can reset either pipe
     // before ChildProcess emits its close event (notably on Linux). Consume
     // those stream errors here so abrupt disconnects become ordinary client
     // errors instead of unhandled stream exceptions.
     bridge.stdout.on("error", (error) => this.fail(error));
+    bridge.stdin.on("error", (error) => this.fail(error));
     bridge.stderr?.on("error", (error) => this.fail(error));
+    bridge.stderr?.setEncoding("utf8");
+    bridge.stderr?.on("data", (chunk: string) => { this.stderr = (this.stderr + chunk).slice(-4096); });
     bridge.once("error", (error) => this.fail(error));
-    bridge.once("close", (code, signal) => this.fail(new Error(`Remote terminal bridge closed (${signal ?? code ?? "unknown"}).`)));
+    bridge.once("close", (code, signal) => this.fail(new Error(this.stderr.trim() || `Remote terminal bridge closed (${signal ?? code ?? "unknown"}).`)));
   }
 
   /** E2E-only bridge interruption. The IPC exposing this is registered only
@@ -99,13 +110,13 @@ export class RemoteTerminalClient extends EventEmitter {
   }
 
   destroy(): void {
-    this.closed = true;
+    this.fail(new Error("Remote terminal bridge detached."));
     this.bridge.kill("SIGKILL");
   }
 
   static open(sshTarget: string): RemoteTerminalClient {
     const target = requireSshTarget(sshTarget);
-    const bridge = spawn("ssh", sshArgs(target, ["aya remote --stdio"]), { stdio: ["pipe", "pipe", "pipe"] });
+    const bridge = spawn("ssh", ["-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", ...sshArgs(target, [remoteBridgeCommand(target)])], { stdio: ["pipe", "pipe", "pipe"] });
     return new RemoteTerminalClient(bridge);
   }
 
@@ -151,6 +162,9 @@ export class RemoteTerminalClient extends EventEmitter {
     }
     if (value.type === "snapshot") {
       if (value.protocol !== REMOTE_PROTOCOL_VERSION) { this.fail(new Error("Remote Aya sent an incompatible snapshot.")); return; }
+      if (isRecord(value.snapshot) && Array.isArray(value.snapshot.projects)) {
+        this.hostProjects = value.snapshot.projects.filter((p): p is { slug: string; directory: string } => isRecord(p) && typeof p.slug === "string" && typeof p.directory === "string");
+      }
       if (!this.snapshotReceived) {
         this.snapshotReceived = true;
         this.send({ type: "session:open", protocol: REMOTE_TERMINAL_PROTOCOL_VERSION, id: this.id(), clientId: REMOTE_TERMINAL_CLIENT_ID });
@@ -171,6 +185,7 @@ export class RemoteTerminalClient extends EventEmitter {
     if (value.type === "session:ready") {
       if (value.protocol !== REMOTE_TERMINAL_PROTOCOL_VERSION) { this.fail(new Error("Remote Aya did not accept terminal protocol version 2.")); return; }
       this.opened = true;
+      clearTimeout(this.readyTimer);
       this.readyResolve();
       return;
     }
@@ -203,6 +218,7 @@ export class RemoteTerminalClient extends EventEmitter {
       const pending = this.pending.get(id)!;
       if (pending.expected.includes(String(value.type))) {
         this.pending.delete(id);
+        clearTimeout(pending.timer);
         if (value.type === "pty:attached") this.deferOutputForAwaitContinuation();
         pending.resolve(value);
       }
@@ -210,7 +226,9 @@ export class RemoteTerminalClient extends EventEmitter {
   }
 
   async spawnTerminal(project: string, preset: string, cols: number, rows: number, terminalId?: string, beforeSend?: () => void): Promise<{ terminalId: string }> {
-    const response = await this.request("pty:spawn", ["pty:spawned"], { project, preset, cols, rows, ...(terminalId ? { terminalId } : {}) }, beforeSend);
+    await this.ready;
+    const hostProject = this.hostProjects.find(p => p.directory === project)?.slug ?? project;
+    const response = await this.request("pty:spawn", ["pty:spawned"], { project: hostProject, preset, cols, rows, ...(terminalId ? { terminalId } : {}) }, beforeSend);
     if (typeof response.terminalId !== "string") throw new Error("Remote Aya returned an invalid terminal id.");
     return { terminalId: response.terminalId };
   }
@@ -244,11 +262,17 @@ export class RemoteTerminalClient extends EventEmitter {
   /** Close only the bridge stream. The host does not receive a kill request. */
   detach(): Promise<void> {
     this.closed = true;
-    this.pending.forEach((pending) => pending.reject(new Error("Remote terminal bridge detached.")));
+    clearTimeout(this.readyTimer);
+    if (!this.opened) this.readyReject(new Error("Remote terminal bridge detached."));
+    this.pending.forEach((pending) => { clearTimeout(pending.timer); pending.reject(new Error("Remote terminal bridge detached.")); });
     this.pending.clear();
     this.bridge.stdin?.end();
     if (this.bridge.exitCode !== null || this.bridge.signalCode !== null) return Promise.resolve();
-    return new Promise((resolve) => this.bridge.once("close", () => resolve()));
+    return new Promise(resolve => {
+      const timer = setTimeout(() => { this.bridge.kill("SIGKILL"); resolve(); }, 1000);
+      timer.unref?.();
+      this.bridge.once("close", () => { clearTimeout(timer); resolve(); });
+    });
   }
 
   private async request(type: string, expected: string[], data: Record<string, unknown>, beforeSend?: () => void): Promise<Record<string, unknown>> {
@@ -259,7 +283,9 @@ export class RemoteTerminalClient extends EventEmitter {
     beforeSend?.();
     const id = this.id();
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { expected, resolve, reject });
+      const timer = setTimeout(() => this.timeout(`Remote ${type} acknowledgement was lost. Reconnect to check the existing session; input is never resent automatically.`), this.timeouts.requestMs ?? (type === "pty:spawn" ? 90_000 : 30_000));
+      timer.unref?.();
+      this.pending.set(id, { expected, resolve, reject, timer });
       this.send({ type, protocol: REMOTE_TERMINAL_PROTOCOL_VERSION, id, ...data });
     });
   }
@@ -289,18 +315,27 @@ export class RemoteTerminalClient extends EventEmitter {
     const pending = this.pending.get(id);
     if (!pending) return;
     this.pending.delete(id);
+    clearTimeout(pending.timer);
     pending.reject(error);
   }
 
   private fail(error: Error): void {
     if (this.closed) return;
+    Object.assign(error, { code: "REMOTE_CONNECTION_LOST" });
     this.closed = true;
+    clearTimeout(this.readyTimer);
     if (!this.opened) this.readyReject(error);
-    for (const pending of this.pending.values()) pending.reject(error);
+    for (const pending of this.pending.values()) { clearTimeout(pending.timer); pending.reject(error); }
     this.pending.clear();
     // Preserve the first failure notification for consumers such as the remote
     // terminal manager, even though the client is closed before listeners run.
     if (this.listenerCount("error") > 0) this.emit("error", error);
+  }
+
+  private timeout(message: string): void {
+    if (this.closed) return;
+    this.fail(new Error(message));
+    this.bridge.kill("SIGKILL");
   }
 }
 
@@ -308,10 +343,10 @@ function seconds(ms: number): string {
   return `${ms / 1000}s`;
 }
 
-export const remoteNodeBridge = (timeoutMs: number): string => `
+export const remoteNodeBridge = (timeoutMs: number, inputPayload = false): string => `
 const net = require("node:net");
 const id = process.argv[1];
-const payload = Buffer.from(process.argv[2], "base64").toString("utf8");
+const payload = ${inputPayload ? 'require("node:fs").readFileSync(0, "utf8")' : 'Buffer.from(process.argv[2], "base64").toString("utf8")'};
 const socketPath = process.env.AYA_REMOTE_SOCKET ||
   (process.env.AYA_HOME ? process.env.AYA_HOME + "/${REMOTE_SOCKET_NAME}" : process.env.HOME + "/${AYA_HOME_DIRNAME}/${REMOTE_SOCKET_NAME}");
 const limit = process.platform === "darwin" ? ${socketPathLimit("darwin")} : ${socketPathLimit("linux")};
@@ -474,7 +509,7 @@ function requirePresets(value: unknown): Preset[] {
   );
 }
 
-function runRemoteRequest(
+export function runRemoteRequest(
   sshTarget: string,
   request: Record<string, unknown>,
   timeouts: RemoteTimeouts = REMOTE_TIMEOUTS,
@@ -488,11 +523,10 @@ function runRemoteRequest(
   // own targets, but this is reached from the window too.
   const target = requireSshTarget(sshTarget);
   const id = randomUUID();
-  const payload = Buffer.from(
-    JSON.stringify({ ...request, id }),
-    "utf8",
-  ).toString("base64");
-  const remoteCommand = `node -e ${shellQuote(remoteNodeBridge(timeouts.bridgeMs))} ${shellQuote(
+  const json = JSON.stringify({ ...request, id });
+  const viaStdin = Buffer.byteLength(json) > 16 * 1024;
+  const payload = viaStdin ? "" : Buffer.from(json, "utf8").toString("base64");
+  const remoteCommand = `${remoteRequestPrefix(target)}node -e ${shellQuote(remoteNodeBridge(timeouts.bridgeMs, viaStdin))} ${shellQuote(
     id,
   )} ${shellQuote(payload)}`;
 
@@ -505,7 +539,7 @@ function runRemoteRequest(
     // command error that still carried a valid snapshot - e.g. an old remote
     // Aya rejecting "project already exists" (see createRemoteProjectOnHost).
     let allProjects: ProjectConfig[] = [];
-    void runSsh(target, [remoteCommand], { deadlineMs: timeouts.sshKillMs, maxOutputBytes: REMOTE_BRIDGE_MAX_BUFFER_BYTES, failOnOutputLimit: true }).then(result => {
+    void runSsh(target, [remoteCommand], { ...(viaStdin ? { input: json } : {}), deadlineMs: timeouts.sshKillMs, maxOutputBytes: REMOTE_BRIDGE_MAX_BUFFER_BYTES, failOnOutputLimit: true }).then(result => {
       const { stdout, stderr } = result;
       if (result.spawnError?.includes("maxBuffer")) { reject(new Error(result.spawnError)); return; }
       const err = result.timedOut ? Object.assign(new Error('SSH timed out'), { killed: true })

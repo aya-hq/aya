@@ -298,6 +298,11 @@ export function App() {
     ? (activeTabByProject[activeProjectId] ?? null)
     : null;
   const activeTerminal = activeTabId ? (terminals[activeTabId] ?? null) : null;
+  // Keep the list stable when a terminal in another project changes.
+  const projectTerminals = useStable(
+    useMemo(() => Object.values(terminals).filter(terminal => terminal.projectSlug === activeProjectId), [terminals, activeProjectId]),
+    sameArrayItems,
+  );
   // Panes whose agent ran `aya status waiting` (with `on`: --on a teammate): the Teams window shows who waits on whom.
   const waitingPanes = useMemo<WaitingPanes>(() => waitingPanesOf(terminals), [terminals]);
 
@@ -307,6 +312,7 @@ export function App() {
   const {
     setGit,
     worktrees,
+    terminalCwds,
     pinnedCheckout,
     activeGitDirectory,
     activeGit,
@@ -322,6 +328,8 @@ export function App() {
     projectFallbacks,
     activeTerminal,
     activeTabId,
+    projectTerminals,
+    trackWorktreeTerminals: layoutMode !== "projects-left",
     projectsRef,
     activeProjectIdRef,
     findProject,
@@ -824,23 +832,6 @@ export function App() {
     const openProjectSlugs = new Set(projects.map((p) => p.slug));
     return allProjects.filter((p) => !openProjectSlugs.has(p.slug));
   }, [projects, allProjects]);
-  // useStable on the terminals-derived collections below: the memos recompute
-  // whenever the terminals MAP identity changes (any terminal's status/bell
-  // flip, in any project), but the derived contents are often the very same
-  // object refs — e.g. a background project's flip leaves the active
-  // project's list untouched. Reusing the previous identity then keeps
-  // Sidebar/TopBar's memo warm instead of re-rendering them for nothing.
-  const projectTerminals: TerminalState[] = useStable(
-    useMemo(
-      () =>
-        Object.values(terminals).filter(
-          (t) => activeProjectId && t.projectSlug === activeProjectId,
-        ),
-      [terminals, activeProjectId],
-    ),
-    sameArrayItems,
-  );
-  // (activeTabId / activeTerminal are derived up with the git-surface effects.)
   const terminalSoundPrefs = useMemo(
     () => ({
       enabled: terminalSoundsEnabled,
@@ -888,6 +879,40 @@ export function App() {
     remotePresetsByProject,
     setRemotePresetsByProject,
   });
+
+  const lastTerminalBeforeBoard = useRef(new Map<string, string>());
+  const selectedTerminalId = activeTerminal?.presetId === PRESET_ID_BOARD ? null : activeTerminal?.id;
+  useEffect(() => {
+    if (activeProjectId && selectedTerminalId) {
+      lastTerminalBeforeBoard.current.set(activeProjectId, selectedTerminalId);
+    }
+  }, [activeProjectId, selectedTerminalId]);
+
+  const activateKanban = useCallback(() => {
+    if (!activeProjectId || activeProject?.remote) return;
+    const board = projectTerminals.find(terminal => terminal.presetId === PRESET_ID_BOARD);
+    if (!board) {
+      launchTerminal(BUILTIN_BOARD);
+      return;
+    }
+    if (board.id !== activeTabId) {
+      selectTerminalFromSidebar(board.id);
+      return;
+    }
+
+    const lastId = lastTerminalBeforeBoard.current.get(activeProjectId);
+    const target = projectTerminals.find(terminal => terminal.id === lastId && terminal.presetId !== PRESET_ID_BOARD)
+      ?? projectTerminals.find(terminal => terminal.presetId !== PRESET_ID_BOARD);
+    if (!target) return;
+    if (isSplit && splitTree && !findLeafByTerminal(splitTree, target.id)) {
+      // The board took this terminal's cell when it opened. Put the terminal
+      // back in that cell so the other panes stay visible.
+      setCloseFocusHold(null);
+      assignTerminalToActiveSplitCell(target.id);
+    } else {
+      selectTerminalFromSidebar(target.id);
+    }
+  }, [activeProjectId, activeProject?.remote, activeTabId, assignTerminalToActiveSplitCell, isSplit, launchTerminal, projectTerminals, selectTerminalFromSidebar, splitTree]);
 
   const visibleTerminalIds = useStable(
     useMemo(
@@ -1317,6 +1342,7 @@ export function App() {
             onLaunch={launchTerminal}
             updatePreparing={updatePreparing}
             worktrees={worktrees}
+            terminalCwds={terminalCwds}
             projectDir={
               activeProject ? projectBaseCwd(activeProject) : undefined
             }
@@ -1337,6 +1363,7 @@ export function App() {
             onRemoveFromSplit={removeTerminalFromSplit}
             onWorktreeDialogOpenChange={setWorktreeDialogOpen}
             kanbanEnabled={kanbanEnabled}
+            onActivateKanban={activateKanban}
             statusRail={statusRailNode}
           />
         );
@@ -1367,6 +1394,7 @@ export function App() {
               onMoveProjectToWindow={moveProjectToWindow}
               onToggleProjectBoard={kanbanEnabled ? toggleProjectBoard : undefined}
               kanbanEnabled={kanbanEnabled}
+              onActivateKanban={activateKanban}
               onRenameProject={renameProject}
               onReorderProjects={reorderProjects}
               onOpenSearch={openSearch}
@@ -1383,6 +1411,8 @@ export function App() {
               grokUsage={grokUsage}
               showUsageHarnessName={showUsageHarnessName}
               terminals={projectTerminals}
+              worktrees={worktrees}
+              terminalCwds={terminalCwds}
               activeTerminalId={activeTabId}
               presets={activePresets}
               recentlyActiveIds={recentlyActiveIds}

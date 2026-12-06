@@ -51,8 +51,10 @@ test("stacked layout: terminals under projects, header in the top bar, scrolling
 test("stacked layout: a conversation pane's header takes the top bar too", async () => {
   const seed = seedEnv({ singleTab: { presetId: "gui", name: "Codex GUI" }, presetList: [{ id: "gui", name: "Codex GUI", icon: "◆", color: "", command: "codex", agent: "codex", interfaceMode: "gui" }] });
   const bin = join(seed.root, "gui-bin"); mkdirSync(bin);
-  copyFileSync(resolve("tests/helpers/fake-codex-gui.cjs"), join(bin, "codex")); chmodSync(join(bin, "codex"), 0o755);
-  seed.launchEnv = { AYA_E2E_CODEX_BIN: join(bin, "codex") };
+  const fakeCodex = join(bin, "codex.cjs");
+  copyFileSync(resolve("tests/helpers/fake-codex-gui.cjs"), fakeCodex);
+  chmodSync(fakeCodex, 0o755);
+  seed.launchEnv = { AYA_E2E_CODEX_BIN: fakeCodex };
   const app = await launchApp(seed);
   try {
     const window = await app.firstWindow();

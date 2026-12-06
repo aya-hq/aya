@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   gitContextCwd,
+  groupTerminalsByWorktree,
   projectBaseCwd,
   tabFromTerminal,
 } from "../dist-test/worktree.js";
@@ -28,6 +29,27 @@ const project = (over) => ({
   directory: "/home/me/repo",
   tabs: [],
   ...over,
+});
+
+test("grouping follows the live cwd and matches the deepest whole worktree path", () => {
+  const trees = [
+    { path: "/home/me/repo", isMain: true },
+    { path: "/home/me/repo/feature" },
+    { path: "/home/me/repo/feature/nested" },
+  ];
+  const terminals = [
+    term({ id: "entered" }),
+    term({ id: "left", cwd: trees[1].path }),
+    term({ id: "similar", cwd: "/home/me/repo/feature-other" }),
+    term({ id: "unreadable", cwd: trees[1].path }),
+  ];
+  const groups = groupTerminalsByWorktree(trees, terminals, {
+    entered: "/home/me/repo/feature/nested/src",
+    left: "/home/me/repo",
+  });
+  assert.deepEqual(groups.map(group => group.terminals.map(terminal => terminal.id)), [
+    ["left", "similar"], ["unreadable"], ["entered"],
+  ]);
 });
 
 test("projectBaseCwd is the project directory locally, the remote dir for remotes", () => {

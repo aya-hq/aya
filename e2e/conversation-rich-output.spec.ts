@@ -1,5 +1,6 @@
 import { test, expect, launchApp, closeAndWait } from './fixtures';
 import { seedCodexGui } from './helpers/codex-gui';
+import { fireShortcut } from './helpers/shortcut';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -144,5 +145,63 @@ test('an incomplete streaming diagram recovers when its final source arrives', a
     await expect(gui.locator('.aya-chat-diagram img')).toBeVisible({ timeout: 20000 });
     await expect(gui.locator('.aya-chat-diagram').getByRole('status')).toHaveCount(0);
     await expect(gui.getByRole('status', { name: 'Turn status' })).toHaveText('Turn complete');
+  } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
+});
+
+test('Mermaid diagrams and charts follow live appearance changes, including the enlarged preview', async () => {
+  const seed = seedCodexGui();
+  writeFileSync(join(seed.projectDir, 'inline-output.md'), [
+    fence('mermaid', 'flowchart LR\n A[Start] --> B[Done]'),
+    fence('mermaid', 'xychart-beta\n title "Builds"\n x-axis [Mon, Tue]\n bar [8, 12]'),
+  ].join('\n'));
+  const app = await launchApp(seed);
+  try {
+    const window = await app.firstWindow();
+    const gui = window.locator('.aya-conversation');
+    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    await fireShortcut(app, 'open-settings');
+    const settings = window.locator('.aya-modal--settings');
+    const appearance = (name: string) => settings.getByTestId('appearance-segment').filter({ hasText: name });
+    await appearance('Light').click();
+    await window.keyboard.press('Escape');
+
+    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
+    await prompt.fill('inline-output');
+    await prompt.press('Enter');
+    const images = gui.locator('.aya-chat-diagram img');
+    await expect(images).toHaveCount(2);
+    const diagramColors = () => images.evaluateAll(nodes => nodes.map(node => {
+      const svg = decodeURIComponent((node as HTMLImageElement).src.split(',', 2)[1]);
+      const element = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement as unknown as SVGSVGElement;
+      return { background: element.style.backgroundColor, svg: svg.toLowerCase() };
+    }));
+    const expectTheme = async (background: string, foreground: string) => {
+      await expect.poll(async () => (await diagramColors()).map(color => color.background)).toEqual([background, background]);
+      for (const color of await diagramColors()) expect(color.svg).toContain(foreground);
+    };
+    await expectTheme('rgb(255, 255, 255)', '#31333f');
+    const lightImage = await images.first().getAttribute('src');
+
+    await fireShortcut(app, 'open-settings');
+    await appearance('Dark').click();
+    await expectTheme('rgb(13, 17, 23)', '#c9d1d9');
+    await appearance('Violet').click();
+    await expectTheme('rgb(12, 16, 24)', '#dce3ef');
+    for (const color of await diagramColors()) expect(color.svg).toContain('#b9a6f7');
+    await window.keyboard.press('Escape');
+
+    const violetImage = await images.first().getAttribute('src');
+    await gui.getByRole('button', { name: 'Enlarge image: Mermaid diagram' }).first().click();
+    const preview = window.getByRole('dialog', { name: 'Mermaid diagram' });
+    await expect(preview.getByRole('img')).toHaveAttribute('src', violetImage!);
+    await window.keyboard.press('Escape');
+
+    await window.emulateMedia({ colorScheme: 'dark' });
+    await fireShortcut(app, 'open-settings');
+    await appearance('System').click();
+    await expectTheme('rgb(13, 17, 23)', '#c9d1d9');
+    await window.emulateMedia({ colorScheme: 'light' });
+    await expectTheme('rgb(255, 255, 255)', '#31333f');
+    await expect(images.first()).toHaveAttribute('src', lightImage!);
   } finally { await closeAndWait(app); rmSync(seed.root, { recursive: true, force: true }); }
 });

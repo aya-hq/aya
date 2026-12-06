@@ -38,6 +38,32 @@ class FakeTerminalClient extends EventEmitter {
 
 const request = { ptyId: "tab-uuid", projectSlug: "remote-repo", presetId: "codex", cols: 90, rows: 28 };
 
+test("lost spawn acknowledgement enters reconnect instead of sending another spawn", async () => {
+  const first = new FakeTerminalClient();
+  first.failSpawn = Object.assign(new Error("bridge lost"), { code: "REMOTE_CONNECTION_LOST" });
+  const second = new FakeTerminalClient();
+  const clients = [first, second];
+  const timers = [];
+  const manager = new RemoteTerminalManager({ connect: () => clients.shift(), sendEvent: () => {}, schedule: callback => { timers.push(callback); return () => {}; } });
+  assert.equal(await manager.spawn(request, "devbox", "remote-repo"), "remote");
+  assert.equal(manager.has(request.ptyId), true);
+  await manager.reconnectNow(request.ptyId);
+  assert.deepEqual(second.calls, [["attach", request.ptyId, 0]]);
+  assert.equal(first.calls.filter(c => c[0] === "spawn").length, 1);
+  await manager.detach(request.ptyId);
+});
+
+test("sleep drops bridges, wake immediately attaches the same terminal without replaying input", async () => {
+  const clients = [];
+  const manager = new RemoteTerminalManager({ connect: () => { const c = new FakeTerminalClient(); c.destroy = () => c.calls.push(["destroy"]); clients.push(c); return c; }, sendEvent: () => {}, schedule: () => () => {} });
+  await manager.spawn(request, "devbox", "remote-repo");
+  manager.suspendConnections();
+  assert.equal(clients[0].calls.some(c => c[0] === "exit"), false);
+  await manager.reconnectDisconnected();
+  assert.deepEqual(clients[1].calls, [["attach", request.ptyId, 0]]);
+  await manager.detach(request.ptyId);
+});
+
 test("remote spawn rechecks update preparation after the SSH bridge becomes ready and before dispatch", async () => {
   let ready;
   const client = new FakeTerminalClient();

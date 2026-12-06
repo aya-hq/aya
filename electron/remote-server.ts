@@ -18,6 +18,7 @@ import {
   type RemoteSnapshot,
 } from "./remote-protocol";
 import type { RemotePtySessions } from "./remote-pty-sessions";
+import type { Preset } from "./presets";
 import { writeRemoteTerminalFrame } from "./remote-terminal-stream";
 
 export interface RemoteServerOptions {
@@ -26,6 +27,7 @@ export interface RemoteServerOptions {
   createProject: (name: string, directory: string) => Promise<ProjectConfig>;
   host?: RemoteHostInfo;
   terminalSessions?: RemotePtySessions;
+  syncProfiles?: (profiles: unknown) => Promise<Preset[]>;
 }
 
 // The stream is JSON for the other Aya, but `aya remote --stdio` run by hand prints it to a terminal: printable keeps
@@ -163,6 +165,11 @@ async function dispatchCommand(
     return;
   }
   try {
+    if (type === "profile:sync" && options.syncProfiles) {
+      const presets = await options.syncProfiles(raw.profiles);
+      sendJson(socket, { type: "profile:sync-result", protocol: REMOTE_PROTOCOL_VERSION, id: id ?? "", presets });
+      return;
+    }
     if (type === "fs:list") {
       const result = await listDirectories(optionalString(raw.path));
       sendJson(socket, {
