@@ -30,6 +30,7 @@ import { PRESET_ID_BOARD } from "../preset-ids";
 import { RecentProjectsMenu } from "./RecentProjectsMenu";
 import { ProjectContextMenu } from "./ProjectContextMenu";
 import { KanbanLauncher } from "./KanbanLauncher";
+import { WorktreeTerminalLauncher } from "./WorktreeTerminalLauncher";
 
 // Project rail width bounds (px) for the drag-resize handle.
 const RAIL_MIN_WIDTH_PX = 160;
@@ -79,7 +80,7 @@ interface Props {
   onSelectTerminal: (id: string) => void;
   onCloseTerminal: (id: string) => void;
   onRenameTerminal: (id: string, name: string) => void;
-  onLaunchTerminal: (preset: Preset) => void;
+  onLaunchTerminal: (preset: Preset, cwd?: string) => void;
   updatePreparing?: boolean;
   kanbanEnabled?: boolean;
   onActivateKanban: () => void;
@@ -711,12 +712,17 @@ function ProjectsLeftLayoutImpl({
   const termTabsNode = (
         <div className={`aya-tabs aya-termtabs${stacked ? " aya-termtabs--stacked" : ""}`} ref={tabsRef}>
           <div className="aya-termtab-list" role="tablist" aria-label="Terminals">
-            {terminalGroups ? terminalGroups.filter(group => group.terminals.length > 0).map(({ worktree, terminals }) => (
+            {terminalGroups ? terminalGroups.filter(({ worktree, terminals }) => terminals.length > 0 || (!worktree.bare && !worktree.prunable)).map(({ worktree, terminals }) => (
               <div className="aya-stacked-worktree" role="group" aria-label={`Terminals in ${worktreeName(worktree.path)}`} key={worktree.path}>
-                <div className="aya-worktree-header aya-stacked-worktree-label" title={worktree.path}>
-                  <span className="aya-worktree-header-icon" aria-hidden="true">⑂</span>
-                  <span className="aya-worktree-header-name">{worktreeName(worktree.path)}</span>
-                  {worktree.branch && <span className="aya-worktree-header-branch">{worktree.branch}</span>}
+                <div className="aya-worktree-group-heading">
+                  <div className="aya-worktree-header aya-stacked-worktree-label" title={worktree.path}>
+                    <span className="aya-worktree-header-icon" aria-hidden="true">⑂</span>
+                    <span className="aya-worktree-header-name">{worktreeName(worktree.path)}</span>
+                    {worktree.branch && <span className="aya-worktree-header-branch">{worktree.branch}</span>}
+                  </div>
+                  {!worktree.bare && !worktree.prunable && (
+                    <WorktreeTerminalLauncher key={activeProjectId} path={worktree.path} presets={presets} updatePreparing={updatePreparing} onLaunch={onLaunchTerminal} />
+                  )}
                 </div>
                 {terminals.map(renderTerminalTab)}
               </div>

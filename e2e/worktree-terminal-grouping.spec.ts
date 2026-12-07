@@ -40,4 +40,34 @@ for (const layout of ["classic", "stacked"]) {
     await expect(worktree.locator(first)).toHaveCount(0);
     await expect(second).toHaveAttribute(layout === "stacked" ? "aria-selected" : "aria-current", "true");
   });
+
+  test(`the ${layout} worktree button launches a preset in an empty checkout`, async ({ window, seeded }) => {
+    if (layout === "stacked") {
+      await window.evaluate(key => localStorage.setItem(key, "stacked"), LAYOUT_MODE_STORAGE_KEY);
+      await window.reload();
+    }
+    const rowType = layout === "stacked" ? '[data-testid="termtab"]' : ".aya-sidebar-row";
+    const original = window.locator(`${rowType}[data-terminal-id="${seeded.tabIds.right}"]`);
+    await original.press("Delete");
+    await expect(original).toHaveCount(0);
+
+    const label = "New terminal in wt-bar";
+    const launcher = window.getByRole("button", { name: label, exact: true });
+    const menu = window.getByRole("menu", { name: label, exact: true });
+    const shell = menu.getByRole("menuitem", { name: "Shell", exact: true });
+    await launcher.press("Enter");
+    await expect(shell).toBeFocused();
+    await shell.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(launcher).toBeFocused();
+
+    await launcher.click();
+    await shell.click();
+    const group = window.getByRole(layout === "stacked" ? "group" : "list", { name: "Terminals in wt-bar", exact: true });
+    const tab = group.locator(rowType);
+    await expect(tab).toHaveCount(1);
+    const id = (await tab.getAttribute("data-terminal-id"))!;
+    await expect.poll(() => window.evaluate(id => window.aya.ptyCwd(id), id)).toBe(seeded.worktreeDir);
+    await expect(menu).toBeHidden();
+  });
 }

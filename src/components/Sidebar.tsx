@@ -15,6 +15,7 @@ import { TerminalStatusDot } from "./TerminalStatusDot";
 import { TeamRoleChip, TeamRoleMenuItems } from "./TeamRole";
 import { WorktreeCreateDialog, WorktreeRemoveDialog } from "./WorktreeDialogs";
 import { KanbanLauncher } from "./KanbanLauncher";
+import { WorktreeTerminalLauncher } from "./WorktreeTerminalLauncher";
 import { requestFanOut } from "../gui-fan-out";
 
 // Clamp bounds for drag-resizing the sidebar (px).
@@ -429,53 +430,58 @@ function SidebarImpl({
         {groups
           ? groups.map((g) => (
               <div key={g.worktree.path} className="aya-worktree-group">
-                <button
-                  type="button"
-                  className={`aya-worktree-header ${
-                    targetCwd === g.worktree.path
-                      ? "aya-worktree-header--target"
-                      : ""
-                  }`}
-                  onClick={() => setTargetCwd(g.worktree.path)}
-                  title={`${g.worktree.path}${
-                    g.worktree.branch ? ` · ${g.worktree.branch}` : ""
-                  }\nClick to launch new terminals in this worktree`}
-                >
-                  <span className="aya-worktree-header-icon">⑂</span>
-                  <span className="aya-worktree-header-name">
-                    {worktreeName(g.worktree.path)}
-                  </span>
-                  {g.worktree.branch && !g.worktree.isMain && (
-                    <span className="aya-worktree-header-branch">{g.worktree.branch}</span>
-                  )}
-                  {g.worktree.isMain && (
-                    <span className="aya-worktree-header-tag">main</span>
-                  )}
-                  {g.worktree.prunable && (
-                    <span className="aya-worktree-header-tag aya-worktree-header-tag--warn">
-                      stale
+                <div className="aya-worktree-group-heading">
+                  <button
+                    type="button"
+                    className={`aya-worktree-header ${
+                      targetCwd === g.worktree.path
+                        ? "aya-worktree-header--target"
+                        : ""
+                    }`}
+                    onClick={() => setTargetCwd(g.worktree.path)}
+                    title={`${g.worktree.path}${
+                      g.worktree.branch ? ` · ${g.worktree.branch}` : ""
+                    }\nClick to launch new terminals in this worktree`}
+                  >
+                    <span className="aya-worktree-header-icon">⑂</span>
+                    <span className="aya-worktree-header-name">
+                      {worktreeName(g.worktree.path)}
                     </span>
+                    {g.worktree.branch && !g.worktree.isMain && (
+                      <span className="aya-worktree-header-branch">{g.worktree.branch}</span>
+                    )}
+                    {g.worktree.isMain && (
+                      <span className="aya-worktree-header-tag">main</span>
+                    )}
+                    {g.worktree.prunable && (
+                      <span className="aya-worktree-header-tag aya-worktree-header-tag--warn">
+                        stale
+                      </span>
+                    )}
+                    {!g.worktree.isMain && onRemoveWorktree && (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        className="aya-worktree-header-remove"
+                        title={`Remove worktree ${worktreeName(g.worktree.path)}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRemoveWorktreeTarget(g.worktree);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key !== "Enter" && e.key !== " ") return;
+                          e.stopPropagation();
+                          setRemoveWorktreeTarget(g.worktree);
+                        }}
+                      >
+                        ×
+                      </span>
+                    )}
+                  </button>
+                  {!g.worktree.bare && !g.worktree.prunable && (
+                    <WorktreeTerminalLauncher key={projectId} path={g.worktree.path} presets={presets} updatePreparing={updatePreparing} onLaunch={onLaunch} />
                   )}
-                  {!g.worktree.isMain && onRemoveWorktree && (
-                    <span
-                      role="button"
-                      tabIndex={0}
-                      className="aya-worktree-header-remove"
-                      title={`Remove worktree ${worktreeName(g.worktree.path)}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setRemoveWorktreeTarget(g.worktree);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key !== "Enter" && e.key !== " ") return;
-                        e.stopPropagation();
-                        setRemoveWorktreeTarget(g.worktree);
-                      }}
-                    >
-                      ×
-                    </span>
-                  )}
-                </button>
+                </div>
                 {g.terminals.length > 0 ? (
                   <div role="list" aria-label={`Terminals in ${worktreeName(g.worktree.path)}`}>
                     {g.terminals.map(renderRow)}

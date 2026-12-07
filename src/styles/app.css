@@ -665,6 +665,34 @@ body {
 .aya-worktree-group {
   margin-bottom: 4px;
 }
+.aya-worktree-group-heading {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-right: 6px;
+}
+.aya-worktree-group-heading > .aya-worktree-header { flex: 1; min-width: 0; }
+.aya-worktree-terminal-launcher { flex: 0 0 auto; }
+.aya-worktree-terminal-add {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(--fg-secondary);
+  background: transparent;
+  font-size: 16px;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.aya-worktree-terminal-add:hover, .aya-worktree-terminal-add[aria-expanded="true"] {
+  color: var(--fg-primary);
+  background: var(--bg-tertiary);
+}
+.aya-worktree-terminal-add:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.aya-worktree-terminal-add:disabled { opacity: 0.5; cursor: default; }
 .aya-worktree-header {
   display: flex;
   align-items: center;

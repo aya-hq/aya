@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.23.1 - 2026-12-07
+
+- Add a plus button to each available worktree in the Classic and Stacked terminal lists. Choose a preset to start a terminal directly in that checkout, even when it has no terminals yet.
+
 ## v0.23.0 - 2026-12-07
 
 - Share artifacts between terminal and Conversation GUI sessions in the same project. Other sessions can open and update the same artifact, including after its original terminal closes.
