@@ -14,7 +14,7 @@ import {
 } from "../split-tree";
 import { initialPaneMode,paneCanSwitchMode,type PaneMode } from "../pane-mode";
 import { nextActiveTerminalId,projectLaunchCwd,shellPresetForTab } from "../terminal-actions";
-import { terminalKillRefusal } from "../terminal-kill-refusal";
+import { stopTerminalForClose, terminalRestartRefusal } from "../terminal-kill-refusal";
 import { BUILTIN_BOARD,getPreset,type Preset,type ProjectConfig,type ProjectEvent,type TerminalState,type WorkingTab } from "../types";
 import { uuid } from "../uuid";
 import { projectBaseCwd,tabFromTerminal } from "../worktree";
@@ -251,13 +251,9 @@ export function useTerminalActions({
       if (!t || closingTerminals.current.has(id)) return;
       closingTerminals.current.add(id);
       const releaseAttachClose = cancelPendingTerminalAttach(id);
-      try {
-        if (t.presetId !== PRESET_ID_BOARD) {
-          await window.aya.ptyKill(id);
-        }
-      }
-      catch (error) { window.alert(terminalKillRefusal("close", t.name, error)); return; }
-      finally { closingTerminals.current.delete(id); releaseAttachClose(); }
+      const unconfirmed = t.presetId === PRESET_ID_BOARD ? null : await stopTerminalForClose(id);
+      closingTerminals.current.delete(id);
+      releaseAttachClose();
     // A closed tab plays no team role; a restart keeps it (same tab).
     void window.aya.teamReleasePane(t.projectSlug, id).catch(() => {});
     if (typeof window.aya.releaseBoardPane === "function") {
@@ -280,8 +276,9 @@ export function useTerminalActions({
     appendProjectEvent({
       projectSlug: t.projectSlug,
       terminalId: t.id,
-      level: "info",
-      title: `${t.name} closed`,
+      level: unconfirmed === null ? "info" : "error",
+      title: unconfirmed === null ? `${t.name} closed` : `${t.name} closed. Its process may still be running.`,
+      ...(unconfirmed === null ? {} : { detail: unconfirmed }),
     });
     // Advance the refs now instead of waiting for the re-render. Closes can
     // arrive back-to-back - two quick Cmd+W, a script driving the control
@@ -524,7 +521,7 @@ export function useTerminalActions({
       try {
         await window.aya.ptyKill(id, t.remoteHost ? "end-remote" : undefined);
       } catch (err: unknown) {
-        window.alert(terminalKillRefusal("restart", t.name, err));
+        window.alert(terminalRestartRefusal(t.name, err));
         return;
       } finally { releaseAttachClose(); }
     }

@@ -58,6 +58,7 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
   const [bootstrapError, setBootstrapError] = useState<Error | null>(null);
   // Setters and shared refs are stable; keep the original mount-only closures.
   const initial = useRef(options);
+  const lastSubmittedOpen = useRef<string[] | null>(null);
   const {
     didBootstrap,
     projectState,
@@ -97,7 +98,8 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
     if (!didBootstrap) return;
     const { unsavedOpensRef } = initial.current;
     const savedWithThisState = [...unsavedOpensRef.current];
-    const handle = window.setTimeout(() => {
+    const save = () => {
+      lastSubmittedOpen.current = projectState.open;
       void window.aya
         .saveProjectState({
           version: PROJECT_STATE_VERSION,
@@ -115,8 +117,16 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
             unsavedOpensRef.current.splice(at, 1);
             window.aya.openProjectDone(dir);
           }
-        });
-    }, PROJECT_STATE_SAVE_DEBOUNCE_MS);
+        }).catch((error) => console.warn("Could not save open projects", error));
+    };
+    // Send opens and closes immediately. An update can close the window
+    // before a debounced renderer callback has time to run.
+    const submitted = lastSubmittedOpen.current;
+    if (!submitted || submitted.length !== projectState.open.length || submitted.some((slug, index) => slug !== projectState.open[index])) {
+      save();
+      return;
+    }
+    const handle = window.setTimeout(save, PROJECT_STATE_SAVE_DEBOUNCE_MS);
     return () => window.clearTimeout(handle);
   }, [
     didBootstrap,
@@ -205,12 +215,9 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
         loadedProjectState.order.length > 0
           ? loadedProjectState.order
           : seededProjects.map((p) => p.slug);
-      const open =
-        loadedProjectState.open.length > 0
-          ? loadedProjectState.open
-          : loadedProjectState.secondaryWindow
-            ? [] // an empty secondary window is intentional, not a first run
-            : seededProjects.map((p) => p.slug);
+      const open = loadedProjectState.openAllOnFirstRun
+        ? seededProjects.map((p) => p.slug)
+        : loadedProjectState.open;
       const recent =
         loadedProjectState.recent.length > 0 ? loadedProjectState.recent : order;
       // Restore the persisted active selections, but validate them against the

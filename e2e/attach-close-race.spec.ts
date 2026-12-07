@@ -5,7 +5,7 @@ import {waitForShellReady} from './helpers/terminal';
 import {fireShortcut} from './helpers/shortcut';
 
 for(const action of ['pane','project','hidden-pane'] as const)test(`closing a ${action} cancels its unsent attach while display or visibility is pending`,async({app,window,seeded})=>{
- const rendererDialogs=await handleRendererDialogs(window,seeded,{'renderer.alert':{messagePrefix:'Aya did not close ',response:undefined}});
+ const rendererDialogs=await handleRendererDialogs(window,seeded);
  await waitForShellReady(window);
  const record=()=>JSON.parse(readFileSync(join(seeded.ayaHome,'pty-owner/record.json'),'utf8'));
  await expect.poll(()=>record().panes.length).toBe(2);
@@ -25,8 +25,8 @@ for(const action of ['pane','project','hidden-pane'] as const)test(`closing a ${
   ipcMain.removeHandler('pty:spawn');ipcMain.handle('pty:spawn',(event,request)=>{state.spawned.push(request.ptyId);return spawn(event,request);});
   ipcMain.removeHandler('pty:write');ipcMain.handle('pty:write',(event,id,data)=>{state.writes.push(id);return write(event,id,data);});
   ipcMain.removeHandler('pty:kill');ipcMain.handle('pty:kill',async(event,id)=>{
-   if(id===state.pendingId){state.killSeen=true;if(action!=='project')await new Promise<void>(resolve=>{state.releaseKill=resolve;});}
-   if(action==='project'&&id==='tab-left')throw Error('test refusal keeps the existing live pane');
+   if(id===state.pendingId){state.killSeen=true;await new Promise<void>(resolve=>{state.releaseKill=resolve;});}
+   if(action==='project'&&id==='tab-left')throw Error('Terminal host authentication required');
    return kill(event,id);
   });
  },action);
@@ -44,7 +44,6 @@ for(const action of ['pane','project','hidden-pane'] as const)test(`closing a ${
  }else if(action==='pane')await fireShortcut(app,'close-tab');
  else await window.getByTitle(/^Close project /).click();
  await expect.poll(()=>app.evaluate(()=>(globalThis as unknown as {killSeen:boolean}).killSeen)).toBe(true);
- if(action==='project')await expect.poll(async()=> (await rendererDialogs.read()).map(event=>event.message).join('\n')).toContain('test refusal keeps the existing live pane');
  if(action!=='hidden-pane')await app.evaluate(()=>(globalThis as unknown as {releaseDisplay:()=>void}).releaseDisplay());
  // This notice is emitted only after the old lookup resumes and observes its
  // cancellation. Thus zero calls is checked after that continuation, not a sleep.
@@ -56,13 +55,14 @@ for(const action of ['pane','project','hidden-pane'] as const)test(`closing a ${
  });
  expect(await app.evaluate(id=>(globalThis as unknown as {writes:string[]}).writes.filter(p=>p===id),id)).toEqual([]);
  expect(await app.evaluate(id=>(globalThis as unknown as {spawned:string[]}).spawned.filter(p=>p===id),id)).toEqual([]);
- if(action!=='project'){
-  await app.evaluate(()=>(globalThis as unknown as {releaseKill:()=>void}).releaseKill());
-  await expect(pane).toHaveCount(0);
- }else{
-  await expect(window.locator('.aya-sidebar-row[data-terminal-name="shell 1"]')).toBeVisible();
+ await app.evaluate(()=>(globalThis as unknown as {releaseKill:()=>void}).releaseKill());
+ await expect(pane).toHaveCount(0);
+ if(action==='project'){
+  await expect(window.getByRole('tablist',{name:'Projects'}).getByRole('tab')).toHaveCount(0);
+  await expect.poll(()=>JSON.parse(readFileSync(join(seeded.ayaHome,'projects-state.json'),'utf8')).open).toEqual([]);
   await expect.poll(()=>record().panes.some((p:{id:string})=>p.id==='tab-right')).toBe(false);
  }
+ expect(await rendererDialogs.read()).toEqual([]);
  expect(record().panes.find((p:{id:string})=>p.id==='tab-left').pid).toBe(leftPid);
  expect(record().panes.some((p:{id:string})=>p.id===id)).toBe(false);
  expect(await app.evaluate(id=>(globalThis as unknown as {spawned:string[]}).spawned.filter(p=>p===id),id)).toEqual([]);

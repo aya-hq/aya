@@ -55,6 +55,7 @@ export interface UpdatesDeps {
   askRestart: (yes: string, text: string) => Promise<boolean>;
   preparePlannedUpdate?:()=>Promise<boolean>;
   abortPlannedUpdate?:()=>Promise<void>;
+  canInstallOnQuit?:()=>Promise<boolean>;
 }
 
 export function createUpdates(deps: UpdatesDeps) {
@@ -303,13 +304,13 @@ export function createUpdates(deps: UpdatesDeps) {
     return updateCheckInFlight;
   }
 
-  /** Restart to update (asks before stopping work in panes) and an ordinary quit's update (installs only past no
-   *  background work, else leaves it for Restart to update). Markers are written for diagnoseRelaunch (#78). */
+  /** Explicit updates hand off live sessions. An ordinary quit can leave the downloaded update for later. */
   const updates = updateInstaller({
     status: getUpdateStatus,
     relaunch: relaunchDeps,
     preparePlannedUpdate:deps.preparePlannedUpdate,
     abortPlannedUpdate:deps.abortPlannedUpdate,
+    canInstallOnQuit:deps.canInstallOnQuit,
     setPreparingUpdate,
     ask: (text) => askRestart("Restart to update", text),
     latch: updateLatch,
@@ -347,6 +348,7 @@ export function createUpdates(deps: UpdatesDeps) {
     checkForUpdates,
     install: updates.install,
     beforeQuit: updates.beforeQuit,
+    isInstalling: () => updateLatch.installing,
   };
 }
 
@@ -363,6 +365,7 @@ export async function ordinaryQuitInstalls(deps: RelaunchDeps, downloaded: boole
 export interface UpdateInstallDeps {
   preparePlannedUpdate?:()=>Promise<boolean>;
   abortPlannedUpdate?:()=>Promise<void>;
+  canInstallOnQuit?:()=>Promise<boolean>;
   setPreparingUpdate?:(preparing:boolean)=>void;
   status: () => { phase: string; downloadedVersion?: string | null };
   relaunch: RelaunchDeps;
@@ -497,7 +500,11 @@ export function updateInstaller(deps: UpdateInstallDeps) {
       deps.setPreparingUpdate?.(false);
       throw error;
     }
-    if (!prepared) { deps.setPreparingUpdate?.(false); return; }
+    if (!prepared) {
+      deps.setPreparingUpdate?.(false);
+      if (deps.preparePlannedUpdate) deps.failed("The update is ready. Aya could not preserve all terminal sessions and left them running. You can try installing again after checking the terminal host.", true);
+      return;
+    }
     if(deps.status().phase!=="downloaded") { await deps.abortPlannedUpdate?.(); deps.setPreparingUpdate?.(false); return; }
     if (deps.latch.installing) return;
     deps.latch.installing = true;
@@ -527,7 +534,11 @@ export function updateInstaller(deps: UpdateInstallDeps) {
 
   async function installOnQuit(): Promise<void> {
     const status = deps.status();
-    if (!(await ordinaryQuitInstalls(deps.relaunch, status.phase === "downloaded"))) return deps.quit();
+    if (status.phase !== "downloaded") return deps.quit();
+    const safe = deps.canInstallOnQuit
+      ? await deps.canInstallOnQuit().catch(() => false)
+      : await ordinaryQuitInstalls(deps.relaunch, true);
+    if (!safe) return deps.quit();
     deps.latch.installing = true;
     deps.setPreparingUpdate?.(true);
     try {

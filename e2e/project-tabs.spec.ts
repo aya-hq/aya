@@ -31,7 +31,7 @@ test("double-clicking a project tab renames it and persists to disk", async ({
     .toBe("Renamed Project");
 });
 
-test("closing the only project tab drops to the empty state", async ({ window }) => {
+test("closing the only project stays empty when Aya restores the saved state", async ({ window, seeded }) => {
   await expect(window.locator(".aya-topbar .aya-tab")).toHaveCount(1);
 
   const tab = window.locator(".aya-topbar .aya-tab").first();
@@ -42,4 +42,21 @@ test("closing the only project tab drops to the empty state", async ({ window })
   // the empty state offers to open a directory
   await expect(window.getByText("Open directory")).toBeVisible();
   await expect(window.getByRole("main", { name: "Terminal workspace" })).toHaveCount(1);
+  await expect.poll(() => JSON.parse(readFileSync(join(seeded.ayaHome, "projects-state.json"), "utf8")).open).toEqual([]);
+  await window.reload();
+  await expect(window.getByText("Open directory")).toBeVisible();
+  await expect(window.locator(".aya-topbar .aya-tab")).toHaveCount(0);
+});
+
+test("an unresponsive host cannot keep a project tab open", async ({ app, window, seeded }) => {
+  const project = window.locator(".aya-topbar .aya-tab").first();
+  await expect(project.locator(".aya-tab-name")).toHaveText("e2e");
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("pty:kill");
+    ipcMain.handle("pty:kill", () => new Promise(() => {}));
+  });
+  await project.hover();
+  await project.locator(".aya-tab-close").click();
+  await expect(project).toHaveCount(0, { timeout: 10_000 });
+  await expect.poll(() => JSON.parse(readFileSync(join(seeded.ayaHome, "projects-state.json"), "utf8")).open).toEqual([]);
 });

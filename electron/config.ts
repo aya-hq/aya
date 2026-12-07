@@ -181,28 +181,34 @@ export function normalizeProjectState(
 
 let projectStateCache: { signature: string; value: ProjectCollectionState } | null = null;
 export async function listProjectState(): Promise<ProjectCollectionState> {
+  let stateMissing = false;
+  let foundStateFile = false;
   try {
     const info = await fs.stat(PROJECTS_STATE_FILE);
+    foundStateFile = true;
     const signature = `${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`;
     if (projectStateCache?.signature === signature) return structuredClone(projectStateCache.value);
     const raw = await fs.readFile(PROJECTS_STATE_FILE, "utf-8");
     const parsed = normalizeProjectState(JSON.parse(raw));
     if (parsed) { projectStateCache = { signature, value: parsed }; return structuredClone(parsed); }
-  } catch {
+  } catch (error) {
     projectStateCache = null;
+    stateMissing = !foundStateFile && (error as NodeJS.ErrnoException).code === "ENOENT";
     // Missing or malformed new state falls back to legacy files.
   }
 
   const order = (await loadStringArrayFile(PROJECTS_ORDER_FILE)) ?? [];
-  const open = (await loadStringArrayFile(OPEN_PROJECTS_FILE)) ?? order;
+  const legacyOpen = await loadStringArrayFile(OPEN_PROJECTS_FILE);
+  const open = legacyOpen ?? order;
   const recent = order.length > 0 ? order : open;
   const migrated: ProjectCollectionState = {
     version: PROJECT_STATE_VERSION,
     order,
     open,
     recent,
+    ...(stateMissing && legacyOpen === null && order.length === 0 ? { openAllOnFirstRun: true } : {}),
   };
-  if (order.length > 0 || open.length > 0) {
+  if (order.length > 0 || legacyOpen !== null) {
     await saveProjectState(migrated);
   }
   return migrated;

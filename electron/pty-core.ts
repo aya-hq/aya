@@ -219,7 +219,10 @@ export async function freezePtyCore(timeoutMs = 1000, maxBytes = MAX_CHECKPOINT_
   try {
     await bounded(Promise.all([...spawning.values()].map(flight => flight.done).concat([...killing])), timeoutMs);
     current();
-    if (pendingWrites.size || pendingKills.size) throw new Error("Pending terminal operations have not settled");
+    // pendingKills only contains expiring markers for spawns that never
+    // reached this host. The handover gate rejects late arrivals, and a
+    // cancelled handover leaves the markers in place for the old host.
+    if (pendingWrites.size) throw new Error("Pending terminal input has not settled");
     let endedBytes=0;
     for(const [id,pane] of restoredPanes){
       if(pane.exitCode===undefined||ptys.has(id))continue;

@@ -657,10 +657,6 @@ export class PtyHostClient {
     return { version: appVersion, scriptHash, runtime: hostRuntimeIdentity() };
   }
 
-  authorizePlannedFallback(ids:readonly string[]):void {
-    this.plannedReusedBoot=true;
-    for(const id of ids)this.consentedBootSpawns.add(id);
-  }
   announceOrdinaryQuit(replacedBuild=false):Promise<boolean>{
     if(!this.ordinaryAnnouncement){
       const socket=this.socket;

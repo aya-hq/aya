@@ -40,9 +40,8 @@ export class WindowProjectSlices {
       ...state,
       open: slice,
       activeProject,
-      // Tells the renderer an empty list is intentional (secondary window),
-      // not a first run - so it must skip the "open everything" fallback.
       secondaryWindow: !isBootWindow,
+      openAllOnFirstRun: isBootWindow && state.openAllOnFirstRun,
     };
   }
 
@@ -164,9 +163,12 @@ export function createWindowProjectState(deps: WindowProjectStateDeps) {
 
   /** A window died: its projects fall out of `open` into recent; their PTYs keep running in the detached host. */
   async function releaseWindowSlices(windowId: number): Promise<void> {
+    // macOS's updater may close windows before the app emits before-quit.
+    // Capture the intent before queuing the disk transaction as well.
+    const preserve = deps.quitting();
     return projectStateTransaction(async () => {
       const released = windowSlices.release(windowId);
-      if (released.length === 0 || deps.quitting()) return;
+      if (released.length === 0 || preserve || deps.quitting()) return;
       try {
         const disk = await deps.listProjectState();
         const openUnion = windowSlices.openUnion();

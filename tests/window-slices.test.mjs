@@ -151,6 +151,14 @@ test("boot readiness changes only when the first claimed window reads its state"
   assert.equal(s.bootProjectsLoaded, true);
 });
 
+test("only a first-run boot window may open the project catalog automatically", () => {
+  const s = createWindowProjectState(lifecycle().deps);
+  s.claimBootWindow(1);
+  assert.equal(s.projectStateForWindow(disk({ open: [] }), 1).openAllOnFirstRun, undefined);
+  assert.equal(s.projectStateForWindow(disk({ open: [], openAllOnFirstRun: true }), 1).openAllOnFirstRun, true);
+  assert.equal(s.projectStateForWindow(disk({ open: [], openAllOnFirstRun: true }), 2).openAllOnFirstRun, false);
+});
+
 test("closing a window removes its slice before loading disk, then prepends released projects to recent", async () => {
   const l = lifecycle();
   const s = createWindowProjectState(l.deps);

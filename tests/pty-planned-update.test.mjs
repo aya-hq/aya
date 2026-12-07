@@ -16,7 +16,7 @@ function fixture(ineligible=[]){
   host:{reservePlannedHandover:async deadline=>{const ticket={format:2,purpose:'planned-update',attempt:'e'.repeat(64),nonce:'f'.repeat(64),deadline,hostPid:123,hostStartIdentity:'1:2'};calls.push(['reserve']);return ticket;},activatePlannedHandover:async()=>{calls.push(['activate']);},cancelPlannedAuth:async()=>{calls.push(['auth-cancel']);return 'cancelled';},redeemAnnouncedCapability:async()=>{calls.push(['redeem']);},preparePlannedHandover:async deadline=>{state.deadline=deadline;calls.push(['freeze']);return state;},announcePlannedHandover:async(s,display,consented,nonce)=>{calls.push(['announce',consented]);return{nonce,deadline:s.deadline,hostPid:123,hostStartIdentity:'1:2'};},cancelPlannedHandover:async()=>{calls.push(['cancel']);},adoptPlannedHandover:async(_ticket,_expected,inspect)=>{await inspect(state);return state;},restart:async()=>{calls.push(['restart']);return true;}},
   displays:{capture:async()=>{calls.push(['capture']);return receipt;},inspect:async()=>{calls.push(['inspect']);},acknowledgeEscrow:async()=>{},clear:()=>{calls.push(['clear']);}},
   publication:{publish:async(...args)=>{calls.push(['publish']);await writeAuthTransferTicket(...args);}},
-  expected:()=>({version:'1',scriptHash:'x'}),confirmStop:async(ids)=>{calls.push(['ask',ids]);return true;},log:()=>{},
+  expected:()=>({version:'1',scriptHash:'x'}),log:()=>{},
  };
  return {deps,calls,state,planned:new PlannedUpdate(deps)};
 }
@@ -29,18 +29,23 @@ test('eligible preflight is shared, asks nothing, publishes a nonce-only ticket 
   await f.planned.abort();assert.equal(fs.existsSync(transferFile()),false);assert.deepEqual(f.calls.slice(-2),[['auth-cancel'],['cancel']]);
  }finally{clean();}
 });
-test('ineligible pane is asked alone before capture; Cancel leaves the old host and no announcement',async()=>{
- clean();const f=fixture([{id:'bad',reason:'unsupported state'}]);f.deps.confirmStop=async ids=>{f.calls.push(['ask',ids]);return false;};
- assert.equal(await f.planned.prepare(),false);assert.deepEqual(f.calls,[['reserve'],['freeze'],['ask',['bad']],['auth-cancel'],['cancel']]);assert.equal(fs.existsSync(ticketFile),false);
+test('an ineligible pane defers the update without stopping any processes',async()=>{
+ clean();const f=fixture([{id:'bad',reason:'unsupported state'}]);
+ assert.equal(await f.planned.prepare(),false);assert.deepEqual(f.calls,[['reserve'],['freeze'],['auth-cancel'],['cancel']]);
+ assert.equal(fs.existsSync(transferFile()),false);
 });
-test('a yes publishes exactly the ineligible consent IDs',async()=>{
- clean();const f=fixture([{id:'bad',reason:'unsupported state'}]);try{assert.equal(await f.planned.prepare(),true);assert.deepEqual(f.calls,[['reserve'],['freeze'],['ask',['bad']],['capture'],['announce',['bad']],['publish'],['activate']]);}finally{await f.planned.abort();clean();}
-});
-for(const yes of [false,true])test(`unexpected successor refusal asks before destructive fallback, yes=${yes}`,async()=>{
- clean();const f=fixture();f.deps.host.adoptPlannedHandover=async()=>{throw Error('unexpected refusal');};f.deps.confirmStop=async ids=>{f.calls.push(['ask',ids]);return yes;};
+test('an unexpected successor refusal keeps the native owner and never restarts it',async()=>{
+ clean();const f=fixture();f.deps.host.adoptPlannedHandover=async()=>{throw Error('unexpected refusal');};
  writeHandoverTicket(ticketFile,{nonce:'c'.repeat(64),deadline:Date.now()+10000,hostPid:123,hostStartIdentity:'1:2'});
- assert.equal(await f.planned.resume(),yes?'restored':'kept');assert.equal(fs.existsSync(ticketFile),false);
- assert.deepEqual(f.calls,yes?[['clear'],['ask',undefined],['restart']]:[['clear'],['ask',undefined]]);
+ assert.equal(await f.planned.resume(),'kept');assert.equal(fs.existsSync(ticketFile),false);
+ assert.deepEqual(f.calls,[['clear']]);
+});
+test('an update can proceed with no host only when the host inventory is known empty',async()=>{
+ const f=fixture();f.deps.noTerminalHost=async()=>true;
+ assert.equal(await f.planned.prepare(),true);assert.deepEqual(f.calls,[]);
+ f.deps.noTerminalHost=async()=>false;
+ f.deps.host.reservePlannedHandover=async()=>{throw Error('host not authenticated');};
+ assert.equal(await f.planned.prepare(),false);assert.deepEqual(f.calls,[]);
 });
 test('no announced relaunch performs no host work',async()=>{clean();const f=fixture();assert.equal(await f.planned.resume(),'none');assert.deepEqual(f.calls,[]);});
 test('cancelling an earlier attempt does not consume another nonce ticket',async()=>{
@@ -60,7 +65,7 @@ test('prepared-update state prevents ordinary quit from publishing a second cred
 const deferred=()=>{let resolve;const promise=new Promise(done=>{resolve=done;});return{promise,resolve};};
 async function until(predicate){const end=Date.now()+3000;while(!predicate()){if(Date.now()>end)throw Error('planned transaction readiness timeout');await new Promise(resolve=>setImmediate(resolve));}}
 test('a losing reservation cannot freeze, publish or cancel the winning purpose',async()=>{
- clean();const f=fixture();f.deps.host.reservePlannedHandover=async()=>{f.calls.push(['reserve-lost']);throw Error('ordinary winner');};f.deps.confirmStop=async()=>false;
+ clean();const f=fixture();f.deps.host.reservePlannedHandover=async()=>{f.calls.push(['reserve-lost']);throw Error('ordinary winner');};
  assert.equal(await f.planned.prepare(),false);assert.deepEqual(f.calls,[['reserve-lost']]);assert.equal(fs.existsSync(transferFile()),false);
 });
 test('a late reservation reply cleans only its own attempt after a newer preparation wins',async()=>{
@@ -87,13 +92,13 @@ test('abort while file cleanup awaits I/O also discards a display returned later
 });
 test('publication stalled past the parent budget never activates even after its I/O finishes',async()=>{
  clean();const f=fixture(),gate=deferred();let entered=false,returned=false;f.deps.publication.budgetMs=200;
- f.deps.confirmStop=async()=>false;
+
  f.deps.publication.publish=async(...args)=>{entered=true;await gate.promise;try{await writeAuthTransferTicket(...args);}finally{returned=true;}};
  const start=performance.now();assert.equal(await f.planned.prepare(),false);assert.equal(entered,true);assert.ok(performance.now()-start<2000);
  gate.resolve();await until(()=>returned);assert.equal(f.calls.some(c=>c[0]==='activate'),false);assert.equal(fs.existsSync(transferFile()),false);clean();
 });
 test('a valid activation reply at the monotonic deadline cannot publish successful preparation',async()=>{
- clean();const f=fixture();let mono=0;f.deps.publication.now=()=>mono;f.deps.confirmStop=async()=>false;
+ clean();const f=fixture();let mono=0;f.deps.publication.now=()=>mono;
  f.deps.host.activatePlannedHandover=async()=>{f.calls.push(['activate']);mono=120000;};
  assert.equal(await f.planned.prepare(),false);assert.equal(f.calls.filter(c=>c[0]==='activate').length,1);assert.equal(f.planned.hasPreparedHandover,false);assert.equal(fs.existsSync(transferFile()),false);clean();
 });
@@ -101,14 +106,6 @@ test('recipient commit survives issuer abort without core cancellation or anothe
  clean();const f=fixture();f.deps.host.cancelPlannedAuth=async()=>{f.calls.push(['committed']);return 'committed';};
  const prepared=f.planned.prepare();assert.equal(await prepared,true);await f.planned.abort();
  assert.equal(f.planned.hasPreparedHandover,true);assert.equal(f.calls.some(c=>c[0]==='cancel'),false);assert.equal(f.planned.prepare(),prepared);assert.equal(f.calls.filter(c=>c[0]==='reserve').length,1);clean();
-});
-test('abort while fallback consent is pending cannot authorize a late installer continuation',async()=>{
- clean();const f=fixture(),question=deferred();let asking=false;
- f.deps.host.reservePlannedHandover=async()=>{throw Error('reservation refused');};
- f.deps.confirmStop=async()=>{asking=true;return question.promise;};
- const preparing=f.planned.prepare();await until(()=>asking);const aborting=f.planned.abort();
- question.resolve(true);await aborting;assert.equal(await preparing,false);
- assert.equal(f.planned.hasPreparedHandover,false);assert.equal(f.calls.some(c=>c[0]==='restart'||c[0]==='activate'||c[0]==='freeze'),false);
 });
 for(const code of ['ENOENT','ECONNREFUSED'])test(`planned issuer controls are existing-host-only for ${code}`,async()=>{
  const {PtyHostClient}=require('../dist-electron/pty-host-client.js'),c=new PtyHostClient('unused');let starts=0;
@@ -128,7 +125,7 @@ test('connected issuer controls send only on the captured socket, never through 
 });
 test('late real ticket rename is fenced and cleans only its attempt while a newer ticket survives',async()=>{
  clean();const f=fixture(),gate=deferred(),io=fs.promises;let entered=false,renamed=false;
- f.deps.publication.budgetMs=200;f.deps.confirmStop=async()=>false;
+ f.deps.publication.budgetMs=200;
  f.deps.publication.publish=(file,ticket,budget)=>writeAuthTransferTicket(file,ticket,{...budget,io:{open:io.open,lstat:io.lstat,unlink:io.unlink,rename:async(...args)=>{entered=true;await gate.promise;await io.rename(...args);renamed=true;}}});
  assert.equal(await f.planned.prepare(),false);assert.equal(entered,true);
  const winner={format:2,purpose:'planned-update',attempt:'1'.repeat(64),nonce:'2'.repeat(64),deadline:Date.now()+10000,hostPid:456,hostStartIdentity:'3:4'},winnerFile=authTransferTicketPath(root,winner.attempt);

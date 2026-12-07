@@ -10,11 +10,10 @@ import {findAuthTransferTicket,authTransferTicketPath,writeAuthTransferTicket,ca
 import {PTY_HANDOVER_TICKET_PATH,PTY_HANDOVER_DISPLAY_DIRECTORY} from "./pty-host-paths";
 import type {HostIdentity} from "./pty-host-staleness";
 export interface PlannedUpdateDeps {
-  host:Pick<PtyHostClient,"reservePlannedHandover"|"activatePlannedHandover"|"cancelPlannedAuth"|"redeemAnnouncedCapability"|"preparePlannedHandover"|"announcePlannedHandover"|"cancelPlannedHandover"|"adoptPlannedHandover"|"restart"|"hostStatus"> & Partial<Pick<PtyHostClient,"authorizePlannedFallback">>;
+  host:Pick<PtyHostClient,"reservePlannedHandover"|"activatePlannedHandover"|"cancelPlannedAuth"|"redeemAnnouncedCapability"|"preparePlannedHandover"|"announcePlannedHandover"|"cancelPlannedHandover"|"adoptPlannedHandover">;
   displays:Pick<HandoverDisplays,"capture"|"inspect"|"acknowledgeEscrow"|"clear">;
   expected:()=>HostIdentity;
-  livePaneIds?:()=>Promise<string[]>;
-  confirmStop:(ids:readonly string[]|undefined,reason:string)=>Promise<boolean>;
+  noTerminalHost?:()=>Promise<boolean>;
   log:(event:string,fields:Record<string,unknown>)=>void;
   // Test-owned I/O/clock injection; production always uses the async private
   // ticket store and one monotonic <=120s preparation budget.
@@ -55,14 +54,14 @@ export class PlannedUpdate {
     try{
       await withinAuthTransferBudget(attempt.budget,async check=>{
         try{
+          if(await this.deps.noTerminalHost?.()){check();return;}
           // Store even a late reply on THIS attempt, never on a newer one.
           const ticket=await this.deps.host.reservePlannedHandover(deadline);attempt.reservation=ticket;check();
           attempt.coreStarted=true;
           const state=await this.deps.host.preparePlannedHandover(deadline,ticket.attempt);check();
-          const consented=state.ineligible.map(p=>p.id);
-          if(consented.length&&!await this.deps.confirmStop(consented,"Restarting to update")){attempt.userCancelled=true;attempt.cancel.abort();throw Error("Terminal handover cancelled");}
+          if(state.ineligible.length)throw Error(`${state.ineligible.length} terminal(s) cannot move to the updated Aya`);
           check();attempt.display=await this.deps.displays.capture(state);check();
-          const announced=await this.deps.host.announcePlannedHandover(state,attempt.display,consented,ticket.nonce,ticket.attempt);check();
+          const announced=await this.deps.host.announcePlannedHandover(state,attempt.display,[],ticket.nonce,ticket.attempt);check();
           if(announced.hostPid!==ticket.hostPid||announced.hostStartIdentity!==ticket.hostStartIdentity||announced.nonce!==ticket.nonce||announced.deadline!==ticket.deadline)throw Error("Terminal handover target changed");
           await (this.deps.publication?.publish??writeAuthTransferTicket)(authTransferTicketPath(AYA_HOME,ticket.attempt),ticket,attempt.budget);check();
           await this.deps.host.activatePlannedHandover(ticket.attempt);check();
@@ -79,8 +78,7 @@ export class PlannedUpdate {
       attempt.cancel.abort();await this.cleanup(attempt);
       if(attempt.userCancelled||this.current!==attempt)return false;
       this.deps.log("planned-handover-unavailable",{reason:String(error)});
-      const yes=await this.deps.confirmStop(undefined,"Restarting to update");
-      return yes&&!attempt.userCancelled&&this.current===attempt;
+      return false;
     }
   }
   private async cleanupLate(attempt:Preparation):Promise<void> {
@@ -114,7 +112,7 @@ export class PlannedUpdate {
     attempt.userCancelled=true;attempt.cancel.abort();await attempt.work?.catch(()=>{});await this.cleanup(attempt);
     if(this.current===attempt&&!attempt.committed){this.ticket=null;this.preparation=null;this.current=null;}
   }
-  /** Kept means Cancel: the caller leaves the old host and red dot intact. */
+  /** A refused handover leaves the native owner and its processes intact. */
   async resume(announced?:HandoverTicket):Promise<"none"|"restored"|"kept"> {
     let ticket:HandoverTicket|null;
     try{
@@ -132,12 +130,8 @@ export class PlannedUpdate {
       return "restored";
     }catch(error){return this.refused(error);}
   }
-  private async refused(error:unknown):Promise<"restored"|"kept"> {
+  private refused(error:unknown):"kept" {
     this.deps.displays.clear();this.deps.log("planned-handover-refused",{reason:String(error)});
-    const ids=await this.deps.livePaneIds?.()??[];
-    if(!await this.deps.confirmStop(undefined,"Restarting the terminals after the planned handover could not complete"))return "kept";
-    this.deps.host.authorizePlannedFallback?.(ids);
-    if(!await this.deps.host.restart())return "kept";
-    return "restored";
+    return "kept";
   }
 }

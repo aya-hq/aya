@@ -748,6 +748,7 @@ export function App() {
     updateProjectCollection,
     persistProject,
     hydrateProjectTerminals,
+    appendProjectEvent,
   });
 
   const onSavePresets = useCallback(async (next: Preset[]) => {

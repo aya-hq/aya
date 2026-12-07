@@ -108,6 +108,8 @@ export interface ProjectCollectionState {
    *  when this state was sliced for a secondary window, so the renderer must
    *  NOT apply the first-run "open everything" fallback to the empty list. */
   secondaryWindow?: boolean;
+  /** Read-only bootstrap hint, issued only when neither a saved state nor a legacy open list exists. */
+  openAllOnFirstRun?: boolean;
   /** Active terminal id per project slug, so the selection survives a restart. */
   activeTab?: Record<string, string>;
   /** Per-project single-terminal view: the shown terminal id (absent = all/split). */

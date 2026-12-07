@@ -132,7 +132,9 @@ import { sweepLegacyAyaProcesses } from "./pty-host-sweep";
 import { ownerProcessStartIdentity } from "./pty-owner-client";
 import { MAX_PTY_PANES,paneLimitFailureMessage } from "./pty-pane-limits";
 import { reachedAyaPanes } from "./reached-aya";
-import { confirmPaneRestart,confirmRestart,confirmStoppingProcesses,type RelaunchDeps } from "./relaunch-notes";
+import { confirmPaneRestart,confirmRestart,type RelaunchDeps } from "./relaunch-notes";
+import { hostCreationPermit } from "./pty-host-start-guard";
+import { projectStateTransaction } from "./project-state-queue";
 import { RemoteTerminalClient } from "./remote-client";
 import { RemotePtySessions } from "./remote-pty-sessions";
 import { startRemoteServer } from "./remote-server";
@@ -365,7 +367,7 @@ const teamPaneHost: PaneHost = {
 // terminal children of dead hosts). Off the startup path: nothing it targets
 // can interfere with the fresh session, so first paint never pays for it.
 const LEGACY_SWEEP_DELAY_MS = 5_000;
-const windowProjects = createWindowProjectState({ listProjectState, saveProjectState, quitting: () => appQuitting });
+const windowProjects = createWindowProjectState({ listProjectState, saveProjectState, quitting: () => appQuitting || updates.isInstalling() });
 // E2E can record external URLs rather than opening the user's browser or OS settings.
 // This is deliberately an environment hook in main: Electron's native `shell`
 // export is not reliably replaceable from an app.evaluate test stub.
@@ -431,11 +433,16 @@ ptyHost.enableCrashRecovery({
 });
 const plannedUpdate=new PlannedUpdate({
   host:ptyHost,displays:handoverDisplays,
-  livePaneIds:async()=>{const panes=await relaunchDeps.panes();const live=await Promise.all(panes.map(async p=>await relaunchDeps.pid(p.id).catch(()=>undefined)!==null?p.id:null));return live.filter((id):id is string=>id!==null);},
   expected:()=>ptyHost.expectedHostIdentity(EXPECTED_HOST_VERSION),
-  confirmStop:(ids,action)=>confirmStoppingProcesses(relaunchDeps,action,text=>askRestart("Restart terminals",text),ids),
+  noTerminalHost,
   log:(event,fields)=>diagnosticsLog.append(event,fields),
 });
+
+async function noTerminalHost(): Promise<boolean> {
+  if (ptyHost.isConnected() || await pathExists(PTY_HOST_SOCKET_PATH)) return false;
+  const permit = await hostCreationPermit();
+  return !ptyHost.isConnected() && !await pathExists(PTY_HOST_SOCKET_PATH) && permit.confirm().state === "gone";
+}
 
 
 const { cliStatus, installCli, healDeadCliShims } = createCliSetup({
@@ -625,8 +632,17 @@ const updates = createUpdates({
   notifications,
   relaunchDeps,
   askRestart,
-  preparePlannedUpdate:()=>plannedUpdate.prepare(),
+  preparePlannedUpdate: async () => {
+    if (busyGuiSessionCount() > 0) return false;
+    if (!await plannedUpdate.prepare()) return false;
+    // Let already-submitted project changes finish before the updater closes windows.
+    await projectStateTransaction(async () => {});
+    if (busyGuiSessionCount() === 0) return true;
+    await plannedUpdate.abort();
+    return false;
+  },
   abortPlannedUpdate:()=>plannedUpdate.abort(),
+  canInstallOnQuit: noTerminalHost,
 });
 
 function assertSpawnAllowed(): void {

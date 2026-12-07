@@ -157,6 +157,7 @@ test("install preparation is announced immediately and stays active only after a
       settle.resolve(true);
       await installing;
       assert.equal(s.updates.getUpdateStatus().preparingUpdate, true, "successful handover remains active until Aya quits");
+      assert.equal(s.updates.isInstalling(), true, "native window closes are already part of the update");
       assert.equal(s.log.some(([what]) => what === "install"), true);
     } else if (outcome === "fails") {
       settle.reject(new Error("checkpoint failed"));
@@ -166,6 +167,7 @@ test("install preparation is announced immediately and stays active only after a
       settle.resolve(false);
       await installing;
       assert.equal(s.updates.getUpdateStatus().preparingUpdate, undefined);
+      assert.equal(s.updates.isInstalling(), false);
       assert.equal(s.log.some(([what]) => what === "install"), false);
     }
   }

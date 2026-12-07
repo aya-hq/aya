@@ -26,7 +26,8 @@ import {
   type RemoteProjectCreateResult,
   type TerminalState,
 } from "../types";
-import { terminalKillRefusal } from "../terminal-kill-refusal";
+import { stopTerminalForClose } from "../terminal-kill-refusal";
+import type { ProjectEventInput } from "../project-timeline";
 
 interface ProjectActionsOptions {
   projectsRef: RefObject<ProjectConfig[]>;
@@ -51,6 +52,7 @@ interface ProjectActionsOptions {
   updateProjectCollection: (next: ProjectCollectionState) => void;
   persistProject: (slug: string, nextTerminals: Record<string, TerminalState>) => Promise<void>;
   hydrateProjectTerminals: (project: ProjectConfig, effectiveCwd: string) => void;
+  appendProjectEvent: (event: ProjectEventInput) => void;
 }
 
 export function useProjectActions({
@@ -76,6 +78,7 @@ export function useProjectActions({
   updateProjectCollection,
   persistProject,
   hydrateProjectTerminals,
+  appendProjectEvent,
 }: ProjectActionsOptions) {
   /** Reorder project tabs. Persists the new slug order to disk so a
    *  restart preserves the user's choice. */
@@ -151,11 +154,8 @@ export function useProjectActions({
     [projectsRef, setAllProjects, setProjects],
   );
 
-  /** Hand a project to another window: drop ALL local state for it WITHOUT
-   *  killing its PTYs (they live in the detached host; the adopting window
-   *  re-attaches like after an app restart) and keeping recent (the project
-   *  stays open - just elsewhere). closeProject runs it once the project's
-   *  PTYs are stopped, with the project first in recent. */
+  /** Remove a project from this window. A move keeps its PTYs in the host;
+   * closing the project also requests a stop and puts it first in recent. */
   const releaseProject = useCallback((
     slug: string,
     owned = Object.values(terminalsRef.current).filter(
@@ -180,30 +180,32 @@ export function useProjectActions({
       return next;
     });
     setWarmProjectSlugs((prev) => prev.filter((s) => s !== slug));
+    const project = projectsRef.current.find(p => p.slug === slug);
     const remaining = projectsRef.current.filter((p) => p.slug !== slug);
+    projectsRef.current = remaining;
     setProjects(remaining);
-    updateProjectCollection({
+    const collection = {
       ...projectStateRef.current,
       open: remaining.map((p) => p.slug),
       recent,
-    });
+    };
+    projectStateRef.current = collection;
+    updateProjectCollection(collection);
     setActiveProjectId((cur) => {
       return activeProjectAfterClose(cur, slug, remaining);
     });
     setGit((prev) => {
       const next = { ...prev };
       delete next[slug];
-      const project = projectsRef.current.find(p => p.slug === slug);
       const directories = new Set([
         project?.directory,
         ...(project?.tabs.map(t => t.cwd) ?? []),
         ...owned.map(t => t.cwd),
       ]);
-      const retained = projectsRef.current.filter(p => p.slug !== slug);
       for (const directory of directories) {
         if (
           directory &&
-          !retained.some(
+          !remaining.some(
             p => p.directory === directory || p.tabs.some(t => t.cwd === directory),
           )
         ) {
@@ -234,26 +236,32 @@ export function useProjectActions({
 
   /** Close the project tab without deleting its JSON config. Closed projects
    *  stay available from search / recent projects but do not auto-reopen. */
+  const closingProjects = useRef(new Set<string>());
   const closeProject = useCallback(async (slug: string) => {
+    const project = projectsRef.current.find(p => p.slug === slug);
+    if (!project || closingProjects.current.has(slug)) return;
+    closingProjects.current.add(slug);
     const owned = Object.values(terminalsRef.current).filter(
       (t) => t.projectSlug === slug,
     );
     const releaseAttachCloses = owned.map(t => cancelPendingTerminalAttach(t.id));
-    const kills = await Promise.allSettled(
-      owned.map(async (t) =>
-        t.presetId === PRESET_ID_BOARD ? undefined : window.aya.ptyKill(t.id),
-      ),
-    ).finally(() => releaseAttachCloses.forEach(release => release()));
-    const refused = kills.flatMap((result, i) => result.status === "rejected" ? [`${owned[i].name}: ${result.reason instanceof Error ? result.reason.message : String(result.reason)}`] : []);
-    if (refused.length) {
-      const stopped = new Set(owned.filter((_t, i) => kills[i].status === "fulfilled").map(t => t.id));
-      setTerminals(prev => Object.fromEntries(Object.entries(prev).map(([id, t]) => [id, stopped.has(id)
-        ? { ...t, stopped: true, disconnected: undefined, exitCode: null, status: "idle", bell: false } : t])));
-      window.alert(terminalKillRefusal("close", projectsRef.current.find(p => p.slug === slug)?.name ?? slug, refused.join("\n"), "project"));
-      return;
+    try {
+      const failures = await Promise.all(owned.map(async terminal => {
+        if (terminal.presetId === PRESET_ID_BOARD) return null;
+        const reason = await stopTerminalForClose(terminal.id);
+        return reason === null ? null : `${terminal.name}: ${reason}`;
+      }));
+      releaseProject(slug, owned, dedupeSlugs([slug, ...projectStateRef.current.recent]));
+      const unconfirmed = failures.filter(reason => reason !== null);
+      if (unconfirmed.length) {
+        appendProjectEvent({ projectSlug: slug, level: "error", title: `${project.name} closed. Some terminals may still be running.`,
+          detail: unconfirmed.join("\n") });
+      }
+    } finally {
+      for (const release of releaseAttachCloses) release();
+      closingProjects.current.delete(slug);
     }
-    releaseProject(slug, owned, dedupeSlugs([slug, ...projectStateRef.current.recent]));
-  }, [releaseProject, projectStateRef, projectsRef, setTerminals, terminalsRef]);
+  }, [appendProjectEvent, releaseProject, projectStateRef, projectsRef, terminalsRef]);
 
   /** Move a project (its tab + running terminals) to another Aya window, or
    *  tear it out into a new one. Local projects only for now - a remote

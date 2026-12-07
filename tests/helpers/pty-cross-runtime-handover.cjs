@@ -7,7 +7,7 @@ const home=process.env.HOME,role=process.argv[2],client=new PtyHostClient(path.r
 const wait=async f=>{const end=Date.now()+8000;while(!await f()){if(Date.now()>end)throw Error('Cross-runtime readiness timeout');await new Promise(r=>setTimeout(r,2));}};
 let state,output='',exits=[];
 client.attachWebContents({isDestroyed:()=>false,send:(_c,e)=>{if(e.type==='data')output+=e.chunk;if(e.type==='exit')exits.push(e);}});
-const update=new PlannedUpdate({host:client,displays:{capture:async s=>{state=s;return null;},inspect:async s=>{state=s;},acknowledgeEscrow:async()=>{},clear:()=>{}},expected:()=>client.expectedHostIdentity('runtime-update'),livePaneIds:async()=>['cross'],confirmStop:async()=>{throw Error('A compatible runtime replacement must not ask to stop');},log:()=>{}});
+const update=new PlannedUpdate({host:client,displays:{capture:async s=>{state=s;return null;},inspect:async s=>{state=s;},acknowledgeEscrow:async()=>{},clear:()=>{}},expected:()=>client.expectedHostIdentity('runtime-update'),log:()=>{}});
 (async()=>{
  if(role==='old'){
   const req={ptyId:'cross',agent:'custom',command:"stty -echo; printf 'HISTORY\\033[3'; while [ ! -f \"$HOME/release\" ]; do sleep .01; done; printf '1mTAIL\\033[0m\\n'; while IFS= read -r line; do case \"$line\" in quit) exit 23 ;; *) printf 'R:%s\\n' \"$line\" ;; esac; done",cwd:home,cols:80,rows:24};

@@ -6,6 +6,7 @@ import {appEnv,type SeededEnv} from "./helpers/seed";
 import {waitForShellReady,visiblePane} from "./helpers/terminal";
 const root=join(__dirname,'..'),hostScript=join(root,'dist-electron/pty-host.js'),built=readFileSync(hostScript);
 const rulesScript=join(root,'dist-electron/agent-screen-rules.js'),rulesBuilt=readFileSync(rulesScript),packageFile=join(root,'package.json'),packageBuilt=readFileSync(packageFile);
+test.use({seedOptions:{closedProjects:['Already closed']}});
 const apps:ElectronApplication[]=[];
 test.afterEach(async()=>{writeFileSync(hostScript,built);writeFileSync(rulesScript,rulesBuilt);writeFileSync(packageFile,packageBuilt);for(const app of apps.splice(0))await closeAndWait(app);});
 async function launch(seeded:SeededEnv,choice=1,blockDisplay=false,realUpdate=false,plainHost=false,dateOffsetMs=0,failOrdinaryAnnouncement=false,failStatusAfterReplacedTransfer=false,blockUpdatePrepare=false){
@@ -64,16 +65,15 @@ async function quit(app:ElectronApplication){apps.splice(apps.indexOf(app),1);aw
 const inventory=(home:string)=>JSON.parse(readFileSync(join(home,'pty-owner/record.json'),'utf8')) as {pid:number;panes:Array<{id:string;pid:number}>};
 const identities=(home:string)=>inventory(home).panes.map(({id,pid})=>({id,pid})).sort((a,b)=>a.id.localeCompare(b.id));
 async function prepare(app:ElectronApplication,budget?:number){
- return app.evaluate(async({ipcMain,BrowserWindow,dialog},{root,budget})=>{
+ return app.evaluate(async({ipcMain,BrowserWindow},{root,budget})=>{
   const require=process.getBuiltinModule('node:module').createRequire(root+'/package.json');
   const {PtyHostClient}=require(root+'/dist-electron/pty-host-client.js');
   const {HandoverDisplays}=require(root+'/dist-electron/pty-handover-display.js');
   const {PlannedUpdate}=require(root+'/dist-electron/pty-planned-update.js');
-  const {confirmStoppingProcesses}=require(root+'/dist-electron/relaunch-notes.js');
   const {readCheckpoint}=require(root+'/dist-electron/pty-checkpoint-store.js');
   const {decodeCheckpointPayload}=require(root+'/dist-electron/pty-checkpoint-payload.js');
   const {expandRendererRows}=require(root+'/dist-electron/renderer-vt-checkpoint.js');
-  const fs=require('fs'),path=require('path'),crypto=require('crypto');
+  const path=require('path'),crypto=require('crypto');
   const client=(globalThis as unknown as {handoverMainClient:InstanceType<typeof PtyHostClient>}).handoverMainClient;if(!client)throw Error('actual main client was not captured');
   const displays=new HandoverDisplays(async()=>BrowserWindow.getAllWindows().find(w=>!w.isDestroyed())?.webContents??null,()=>{});
   ipcMain.removeHandler('pty-checkpoint:display');ipcMain.removeHandler('pty-checkpoint:display-ack');displays.register(ipcMain);
@@ -88,9 +88,7 @@ async function prepare(app:ElectronApplication,budget?:number){
    }
    return receipt;
   };
-  const project=JSON.parse(fs.readFileSync(path.join(process.env.AYA_HOME,'projects/e2e-proj.json'),'utf8'));
-  const relaunch={file:path.join(process.env.AYA_HOME,'relaunch-notes.json'),panes:async(ids?:string[])=>project.tabs.filter((p:{id:string})=>!ids||ids.includes(p.id)),pid:(id:string)=>client.getPid(id),screen:(id:string)=>client.getBuffer(id),agentOf:async()=> 'custom',command:async()=>null,busy:async()=>false,foreground:async()=>null};
-  const planned=new PlannedUpdate({host:client,displays,expected:()=>client.expectedHostIdentity('test'),confirmStop:(ids:string[]|undefined,action:string)=>confirmStoppingProcesses(relaunch,action,(text:string)=>dialog.showMessageBox({message:'Work in progress will stop',detail:text,buttons:['Restart terminals','Cancel'],cancelId:1}).then((r:{response:number})=>r.response===0),ids),log:()=>{}});
+  const planned=new PlannedUpdate({host:client,displays,expected:()=>client.expectedHostIdentity('test'),log:()=>{}});
   const ok=await planned.prepare();
   (globalThis as unknown as {testPlanned:unknown}).testPlanned={planned,client,displays};
   return {ok,views};
@@ -128,21 +126,6 @@ for(const change of ['core','rules','version','runtime'])test(`a planned ${chang
  await expect.poll(()=>second.app.evaluate(()=> (globalThis as unknown as {handoverAcks:string[]}).handoverAcks)).toContain('tab-left');
  const restored=await captureCurrent(second.app);expect(restored.views['tab-left']).toEqual(captured.views['tab-left']);
 });
-for(const yes of [false,true])test(`one ineligible process is asked alone before quitting, yes=${yes}`,async({seeded})=>{
- test.setTimeout(45000);
- appendFileSync(hostScript,`\nconst TestAdapter=require('./pty-owner-adapter').OwnerPty,oldFreeze=TestAdapter.prototype.freezeForHandover;TestAdapter.prototype.freezeForHandover=function(...args){if(this.pane.id==='tab-right')throw Error('test ineligible process');return oldFreeze.apply(this,args);};\n`);
- const first=await launch(seeded,yes?0:1);await waitForShellReady(first.window);await expect.poll(()=>inventory(seeded.ayaHome).panes.length).toBe(2);
- const before=identities(seeded.ayaHome),captured=await prepare(first.app);expect(captured.ok).toBe(yes);
- const questions=await first.app.evaluate(()=> (globalThis as unknown as {handoverQuestions:Array<{detail:string}>}).handoverQuestions);
- expect(questions).toHaveLength(1);expect(questions[0].detail).toContain('shell 2');expect(questions[0].detail).not.toContain('shell 1');
- if(!yes){expect(identities(seeded.ayaHome)).toEqual(before);expect(readdirSync(seeded.ayaHome).filter(name=>/^pty-handover\.[a-f0-9]{64}\.json$/.test(name))).toHaveLength(0);await first.window.evaluate(()=>window.aya.ptyWrite('tab-left',"printf 'AFTER_CANCEL\\n'\r"));await expect.poll(()=>first.window.evaluate(()=>window.aya.ptyBuffer('tab-left'))).toContain('AFTER_CANCEL\r\n');return;}
- await quit(first.app);writeFileSync(hostScript,built);const second=await launch(seeded);await waitForShellReady(second.window);
- await expect.poll(()=>identities(seeded.ayaHome).length).toBe(2);const after=identities(seeded.ayaHome);
- expect(after.find(p=>p.id==='tab-left')?.pid).toBe(before.find(p=>p.id==='tab-left')?.pid);expect(after.find(p=>p.id==='tab-right')?.pid).not.toBe(before.find(p=>p.id==='tab-right')?.pid);
- expect(await second.app.evaluate(()=> (globalThis as unknown as {handoverQuestions:unknown[]}).handoverQuestions)).toEqual([]);
-});
-
-
 test('a missing renderer moves without a question and rebuilds its first display from ordered replay',async({seeded})=>{
  test.setTimeout(45000);const first=await launch(seeded);await waitForShellReady(first.window);
  const projectFile=join(seeded.ayaHome,'projects/e2e-proj.json'),project=JSON.parse(readFileSync(projectFile,'utf8'));
@@ -165,14 +148,14 @@ test('a missing renderer moves without a question and rebuilds its first display
  expect(await second.app.evaluate(()=> (globalThis as unknown as {handoverQuestions:unknown[]}).handoverQuestions)).toEqual([]);
 });
 
-test('an unexpected refusal after relaunch asks there; Cancel keeps the old host, PIDs and red dot',async({seeded})=>{
+test('an unexpected refusal after relaunch keeps the old host, PIDs and red dot',async({seeded})=>{
  test.setTimeout(45000);const first=await launch(seeded);await waitForShellReady(first.window);
  const before=identities(seeded.ayaHome),hosts=hostPidsForHome(seeded.ayaHome);expect((await prepare(first.app)).ok).toBe(true);await quit(first.app);
  const escrow=join(seeded.ayaHome,'pty-handover-core'),nonce=readdirSync(escrow)[0],part=join(escrow,nonce,'0.json'),bytes=readFileSync(part);bytes[bytes.length-1]^=1;writeFileSync(part,bytes);
  appendFileSync(hostScript,'\n// refused planned handover test\n');const second=await launch(seeded,1);
  await expect(second.window.getByTestId('xterm-host').first()).toBeVisible();
  const questions=await second.app.evaluate(()=> (globalThis as unknown as {handoverQuestions:Array<{detail:string}>}).handoverQuestions);
- expect(questions).toHaveLength(1);expect(questions[0].detail).toContain('planned handover could not complete');
+ expect(questions).toEqual([]);
  expect(hostPidsForHome(seeded.ayaHome)).toEqual(hosts);expect(identities(seeded.ayaHome)).toEqual(before);
  expect(await second.app.evaluate(({Menu})=>!Menu.getApplicationMenu()?.getMenuItemById('restart-aya')?.icon?.isEmpty())).toBe(true);
  await second.window.evaluate(()=>window.aya.ptyWrite('tab-left',"printf 'AFTER_REFUSAL\\n'\r"));await expect.poll(()=>second.window.evaluate(()=>window.aya.ptyBuffer('tab-left'))).toContain('AFTER_REFUSAL\r\n');
@@ -209,15 +192,24 @@ test('the real Restart to update IPC announces handover and preserves a foregrou
  const foreground=async(app:ElectronApplication)=>app.evaluate((_electron,pid)=>Number(process.getBuiltinModule('node:child_process').execFileSync('ps',['-o','tpgid=','-p',String(pid)],{encoding:'utf8'}).trim()),shell);
  await expect.poll(()=>foreground(first.app)).not.toBe(shell);const command=await foreground(first.app);
  await first.app.evaluate(({app})=>{(globalThis as unknown as {testUpdater:{emit:(event:string,data:unknown)=>void}}).testUpdater.emit('update-downloaded',{version:app.getVersion()});});
+ await first.window.evaluate(()=>window.aya.ptyKill('closed-before-spawn'));
  await first.window.evaluate(()=>window.aya.installUpdate());
  const tickets=readdirSync(seeded.ayaHome).filter(name=>/^pty-handover\.[a-f0-9]{64}\.json$/.test(name));
  expect(tickets).toHaveLength(1);expect(JSON.parse(readFileSync(join(seeded.ayaHome,tickets[0]),'utf8'))).toMatchObject({format:2,purpose:'planned-update'});
  expect(await first.app.evaluate(()=> (globalThis as unknown as {installerHandedOff:boolean}).installerHandedOff)).toBe(true);
  expect(await first.app.evaluate(()=> (globalThis as unknown as {handoverQuestions:unknown[]}).handoverQuestions)).toEqual([]);
- await quit(first.app);appendFileSync(hostScript,'\n// actual installer planned handover test\n');const second=await launch(seeded);
+ // Squirrel may close the window before Electron emits app before-quit.
+ await first.app.evaluate(({BrowserWindow})=>{BrowserWindow.getAllWindows()[0]?.destroy();});
+ await quit(first.app);
+ expect(JSON.parse(readFileSync(join(seeded.ayaHome,'projects-state.json'),'utf8')).open).toEqual(['e2e-proj']);
+ appendFileSync(hostScript,'\n// actual installer planned handover test\n');const second=await launch(seeded);
+ await expect(second.window.getByRole('tablist',{name:'Projects'}).getByRole('tab')).toHaveCount(1);
  await expect(visiblePane(second.window,'shell 1').locator('.xterm-rows')).toContainText('ACTUAL_UPDATE_ROUTE');
  expect(identities(seeded.ayaHome)).toEqual(before);expect(await foreground(second.app)).toBe(command);
  expect(await second.app.evaluate(()=> (globalThis as unknown as {handoverQuestions:unknown[]}).handoverQuestions)).toEqual([]);
+ await second.window.evaluate(cwd=>window.aya.ptySpawn({ptyId:'new-after-update',command:"printf 'NEW_AFTER_UPDATE\\n'; sleep 60",cwd,cols:80,rows:24}),seeded.projectDir);
+ await expect.poll(()=>second.window.evaluate(()=>window.aya.ptyBuffer('new-after-update'))).toContain('NEW_AFTER_UPDATE');
+ expect(identities(seeded.ayaHome).filter(pane=>pane.id!=='new-after-update')).toEqual(before);
 });
 
 test('terminal creation is disabled and safely refused while update preparation later fails',async({seeded})=>{
@@ -387,16 +379,16 @@ test('explicit restart of an ended pane with an unapplied acknowledgement starts
 });
 
 
-test('successor restore refusal after detach asks in the new main; Cancel leaves live panes disconnected without respawning',async({seeded})=>{
+test('successor restore refusal after detach leaves live panes disconnected without respawning',async({seeded})=>{
  test.setTimeout(45000);const first=await launch(seeded);await waitForShellReady(first.window);
  const before=identities(seeded.ayaHome),owner=inventory(seeded.ayaHome).pid,hosts=hostPidsForHome(seeded.ayaHome);
  expect((await prepare(first.app)).ok).toBe(true);await quit(first.app);
  appendFileSync(hostScript,`\nif(process.env.AYA_PTY_CHECKPOINT_FD==='4')require('./pty-core').restorePtyCorePane=async()=>{throw Error('test successor restore refusal after detach');};\n`);
  const second=await launch(seeded,1);await expect(second.window.getByTestId('xterm-host').first()).toBeVisible();
  const questions=await second.app.evaluate(()=>(globalThis as unknown as {handoverQuestions:Array<{detail:string}>}).handoverQuestions);
- expect(questions).toHaveLength(1);expect(questions[0].detail).toContain('planned handover could not complete');
+ expect(questions).toEqual([]);
  // A later inventory-only host may serve disconnected metadata. Neither it
- // nor a renderer attach may create a replacement child after Cancel.
+ // nor a renderer attach may create a replacement child after a refusal.
  expect(hostPidsForHome(seeded.ayaHome).some(pid=>hosts.includes(pid))).toBe(false);
  const failed=readFileSync(join(seeded.ayaHome,'pty-events.log'),'utf8').trim().split('\n').map(line=>JSON.parse(line)).find(event=>event.ev==='owner-start-failed'&&event.error?.includes('test successor restore refusal after detach'));
  expect(failed).toBeTruthy();
@@ -425,18 +417,18 @@ test('a capped renderer capture restores with a visible oldest-history-cut notic
  expect(readFileSync(join(seeded.ayaHome,'diagnostics.log'),'utf8')).toContain('handover-history-cut');
 });
 
-for(const yes of [false,true])test(`real Restart to update asks about the ineligible pane before installer handoff, yes=${yes}`,async({seeded})=>{
+test('Restart to update defers installation when any pane cannot follow and keeps both processes',async({seeded})=>{
  expectHeadlessUiEvents(seeded,[{kind:'notification.show',detail:'Aya update ready: Restart Aya to install the update.'}]);
  test.setTimeout(45000);
  appendFileSync(hostScript,`\nconst UpdateTestAdapter=require('./pty-owner-adapter').OwnerPty,updateFreeze=UpdateTestAdapter.prototype.freezeForHandover;UpdateTestAdapter.prototype.freezeForHandover=function(...args){if(this.pane.id==='tab-right')throw Error('test update route ineligible process');return updateFreeze.apply(this,args);};\n`);
- const first=await launch(seeded,yes?0:1,false,true);await waitForShellReady(first.window);await expect.poll(()=>inventory(seeded.ayaHome).panes.length).toBe(2);
+ const first=await launch(seeded,0,false,true);await waitForShellReady(first.window);await expect.poll(()=>inventory(seeded.ayaHome).panes.length).toBe(2);
  const before=identities(seeded.ayaHome);
  await first.app.evaluate(({app})=>{(globalThis as unknown as {testUpdater:{emit:(event:string,data:unknown)=>void}}).testUpdater.emit('update-downloaded',{version:app.getVersion()});});
  await first.window.evaluate(()=>window.aya.installUpdate());
- const result=await first.app.evaluate(()=>{const g=globalThis as unknown as {handoverQuestions:Array<{message:string;detail:string}>;handoverOrder:string[];installerHandedOff?:boolean};return{questions:g.handoverQuestions,order:g.handoverOrder,installed:!!g.installerHandedOff};});
- expect(result.questions).toHaveLength(1);expect(result.questions[0].message).toBe('Work in progress will stop');
- expect(result.questions[0].detail).toContain('Restarting to update');expect(result.questions[0].detail).toContain('shell 2');expect(result.questions[0].detail).not.toContain('shell 1');
- expect(result.order).toEqual(yes?['question','installer']:['question']);expect(result.installed).toBe(yes);
- expect(readdirSync(seeded.ayaHome).filter(name=>/^pty-handover\.[a-f0-9]{64}\.json$/.test(name))).toHaveLength(yes?1:0);expect(identities(seeded.ayaHome)).toEqual(before);
- if(!yes){await first.window.evaluate(()=>window.aya.ptyWrite('tab-right',"printf 'UPDATE_CANCEL_ALIVE\\n'\r"));await expect.poll(()=>first.window.evaluate(()=>window.aya.ptyBuffer('tab-right'))).toContain('UPDATE_CANCEL_ALIVE\r\n');}
+ const result=await first.app.evaluate(()=>{const g=globalThis as unknown as {handoverQuestions:unknown[];installerHandedOff?:boolean};return{questions:g.handoverQuestions,installed:!!g.installerHandedOff};});
+ expect(result).toEqual({questions:[],installed:false});
+ expect(readdirSync(seeded.ayaHome).filter(name=>/^pty-handover\.[a-f0-9]{64}\.json$/.test(name))).toHaveLength(0);
+ expect(identities(seeded.ayaHome)).toEqual(before);
+ await first.window.evaluate(()=>window.aya.ptyWrite('tab-right',"printf 'UPDATE_DEFERRED_ALIVE\\n'\r"));
+ await expect.poll(()=>first.window.evaluate(()=>window.aya.ptyBuffer('tab-right'))).toContain('UPDATE_DEFERRED_ALIVE\r\n');
 });

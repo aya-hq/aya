@@ -8,7 +8,7 @@ import { paneCanSwitchMode, paneMode, PANE_MODE_SWITCH_EVENT, switchSessionId, t
 import { beginPaneModeSwitch, cancelPaneModeSwitch, paneModeSwapped, setPaneModeResuming } from "../pane-mode-transition";
 import { findProject } from "../project-helpers";
 import { forgetSpawn } from "../spawnSession";
-import { terminalKillRefusal } from "../terminal-kill-refusal";
+import { terminalRestartRefusal } from "../terminal-kill-refusal";
 import { getPreset, type Preset, type ProjectConfig, type ProjectEvent, type TerminalState } from "../types";
 
 interface Options {
@@ -63,7 +63,7 @@ export function usePaneModeSwitch({ terminalsRef, projectsRef, presetsRef, setTe
       switching(true);
       const release = cancelPendingTerminalAttach(id);
       try { await window.aya.ptyKill(id); }
-      catch (error) { switching(false); cancelPaneModeSwitch(id); return terminalKillRefusal("restart", t.name, error); }
+      catch (error) { switching(false); cancelPaneModeSwitch(id); return terminalRestartRefusal(t.name, error); }
       finally { release(); }
     }
     forgetSpawn(id);
