@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.23.3 - 2026-12-07
+
+- Restarting or updating Aya restores the saved project list and reattaches running terminal processes. If the handover is unavailable or a Conversation session is connected, Aya postpones the restart.
+- Closing a project or terminal immediately removes its tab. Aya records an unconfirmed stop in project history if the terminal host cannot respond.
+- Creating a terminal after an update uses the retained PTY owner when required, preserving both the existing processes and working TTY access for the new shell.
+
 ## v0.23.2 - 2026-12-07
 
 - Studio is available under Settings → General → Appearance. Choose from nine light and dark palettes or set a custom accent. Studio colors apply to terminals, conversations and Mermaid previews.
