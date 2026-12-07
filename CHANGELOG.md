@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Studio appearance: the Kanban board and the snippet drawer get Studio's look. Board lanes, cards and controls use one level of rounding instead of a box in a box, a card's title reads above its description, column controls show on hover or focus, and links use the Studio accent. Snippets read as a list of prompts in Studio's typeface, with send or type next to the name. In every appearance a card's description no longer grows larger than its title.
+
 ## v0.23.3 - 2026-12-07
 
 - Restarting or updating Aya restores the saved project list and reattaches running terminal processes. If the handover is unavailable or a Conversation session is connected, Aya postpones the restart.

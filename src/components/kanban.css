@@ -473,7 +473,7 @@
   align-self: flex-start;
   border: none;
   background: transparent;
-  color: #58a6ff;
+  color: var(--accent, #58a6ff);
   font-family: inherit;
   font-size: 11px;
   font-weight: 500;
@@ -494,6 +494,9 @@
 .aya-kanban-md p {
   margin: 0;
   white-space: pre-wrap;
+  /* The global `p` rule (armillary.css) sets body size and spacing; a card's text keeps the card's. */
+  font-size: inherit;
+  line-height: inherit;
 }
 
 .aya-kanban-md ul,
