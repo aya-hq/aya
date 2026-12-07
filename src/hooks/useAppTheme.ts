@@ -1,3 +1,5 @@
+import { studioPalette, type StudioAppearance } from "../studio-theme";
+import type { AppThemePreference } from "../app-preferences";
 import {
   useCallback,
   useEffect,
@@ -16,7 +18,8 @@ import {
 import type { Preset, Theme, ThemeColors } from "../types";
 
 interface AppThemeOptions {
-  appThemePreference: "system" | "light" | "dark" | "omarchy" | "violet";
+  studio: StudioAppearance;
+  appThemePreference: AppThemePreference;
   themes: Theme[];
   activeThemeId: string;
   setThemes: Dispatch<SetStateAction<Theme[]>>;
@@ -26,6 +29,7 @@ interface AppThemeOptions {
 }
 
 export function useAppTheme({
+  studio: { base, accent },
   appThemePreference,
   themes,
   activeThemeId,
@@ -43,9 +47,8 @@ export function useAppTheme({
 
   useEffect(() => {
     const root = document.documentElement;
-    // "omarchy" is not a light/dark mode; the skin effect below owns data-theme
-    // (it sets it to the Omarchy palette's own mode).
-    if (appThemePreference === "omarchy") return;
+    // The skin effect sets data-theme to the palette's light or dark mode.
+    if (appThemePreference === "omarchy" || appThemePreference === "violet" || appThemePreference === "studio") return;
     if (appThemePreference === "system") {
       root.removeAttribute("data-theme");
     } else {
@@ -58,11 +61,11 @@ export function useAppTheme({
   // Omarchy palette, and re-apply live when the Omarchy theme is switched.
   // Leaving the mode removes the inline vars, restoring the built-in theme.
   useEffect(() => {
-    if (appThemePreference === "violet") {
+    if (appThemePreference === "violet" || appThemePreference === "studio") {
       const root = document.documentElement;
-      const palette = { mode: "dark" as const, background: "#0c1018", foreground: "#dce3ef", accent: "#b9a6f7", muted: "#8190a8", selection: "#35304c" };
+      const palette = appThemePreference === "studio" ? studioPalette(base, accent) : { mode: "dark" as const, background: "#0c1018", foreground: "#dce3ef", accent: "#b9a6f7", muted: "#8190a8", selection: "#35304c" };
       const vars = paletteToChromeVars(palette);
-      root.dataset.theme = "dark";
+      root.dataset.theme = palette.mode;
       for (const [key, value] of Object.entries(vars)) root.style.setProperty(key, value);
       setSkinThemeColors(paletteToThemeColors(palette));
       return () => { for (const key of Object.keys(vars)) root.style.removeProperty(key); };
@@ -107,7 +110,7 @@ export function useAppTheme({
       unsubscribe();
       clearSkin();
     };
-  }, [appThemePreference]);
+  }, [appThemePreference, base, accent]);
 
   const onSaveThemes = useCallback(
     async (nextThemes: Theme[], nextActiveId: string) => {

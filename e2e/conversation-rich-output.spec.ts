@@ -195,12 +195,18 @@ test('Mermaid diagrams and charts follow live appearance changes, including the 
     await appearance('Violet').click();
     await expectTheme('rgb(12, 16, 24)', '#dce3ef');
     for (const color of await diagramColors()) expect(color.svg).toContain('#b9a6f7');
+    await appearance('Studio').click();
+    await expectTheme('rgb(250, 249, 245)', '#242c29');
+    await settings.getByRole('button', { name: 'Plum' }).click();
+    await expectTheme('rgb(46, 36, 50)', '#f6eaf5');
+    await settings.getByLabel('Studio accent').fill('#f8c46c');
+    await expect.poll(async () => (await diagramColors()).every(color => color.svg.includes('#f8c46c'))).toBe(true);
     await window.keyboard.press('Escape');
 
-    const violetImage = await images.first().getAttribute('src');
+    const studioImage = await images.first().getAttribute('src');
     await gui.getByRole('button', { name: 'Enlarge image: Mermaid diagram' }).first().click();
     const preview = window.getByRole('dialog', { name: 'Mermaid diagram' });
-    await expect(preview.getByRole('img')).toHaveAttribute('src', violetImage!);
+    await expect(preview.getByRole('img')).toHaveAttribute('src', studioImage!);
     await window.keyboard.press('Escape');
 
     await window.emulateMedia({ colorScheme: 'dark' });

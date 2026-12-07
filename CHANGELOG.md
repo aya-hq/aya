@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.23.2 - 2026-12-07
+
+- Studio is available under Settings → General → Appearance. Choose from nine light and dark palettes or set a custom accent. Studio colors apply to terminals, conversations and Mermaid previews.
+
 ## v0.23.1 - 2026-12-07
 
 - Add a plus button to each available worktree in the Classic and Stacked terminal lists. Choose a preset to start a terminal directly in that checkout, even when it has no terminals yet.

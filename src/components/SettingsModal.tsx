@@ -1,3 +1,5 @@
+import type { StudioAppearance } from "../studio-theme";
+import type { AppThemePreference } from "../app-preferences";
 import { useModalFocus } from './useModalFocus';
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -33,9 +35,10 @@ interface Props {
   snippets: Snippet[];
   themes: Theme[];
   activeThemeId: string;
-  appThemePreference: "system" | "light" | "dark" | "omarchy" | "violet";
+  studio: StudioAppearance;
+  appThemePreference: AppThemePreference;
   onAppThemePreferenceChange: (
-    theme: "system" | "light" | "dark" | "omarchy" | "violet",
+    theme: AppThemePreference,
   ) => void;
   terminalFontFamily: string;
   onTerminalFontFamilyChange: (fontFamily: string) => void;
@@ -94,6 +97,7 @@ export function SettingsModal({
   snippets,
   themes: initialThemes,
   activeThemeId: initialActiveThemeId,
+  studio,
   appThemePreference,
   onAppThemePreferenceChange,
   terminalFontFamily,
@@ -364,6 +368,7 @@ export function SettingsModal({
             {activeTab === "general" && (
               <GeneralTab
                 omarchy={omarchy}
+                studio={studio}
                 appThemePreference={appThemePreference}
                 onAppThemePreferenceChange={onAppThemePreferenceChange}
                 terminalFontFamily={terminalFontFamily}

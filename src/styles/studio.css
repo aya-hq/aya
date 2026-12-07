@@ -1,0 +1,58 @@
+@font-face {
+  font-family: "Studio Inter"; font-weight: 100 900; font-display: swap;
+  src: url("../assets/studio/inter-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-024F,U+1E00-1EFF;
+}
+@font-face {
+  font-family: "Studio Inter"; font-weight: 100 900; font-display: swap;
+  src: url("../assets/studio/inter-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF,U+2000-206F,U+20AC,U+2190-2199;
+}
+.aya-app[data-theme="studio"] {
+  --font-sans: "Studio Inter", system-ui, sans-serif;
+  --aya-pane-header-bg: var(--bg);
+  --aya-pane-header-border: var(--border);
+  --aya-pane-fg: var(--fg-primary);
+  --aya-pane-strong: var(--fg-primary);
+  --aya-pane-muted: var(--fg-tertiary);
+  --studio-selected: color-mix(in srgb,var(--accent) 12%,var(--bg));
+  font-family: var(--font-sans);
+}
+[data-theme="studio"] :is(.aya-projectrail,.aya-sidebar,.aya-statusbar) { background:var(--bg-secondary); }
+[data-theme="studio"] .aya-topbar { background:var(--bg-secondary); }
+[data-theme="studio"] .aya-topbar .aya-tab { color:var(--fg-secondary); font-size:13px; }
+[data-theme="studio"] .aya-topbar .aya-tab--active { color:var(--fg-primary); background:var(--bg); }
+[data-theme="studio"] .aya-tab--active::after { display:none; }
+[data-theme="studio"] :is(.aya-railtab,.aya-sidebar-row) { margin:2px 6px; border-radius:6px; border-color:transparent; }
+[data-theme="studio"] :is(.aya-railtab--active,.aya-sidebar-row--active) { background:var(--studio-selected); border-color:transparent; }
+[data-theme="studio"] .aya-sidebar-row--active {
+  background:color-mix(in srgb,var(--accent) 25%,var(--bg)); color:var(--fg-primary); box-shadow:none;
+}
+[data-theme="studio"] .aya-sidebar-row--active :is(.aya-sidebar-name,.aya-sidebar-summary,.aya-sidebar-close) { color:inherit; }
+[data-theme="studio"] .aya-sidebar-row--active:focus-visible { outline-color:var(--accent); outline-offset:-3px; }
+[data-theme="studio"] .aya-sidebar-row--active .aya-sidebar-name { font-weight:600; }
+[data-theme="studio"] :is(.aya-pane-header-title,.aya-tab-name,.aya-railtab-name) { font-weight:580; letter-spacing:-.015em; }
+[data-theme="studio"] .aya-gui-message-content { max-width:760px; margin-inline:auto; }
+[data-theme="studio"] .aya-gui-messages article { font:400 15px/1.55 var(--font-sans); }
+[data-theme="studio"] .aya-gui-messages article :is(h1,h2), [data-theme="studio"] .aya-gui-welcome h1 {
+  font:500 23px/29px "Iowan Old Style",Palatino,Georgia,serif; letter-spacing:-.025em; margin:7px 0 9px;
+}
+[data-theme="studio"] .aya-gui-messages article.user { background:var(--studio-selected); padding:10px 14px; border:0; border-radius:8px; }
+[data-theme="studio"] .aya-gui-messages article.user p { margin:3px 0; }
+[data-theme="studio"] .aya-gui-messages article>small { font:600 11px/16px var(--font-sans); letter-spacing:.025em; color:var(--fg-tertiary); }
+[data-theme="studio"] .aya-gui-messages article.user>small { color:var(--accent); }
+[data-theme="studio"] .aya-gui-body main>form { width:min(808px,100%); margin-inline:auto; }
+[data-theme="studio"] .aya-gui-body main>form>textarea { background:var(--bg); border-color:var(--border); font:400 15px/1.55 var(--font-sans); }
+[data-theme="studio"] :is(.aya-settings-pane,.aya-modal--settings,.aya-conversation) { font-family:var(--font-sans); }
+[data-theme="studio"] .aya-settings-pane h2 { font:500 25px/1.25 "Iowan Old Style",Palatino,Georgia,serif; }
+.aya-appearance-segmented { flex-wrap: wrap; }
+.aya-settings-general-row:has(.aya-studio-settings) {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.aya-settings-control:has(> .aya-studio-settings) {display:block;min-width:0}
+.aya-studio-settings {display:grid;gap:10px;width:100%;container-type:inline-size}
+.aya-studio-swatches {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+@container (max-width: 290px) { .aya-studio-swatches {grid-template-columns:repeat(2,minmax(0,1fr))} }
+@container (max-width: 185px) { .aya-studio-swatches {grid-template-columns:minmax(0,1fr)} }
+.aya-studio-swatches button {display:flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:5px;padding:6px 8px;font:500 12px var(--font-sans);cursor:pointer}
+.aya-studio-swatches button span {display:grid;place-items:center;width:15px;height:15px;flex:none;border-radius:50%;font-size:11px}
+.aya-studio-settings label {display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--fg-secondary);font-size:12px}
+.aya-studio-settings input {width:36px;height:30px}

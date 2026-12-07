@@ -1,3 +1,5 @@
+import "./styles/studio.css";
+import { useStudioAppearance } from "./studio-theme";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sharingPaneIds } from "./agentPreset";
 import { projectBaseCwd } from "./worktree";
@@ -763,8 +765,10 @@ export function App() {
   const { updateTerminalFontFamily, updateShowGitHubLink } =
     useAppPreferenceActions({ setTerminalFontFamily, setShowGitHubLink, setGithubLinks });
 
+  const studio = useStudioAppearance();
   const { skinThemeColors, onSaveThemes, onImportTheme, activeThemeColors } =
     useAppTheme({
+      studio,
       appThemePreference,
       themes,
       activeThemeId,
@@ -1270,7 +1274,7 @@ export function App() {
         isFullScreen ? "aya-app--fullscreen" : "",
       ].filter(Boolean).join(" ")}
       data-theme={appThemePreference === "system" ? undefined : appThemePreference}
-      data-accent={appThemePreference === "violet" ? undefined : "green"}
+      data-accent={appThemePreference === "violet" || appThemePreference === "studio" ? undefined : "green"}
     >
       <WebWaitingBanners
         projects={projects}
@@ -1668,6 +1672,7 @@ export function App() {
           snippets={snippets}
           themes={themes}
           activeThemeId={activeThemeId}
+          studio={studio}
           appThemePreference={appThemePreference}
           onAppThemePreferenceChange={setAppThemePreference}
           terminalFontFamily={terminalFontFamily}

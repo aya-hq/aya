@@ -96,3 +96,32 @@ test("Violet is selectable outside dev mode, persists on reload and restores sta
   await settings.getByTestId("appearance-segment").filter({ hasText: "System" }).click();
   await expect.poll(() => window.evaluate(() => document.documentElement.dataset.theme)).toBe(undefined);
 });
+
+test("Studio ships with nine palettes and retains a custom accent across reloads", async ({ window, app }) => {
+  await fireShortcut(app, "open-settings");
+  const settings = window.locator(".aya-modal--settings");
+  await settings.getByRole("button", { name: "Studio", exact: true }).click();
+  const palettes = settings.getByRole("group", { name: "Studio palettes" });
+  await expect(palettes.getByRole("button")).toHaveText([
+    /Paper/, "Mist", "Linen", "Sage", "Lilac", "Graphite", "Midnight", "Ember", "Plum",
+  ]);
+  const root = window.locator("html");
+  await expect(root).toHaveAttribute("data-theme", "light");
+  await expect(settings.locator(".aya-studio-settings")).toHaveCSS("display", "grid");
+
+  await palettes.getByRole("button", { name: "Midnight" }).click();
+  await expect(root).toHaveAttribute("data-theme", "dark");
+  await expect(palettes.getByRole("button", { name: "Midnight" })).toHaveAttribute("aria-pressed", "true");
+  await settings.getByLabel("Studio accent").fill("#a7d9ec");
+  const theme = () => window.evaluate(() => {
+    const root = document.documentElement;
+    return [root.dataset.theme, root.style.getPropertyValue("--bg"), root.style.getPropertyValue("--accent")];
+  });
+  await expect.poll(theme).toEqual(["dark", "#192333", "#a7d9ec"]);
+  await window.reload();
+  await expect.poll(theme).toEqual(["dark", "#192333", "#a7d9ec"]);
+  await fireShortcut(app, "open-settings");
+  await expect(settings.getByLabel("Studio accent")).toHaveValue("#a7d9ec");
+  await settings.getByRole("button", { name: "Light", exact: true }).click();
+  await expect.poll(theme).toEqual(["light", "", ""]);
+});

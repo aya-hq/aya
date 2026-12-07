@@ -7,13 +7,13 @@ import {
 import { TERMINAL_FONT_FAMILY_STORAGE_KEY } from "./storage-keys";
 import type { LayoutMode } from "./types";
 
-export type AppThemePreference = "system" | "light" | "dark" | "omarchy" | "violet";
+export type AppThemePreference = "system" | "light" | "dark" | "omarchy" | "violet" | "studio";
 
 
 
 // localStorage codecs for the simple preferences (see usePersistentPreference).
 export const THEME_CODEC = enumPreference<AppThemePreference>(
-  ["system", "light", "dark", "omarchy", "violet"],
+  ["system", "light", "dark", "omarchy", "violet", "studio"],
   "system",
 );
 export const MAC_OPTION_CODEC: PreferenceCodec<MacOptionKeyMode> = {

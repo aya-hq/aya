@@ -1,3 +1,5 @@
+import { studioBases, studioPresets, type StudioAppearance } from "../../studio-theme";
+import type { AppThemePreference } from "../../app-preferences";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction, type RefObject } from "react";
 import { PRESET_ID_SHELL } from "../../preset-ids";
 import { type LayoutMode, type Preset, type UsageHookStatus, type StatusHookStatus, type OmarchyStatus } from "../../types";
@@ -28,8 +30,9 @@ const WINDOW_LAYOUT_OPTIONS: ReadonlyArray<readonly [LayoutMode, string]> = [
 
 interface GeneralTabProps {
   omarchy: OmarchyStatus | null;
-  appThemePreference: "system" | "light" | "dark" | "omarchy" | "violet";
-  onAppThemePreferenceChange: (theme: "system" | "light" | "dark" | "omarchy" | "violet") => void;
+  studio: StudioAppearance;
+  appThemePreference: AppThemePreference;
+  onAppThemePreferenceChange: (theme: AppThemePreference) => void;
   terminalFontFamily: string;
   onTerminalFontFamilyChange: (fontFamily: string) => void;
   macOptionKeyMode: MacOptionKeyMode;
@@ -67,6 +70,7 @@ interface GeneralTabProps {
 
 export function GeneralTab({
   omarchy,
+  studio,
   appThemePreference,
   onAppThemePreferenceChange,
   terminalFontFamily,
@@ -130,13 +134,14 @@ export function GeneralTab({
     icon="contrast"
     title="Appearance"
     control={(
-    <div className="aya-settings-segmented" aria-label="Appearance">
+    <div className="aya-settings-segmented aya-appearance-segmented" aria-label="Appearance">
     {(
       [
         "system",
         "light",
         "dark",
         "violet",
+        "studio",
         // Omarchy is OFFERED only when it is installed with an active
         // theme - but it is always RENDERED while it is the selected
         // value, so the control can never show four unselected
@@ -165,7 +170,7 @@ export function GeneralTab({
             ? "Light"
             : theme === "dark"
               ? "Dark"
-              : theme === "violet" ? "Violet" : "Omarchy"}
+              : theme === "studio" ? "Studio" : theme === "violet" ? "Violet" : "Omarchy"}
       </button>
     ))}
     </div>
@@ -183,6 +188,22 @@ export function GeneralTab({
           // that is not being applied (App falls back to system).
           "Omarchy is not available here - following system appearance."}
     </SettingsRow>
+    {appThemePreference === "studio" && <SettingsRow icon="palette" title="Studio palette" control={<div className="aya-studio-settings">
+      <div className="aya-studio-swatches" role="group" aria-label="Studio palettes">
+        {studioBases.map(base => {
+          const palette = studioPresets[base];
+          const selected = studio.base === base && studio.accent.toLowerCase() === palette.accent;
+          return <button key={base} type="button" aria-pressed={selected} onClick={() => {
+            studio.setBase(base);
+            studio.setAccent(palette.accent);
+          }} style={{background: palette.background, color: palette.foreground}}>
+            <span aria-hidden="true" style={{background: palette.accent, color: palette.background}}>{selected ? "✓" : ""}</span>{base}
+          </button>;
+        })}
+      </div>
+      <label>Custom accent · {studio.base}<input type="color" aria-label="Studio accent" value={studio.accent} onChange={e => studio.setAccent(e.target.value)} /></label>
+    </div>}/>}
+
     <SettingsRow
     icon="text_fields"
     title="Terminal font"
