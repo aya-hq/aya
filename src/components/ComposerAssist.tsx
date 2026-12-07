@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import type { GuiEvent } from '../../shared/codex-gui';
 import type { GuiPaneInvoke,GuiSkill } from '../../shared/gui-actions.cjs';
 import { assistSupported, contextMeterText, contextUsageFromParams, filterSkills, insertSkill, parseSuggestionsPreference, skillPickerKey, skillQueryAt, type GuiAssistAgent, type GuiContextUsage, type SkillQuery } from '../gui-composer-assist';
@@ -22,6 +22,7 @@ export function useComposerAssist({ agent, ready, prompt, setPrompt, composer, i
   const [skills, setSkills] = useState<GuiSkill[]>([]);
   const [skillsRevision, setSkillsRevision] = useState(0);
   const [caret, setCaret] = useState(0);
+  const [caretPlacement, setCaretPlacement] = useState<{ position: number } | null>(null);
   const [active, setActive] = useState(0);
   /** The draft the user last moved through the picker in: Enter picks only then. */
   const [navigatedIn, setNavigatedIn] = useState<string | null>(null);
@@ -34,6 +35,13 @@ export function useComposerAssist({ agent, ready, prompt, setPrompt, composer, i
   useEffect(() => { if (prompt) setNextPrompt(''); }, [prompt]);
   // A replaced value (fill, recall, a snippet) moves the caret without a select event.
   useEffect(() => { const el = composer.current; setCaret(el && el.value === prompt ? el.selectionStart : prompt.length); }, [prompt, composer]);
+  // Place the caret when React commits the replacement, before typing can resume.
+  useLayoutEffect(() => {
+    const input = composer.current;
+    if (!input || !caretPlacement) return;
+    input.focus();
+    input.setSelectionRange(caretPlacement.position, caretPlacement.position);
+  }, [caretPlacement, composer]);
   useEffect(() => {
     if (!ready || !supported) return;
     let live = true;
@@ -55,7 +63,7 @@ export function useComposerAssist({ agent, ready, prompt, setPrompt, composer, i
   };
   const place = (next: { prompt: string; caret: number }) => {
     setPrompt(next.prompt); setCaret(next.caret); setActive(0);
-    requestAnimationFrame(() => { composer.current?.focus(); composer.current?.setSelectionRange(next.caret, next.caret); });
+    setCaretPlacement({ position: next.caret });
   };
   const at = Math.min(caret, prompt.length);
   const query: SkillQuery | null = supported && dismissed !== prompt ? skillQueryAt(prompt, at) : null;

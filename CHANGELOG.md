@@ -3,6 +3,7 @@
 ## v0.23.1 - 2026-12-07
 
 - Add a plus button to each available worktree in the Classic and Stacked terminal lists. Choose a preset to start a terminal directly in that checkout, even when it has no terminals yet.
+- Keep typing in the right place immediately after accepting a skill or a suggested prompt in Conversation GUI.
 
 ## v0.23.0 - 2026-12-07
 
