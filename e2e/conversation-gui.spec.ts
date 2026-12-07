@@ -575,7 +575,7 @@ test('resume picker preserves drafts and artifacts, imports native history and s
     await picker.getByRole('button', { name: 'New conversation', exact: true }).click();
     await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
     await expect(prompt).toHaveValue('');
-    await expect(gui.getByRole('button', { name: 'Artifacts', exact: true })).toBeVisible();
+    await expect(gui.getByRole('button', { name: 'Artifacts 1', exact: true })).toBeVisible();
     await prompt.fill('/resume delay'); await prompt.press('Enter');
     await expect(picker).toBeVisible();
     await expect(picker.getByRole('textbox', { name: 'Search conversations' })).toHaveValue('delay');
