@@ -1,0 +1,70 @@
+.aya-subagents {
+  flex: none;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.aya-subagents > strong { display: block; margin-bottom: 5px; font-size: 11px; }
+.aya-subagents > strong span { color: var(--fg-tertiary); margin-left: 4px; }
+.aya-subagent-cards { display: flex; gap: 6px; overflow-x: auto; padding: 3px; margin: -3px; }
+.aya-conversation .aya-subagent-card {
+  flex: 0 0 min(230px, 85%);
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 6px 9px;
+  text-align: left;
+}
+.aya-subagent-card-title { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
+.aya-subagent-card-title b, .aya-subagent-card-activity, .aya-subagent-progress > small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aya-subagent-card-title small, .aya-subagent-card-activity, .aya-subagent-progress small { color: var(--fg-secondary); font-size: 11px; }
+.aya-subagent-card[data-status="running"] .aya-subagent-card-title small { color: var(--accent); }
+.aya-subagent-progress { min-width: 0; display: grid; gap: 2px; }
+.aya-subagent-progress > span { display: flex; justify-content: space-between; gap: 8px; min-width: 0; font-size: 11px; }
+.aya-subagent-progress > span > span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.aya-subagent-progress > span small { flex: none; font-variant-numeric: tabular-nums; }
+.aya-subagent-progress progress { display: block; width: 100%; height: 6px; accent-color: var(--accent); }
+.aya-subagent-progress[data-status="paused"] progress { accent-color: var(--fg-tertiary); }
+.aya-subagent-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  justify-items: end;
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+}
+.aya-subagent-dialog {
+  width: min(100%, 560px);
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+  border-left: 1px solid var(--border);
+}
+.aya-subagent-dialog-heading, .aya-subagent-form {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: var(--bg-secondary);
+}
+.aya-subagent-dialog-heading { border-bottom: 1px solid var(--border); }
+.aya-subagent-context { flex: 1; min-height: 0; overflow: auto; padding: 14px; }
+.aya-subagent-context h2 { font-size: 18px; margin: 0; overflow-wrap: anywhere; }
+.aya-subagent-context p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 5px 0; line-height: 1.5; }
+.aya-subagent-context-status, .aya-subagent-context article strong { color: var(--fg-secondary); font-size: 11px; }
+.aya-subagent-context details, .aya-subagent-context article, .aya-subagent-context .aya-subagent-progress { margin-top: 10px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
+.aya-subagent-context article:is([data-kind="user"], [data-kind="relay"]) { background: var(--bg-secondary); }
+.aya-subagent-context summary { cursor: pointer; }
+.aya-subagent-form { border-top: 1px solid var(--border); justify-content: end; }
+.aya-subagent-form textarea, .aya-subagent-form p { width: 100%; margin: 0; }
+.aya-subagent-form textarea { resize: vertical; min-height: 55px; max-height: 25vh; }

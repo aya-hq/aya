@@ -242,6 +242,11 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       if (promptSuggestions) setTimeout(() => write({ type: 'prompt_suggestion', suggestion: 'Now run the tests', uuid: 'suggestion-1', session_id: 'claude-test-thread' }), 50);
       return;
     }
+    if (prompt.startsWith('The user is sending a message to the existing subagent "agent-2".')) {
+      write({ type: 'assistant', parent_tool_use_id: 'toolu_agent2', message: { content: [{ type: 'text', text: 'The subagent saw the forwarded message.' }] } });
+      if (!message.steer) complete('I forwarded the message.');
+      return;
+    }
     if (message.steer) {
       write({ method: 'fixture/steer', params: { prompt } });
       return;
@@ -328,6 +333,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
       write({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_agent2', content: [{ type: 'text', text: 'Async agent launched successfully.' }] }] } });
       write({ type: 'assistant', parent_tool_use_id: 'toolu_agent2', message: { content: [{ type: 'tool_use', id: 'toolu_tick', name: 'Bash', input: { command: 'for i in $(seq 200); do echo tick $i; sleep 0.15; done', description: 'Print ticks' } }] } });
       startTickingAgent();
+      write({ type: 'system', subtype: 'task_progress', task_id: 'agent-2', summary: '2 of 5 checks finished' });
       // The busy variant keeps its turn running alongside the subagent.
       if (prompt === 'stoppable-agent-busy') return;
       complete('A subagent is printing ticks.');

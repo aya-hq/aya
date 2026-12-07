@@ -5,10 +5,13 @@ import type { GuiProgress } from '../shared/gui-progress';
 import { CODEX_PROMPT_SUGGESTION_PROMPT, cleanPromptSuggestion, codexContextUsage, codexSkills, type GuiSkill } from './gui-composer-assist';
 // Development PoC: Codex owns the agent loop and policies; Aya owns presentation.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import type { GuiEvent, GuiArtifact, GuiApprovalDecision } from '../shared/codex-gui';
 import { codexPermissionPolicy, initialGuiPermissionMode, pendingApprovalsNotice, type GuiPermissionMode } from '../shared/gui-permission-mode.cjs';
 import type { EditSendInfo, EditTarget } from './gui-edit-from-here';
+import { GuiSubagentStore } from './gui-subagent-store';
+import type { GuiSubagentMessageMode } from '../shared/gui-subagents';
 
 const object = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const text = (value: unknown) => typeof value === 'string' ? value : '';
@@ -18,7 +21,7 @@ const receivers = (item: Record<string, unknown> | undefined): string[] => Array
 function subagentActivitySpawn(item: Record<string, unknown>, senderThreadId: string): Record<string, unknown> | null {
   if (item.kind !== 'started' || !text(item.id)) return null;
   const thread = text(item.agentThreadId), name = text(item.agentPath).split('/').filter(Boolean).at(-1)?.replace(/_/g, ' ') ?? '';
-  return { type: 'collabAgentToolCall', tool: 'spawnAgent', id: text(item.id), status: item.completedAtMs ? 'completed' : 'inProgress', senderThreadId, receiverThreadIds: thread ? [thread] : [], prompt: name, model: item.model ?? null, agentsStates: {} };
+  return { type: 'collabAgentToolCall', tool: 'spawnAgent', id: text(item.id), status: item.completedAtMs ? 'completed' : 'inProgress', senderThreadId, receiverThreadIds: thread ? [thread] : [], prompt: name, agentPath: text(item.agentPath), model: item.model ?? null, agentsStates: {} };
 }
 import { PRESENT_TOOL, OPEN_ARTIFACT_TOOL, presentArtifact } from './gui-artifact-tools';
 export { PRESENT_TOOL, OPEN_ARTIFACT_TOOL, workspaceImage, presentArtifact } from './gui-artifact-tools';
@@ -35,8 +38,10 @@ export class CodexGuiSession {
   private model = '';
   /** Side chats running on forked threads: their notifications never reach the conversation. */
   private sideThreads = new Map<string, { text: string; done: (error?: Error) => void }>();
-  /** Spawned subagents' threads and what each was asked to do, from the main thread's collab calls. */
-  private subagentThreads = new Map<string, string>();
+  readonly subagents = new GuiSubagentStore(event => this.emit(event));
+  // App-server can publish a child's initial turn before its parent announces
+  // the spawn. Keep the candidate turn off the list until ownership is known.
+  private earlyChildTurns = new Map<string, Record<string, unknown>>();
   /** Spawn calls by item ID, and the running turn of each subagent thread: a spawn call ends at once, but its row
    *  runs (and can be stopped) for as long as its agent's turn does. */
   private subagentSpawns = new Map<string, Record<string, unknown>>();
@@ -76,7 +81,8 @@ export class CodexGuiSession {
     this.writer?.close(); this.writer = null;
     for (const entry of this.pending.values()) { clearTimeout(entry.timer); entry.reject(Error(message)); }
     this.pending.clear(); this.requests.clear(); this.busy = false; this.turnId = null;
-    this.subagentSpawns.clear(); this.childTurns.clear();
+    this.subagentSpawns.clear(); this.childTurns.clear(); this.earlyChildTurns.clear();
+    this.subagents.finishActive();
     for (const wake of this.samplingWaiters) wake();
     if (!this.closing) this.emit({ method: 'aya/disconnected', params: { message } });
   }
@@ -317,7 +323,7 @@ export class CodexGuiSession {
     await this.rpc('thread/revert', { threadId: this.threadId, beforeTurnId: target.codexTurn });
     // A suggestion or side answer sampled from the dropped turns must not arrive, and their subagents are gone.
     this.samplingEpoch++; for (const wake of this.samplingWaiters) wake();
-    this.subagentSpawns.clear(); this.childTurns.clear(); this.subagentThreads.clear();
+    this.subagentSpawns.clear(); this.childTurns.clear(); this.earlyChildTurns.clear(); this.subagents.clear();
     return { threadId: this.threadId };
   }
   /** Stops the turn and every subagent still running, including one that outlived it. */
@@ -328,16 +334,61 @@ export class CodexGuiSession {
   }
   /** Stops one spawned subagent by interrupting its thread's turn; its row ends when that turn does. */
   async stopSubagent(itemId: string) {
-    const threads = receivers(this.subagentSpawns.get(itemId)).filter(thread => this.childTurns.has(thread));
+    const candidates = this.subagents.has(itemId) ? [itemId] : receivers(this.subagentSpawns.get(itemId));
+    const threads = candidates.filter(thread => this.subagents.get(thread)?.canStop);
     if (!threads.length) throw Error('This subagent is not running');
-    await Promise.all(threads.map(threadId => this.rpc('turn/interrupt', { threadId, turnId: this.childTurns.get(threadId)! })));
+    await Promise.all(threads.map(async threadId => {
+      const turnId = this.childTurns.get(threadId) || '';
+      await this.rpc('turn/interrupt', { threadId, turnId });
+      if (!turnId && !this.childTurns.has(threadId) && this.subagents.get(threadId)?.status === 'starting') {
+        this.childTurnChanged(threadId, 'turn/completed', { status: 'interrupted' });
+      }
+    }));
+  }
+  async messageSubagent(threadId: string, prompt: string): Promise<GuiSubagentMessageMode> {
+    const mode = this.subagents.get(threadId)?.messageMode;
+    if (!mode) throw Error('This subagent no longer has an active turn');
+    if (mode === 'via-parent') {
+      const path = this.subagentPath(threadId);
+      if (!path) throw Error('Codex did not report an address for this subagent');
+      const relay = `The user is sending a message to the existing subagent ${JSON.stringify(path)}. Use send_message to deliver the following user text verbatim to that exact target. If the target is unavailable, report that to the user. Message: ${JSON.stringify(prompt)}`;
+      if (this.busy) await this.steer(relay);
+      else await this.send(relay);
+      this.subagents.entry(threadId, { id: randomUUID(), kind: 'relay', text: prompt });
+      return mode;
+    }
+    const expectedTurnId = this.childTurns.get(threadId);
+    if (!expectedTurnId) throw Error('This subagent no longer has an active turn');
+    const clientUserMessageId = randomUUID();
+    await this.rpc('turn/steer', { threadId, expectedTurnId, clientUserMessageId, input: [{ type: 'text', text: prompt, text_elements: [] }] });
+    this.subagents.entry(threadId, { id: clientUserMessageId, kind: 'user', text: prompt });
+    return 'direct';
+  }
+  private subagentPath(thread: string) {
+    return text([...this.subagentSpawns.values()].find(item => receivers(item).includes(thread) && text(item.agentPath))?.agentPath);
   }
   private spawnRunning(item: Record<string, unknown>) { return receivers(item).some(thread => this.childTurns.has(thread)); }
   /** A subagent's turn started or ended: its spawn call's row runs, or ends with that turn. */
   private childTurnChanged(thread: string, method: string, turn: Record<string, unknown>) {
-    if (method === 'turn/started') this.childTurns.set(thread, text(turn.id));
+    const started = method === 'turn/started';
+    const turnId = text(turn.id);
+    if (started && !turnId) return;
+    if (!this.subagents.has(thread)) {
+      if (started) {
+        this.earlyChildTurns.set(thread, turn);
+        if (this.earlyChildTurns.size > 64) this.earlyChildTurns.delete(this.earlyChildTurns.keys().next().value!);
+        return;
+      }
+      this.earlyChildTurns.delete(thread);
+    }
+    if (started) {
+      this.childTurns.set(thread, turnId);
+      this.subagents.update(thread, { status: 'running', canStop: true, messageMode: this.subagentPath(thread) ? 'via-parent' : 'direct' });
+    }
     else {
+      if (turnId && this.childTurns.has(thread) && this.childTurns.get(thread) !== turnId) return;
       this.childTurns.delete(thread);
+      this.subagents.finish(thread, turn.status === 'interrupted' ? 'stopped' : turn.status === 'failed' ? 'failed' : 'completed');
       // Nobody waits for what the subagent asked once its turn is over.
       for (const [id, request] of this.requests) if (text(request.params.threadId) === thread) { this.requests.delete(id); this.emit({ method: 'aya/requestResolved', params: { id } }); }
     }
@@ -345,6 +396,29 @@ export class CodexGuiSession {
       if (!receivers(item).includes(thread)) continue;
       if (method === 'turn/started') this.emit({ method: 'item/started', params: { threadId: this.threadId, item: { ...item, status: 'inProgress', background: true } } });
       else if (!this.spawnRunning(item)) this.emit({ method: 'item/completed', params: { threadId: this.threadId, item: { ...item, status: turn.status === 'interrupted' ? 'interrupted' : turn.status === 'failed' ? 'failed' : 'completed', background: true } } });
+    }
+  }
+  private captureChild(thread: string, method: string, params: Record<string, unknown>) {
+    if (method === 'turn/started' || method === 'turn/completed') { this.childTurnChanged(thread, method, object(params.turn)); return; }
+    if (!this.subagents.has(thread)) return;
+    const item = object(params.item), itemId = text(item.id) || text(params.itemId);
+    if (method === 'item/agentMessage/delta') this.subagents.entry(thread, { id: itemId, kind: 'assistant', text: text(params.delta) }, true);
+    if (method === 'item/completed' && item.type === 'agentMessage') {
+      this.subagents.entry(thread, { id: itemId, kind: 'assistant', text: text(item.text) });
+      if (text(item.text)) this.subagents.update(thread, { activity: text(item.text).trim().split('\n')[0] });
+    }
+    if (method === 'item/started') {
+      const tool = text(item.command) || text(item.tool) || (item.type === 'fileChange' ? 'Editing files' : item.type === 'webSearch' ? text(item.query) : '');
+      if (tool) {
+        this.subagents.update(thread, { activity: tool });
+        this.subagents.entry(thread, { id: itemId, kind: 'tool', text: tool });
+      }
+    }
+    if (method === 'item/commandExecution/outputDelta') this.subagents.appendOutput(thread, text(params.delta));
+    if (method === 'turn/plan/updated' && Array.isArray(params.plan) && params.plan.length) {
+      const steps = params.plan.slice(0, 100).map(object);
+      const current = steps.filter(step => step.status === 'completed').length;
+      this.subagents.update(thread, { progress: { id: 'plan', label: 'Plan', current, total: steps.length, status: current === steps.length ? 'complete' : 'running', detail: text(params.explanation).slice(0, 240) || undefined } });
     }
   }
   async respond(id: string | number, value: { decision?: GuiApprovalDecision; answers?: Record<string, string>; note?: string }) {
@@ -401,10 +475,14 @@ const available = Array.isArray(request.params.availableDecisions) ? request.par
       const id = message.id as string | number;
       if (method === 'item/tool/call' && params.tool === 'aya_progress') {
         try {
-          const args = object(params.arguments), previous = this.progresses.get(text(args.progressId));
-          const progress = progressUpdate(args, previous);
-          this.progresses.set(progress.id, progress);
-          this.emit({ method: 'aya/progress', params: { progress } });
+          const args = object(params.arguments), thread = text(params.threadId);
+          const progress = thread && thread !== this.threadId
+            ? this.subagents.reportProgress(thread, args)
+            : progressUpdate(args, this.progresses.get(text(args.progressId)));
+          if (!thread || thread === this.threadId) {
+            this.progresses.set(progress.id, progress);
+            this.emit({ method: 'aya/progress', params: { progress } });
+          }
           this.write({ id, result: { success: true, contentItems: [{ type: 'inputText', text: JSON.stringify({ progressId: progress.id, current: progress.current, total: progress.total, status: progress.status }) }] } });
         } catch (error) { this.write({ id, result: { success: false, contentItems: [{ type: 'inputText', text: String(error) }] } }); }
         return;
@@ -435,7 +513,7 @@ const available = Array.isArray(request.params.availableDecisions) ? request.par
       }
       if (['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'item/permissions/requestApproval', 'item/tool/requestUserInput'].includes(method)) {
         // A subagent's request is marked so the main turn's end does not drop it while that agent still waits.
-        const thread = text(params.threadId), task = this.subagentThreads.get(thread);
+        const thread = text(params.threadId), task = this.subagents.get(thread)?.name;
         const files = method === 'item/fileChange/requestApproval' ? this.fileChanges.get(text(params.itemId)) : undefined;
         if (files?.length) params = { ...params, files: files.map(file => file.startsWith(this.cwd + '/') ? file.slice(this.cwd.length + 1) : file) };
         const request = { method, params: thread && this.threadId && thread !== this.threadId ? { ...params, subagent: task ? `Subagent: ${task}` : 'A subagent' } : params };
@@ -449,24 +527,36 @@ const available = Array.isArray(request.params.availableDecisions) ? request.par
     // Those turns must not change this pane's active turn or its conversation.
     // Server requests above still need their own replies regardless of origin.
     if (/^(?:turn\/|item\/|thread\/goal\/)/.test(method) && this.threadId && typeof params.threadId === 'string' && params.threadId !== this.threadId) {
-      if (method === 'turn/started' || method === 'turn/completed') this.childTurnChanged(params.threadId, method, object(params.turn));
+      this.captureChild(params.threadId, method, params);
       return;
     }
     if (object(params.item).type === 'subAgentActivity') {
       // Newer Codex reports a subagent as activity items instead of a spawnAgent call. Its start becomes the spawn
       // row; the other kinds are left out, as the row follows the subagent's own turns.
-      const spawn = subagentActivitySpawn(object(params.item), this.threadId);
+      const raw = object(params.item);
+      if (method === 'item/completed' && ['completed', 'interrupted'].includes(text(raw.kind))) {
+        const thread = text(raw.agentThreadId);
+        // A parent activity item may complete before the child's actual turn.
+        if (this.subagents.has(thread) && !this.childTurns.has(thread)) this.childTurnChanged(thread, 'turn/completed', { status: raw.kind });
+      }
+      const spawn = subagentActivitySpawn(raw, this.threadId);
       if (!spawn) return;
       params = { ...params, item: spawn };
     }
     const item = object(params.item);
-    if (item.type === 'collabAgentToolCall' && item.tool === 'spawnAgent' && Array.isArray(item.receiverThreadIds)) {
-      const task = text(item.prompt).trim().split('\n')[0]!.slice(0, 80);
-      for (const thread of item.receiverThreadIds) if (typeof thread === 'string') this.subagentThreads.set(thread, task);
-    }
     if (item.type === 'collabAgentToolCall' && item.tool === 'spawnAgent' && text(item.id)) {
       this.subagentSpawns.delete(text(item.id)); this.subagentSpawns.set(text(item.id), item);
       if (this.subagentSpawns.size > 100) this.subagentSpawns.delete(this.subagentSpawns.keys().next().value!);
+      const task = text(item.prompt);
+      for (const thread of receivers(item)) if (thread !== this.threadId && !this.sideThreads.has(thread)) {
+        const startupControls = !this.subagents.has(thread) && text(item.agentPath) ? { messageMode: 'via-parent' as const, canStop: true } : {};
+        this.subagents.update(thread, { name: task.trim().split('\n')[0] || 'Subagent', ...startupControls }, task);
+        const earlyTurn = this.earlyChildTurns.get(thread);
+        if (earlyTurn && this.subagents.has(thread)) {
+          this.earlyChildTurns.delete(thread);
+          this.childTurnChanged(thread, 'turn/started', earlyTurn);
+        }
+      }
       // The call ended, but the agent it started still works: its row keeps running.
       if (method === 'item/completed' && this.spawnRunning(item)) { this.emit({ method: 'item/started', params: { ...params, item: { ...item, status: 'inProgress', background: true } } }); return; }
     }

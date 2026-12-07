@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import { AYA_HOME } from './paths';
 import { PROGRESS_TOOL, progressUpdate } from './gui-progress';
+import { GuiSubagentStore } from './gui-subagent-store';
 import { PRESENT_TOOL, OPEN_ARTIFACT_TOOL, presentArtifact, workspaceImage } from './gui-artifact-tools';
 import { claudeContextUsage, claudeHarnessCommands, claudeSkills, cleanPromptSuggestion, type GuiSkill } from './gui-composer-assist';
 import type { CodexGuiSession } from './codex-gui-session';
@@ -42,7 +43,7 @@ export type GuiSessionInstance = Pick<
   | 'interrupt'
   | 'respond'
   | 'close'
-> & Partial<Pick<CodexGuiSession, 'listConversations' | 'readConversation' | 'stopSubagent' | 'setPermissionMode' | 'checkEditFromHere' | 'editFromHere' | 'skills' | 'setPromptSuggestions'>> & {
+> & Partial<Pick<CodexGuiSession, 'listConversations' | 'readConversation' | 'stopSubagent' | 'messageSubagent' | 'subagents' | 'setPermissionMode' | 'checkEditFromHere' | 'editFromHere' | 'skills' | 'setPromptSuggestions'>> & {
   /** Files a Claude checkpoint rewind would restore, or null when it cannot. */
   previewFileRewind?(target: EditTarget): Promise<string[] | null>;
   rewindFiles?(target: EditTarget): Promise<void>;
@@ -854,6 +855,7 @@ const CLAUDE_EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
 interface ClaudeSubagent {
   /** Claude's agent ID (`task_id`; `agent_id` in the agent's permission requests). */
   taskId: string;
+  runId?: string;
   description: string;
   prompt: string;
   subagentType: string;
@@ -871,6 +873,7 @@ function subagentToolLine(name: string, input: Record<string, unknown>): string 
 }
 
 export class ClaudeGuiSession extends BaseManagedGuiSession {
+  readonly subagents = new GuiSubagentStore(event => this.emit(event));
   private pendingControl = new Map<
     string,
     {
@@ -954,6 +957,7 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
     this.pendingControl.clear();
     this.requests.clear();
     this.agents.clear();
+    this.subagents.finishActive();
     for (const { tail } of this.taskTails.values()) tail.dispose();
     this.taskTails.clear();
     this.busy = false;
@@ -984,6 +988,14 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
   private reportAgent(id: string, method: 'item/started' | 'item/completed', status?: string) {
     const agent = this.agents.get(id);
     if (!agent) return;
+    if (method === 'item/started') {
+      this.subagents.update(id, {
+        name: agent.description || agent.subagentType || 'Subagent',
+        status: agent.taskId ? 'running' : 'starting',
+        canStop: !!agent.taskId,
+        messageMode: agent.taskId ? 'via-parent' : undefined,
+      }, agent.prompt);
+    }
     this.emit({
       method,
       params: {
@@ -1011,6 +1023,7 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
     if (!agent || agent.done || !line) return;
     const delta = (!raw && agent.output && !agent.output.endsWith('\n') ? '\n' : '') + line;
     agent.output = (agent.output + delta).slice(-100000);
+    this.subagents.appendOutput(id, delta);
     this.emit({ method: 'item/commandExecution/outputDelta', params: { itemId: id, delta } });
   }
 
@@ -1020,6 +1033,8 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
     for (const [taskId, entry] of this.taskTails) if (entry.agentId === id) { entry.tail.dispose(); this.taskTails.delete(taskId); }
     if (report.trim()) agent.output = (agent.output ? `${agent.output}${agent.output.endsWith('\n') ? '\n' : '\n\n'}${report.trim()}` : report.trim()).slice(-100000);
     agent.done = true;
+    if (report.trim()) this.subagents.entry(id, { id: `result:${agent.runId || id}`, kind: 'result', text: report.trim() });
+    this.subagents.finish(id, status === 'interrupted' ? 'stopped' : status === 'failed' ? 'failed' : 'completed');
     // A stopped subagent's questions and approvals have no one waiting for them any more.
     for (const [requestId, request] of this.requests) {
       if (agent.taskId && request.params.subagentTaskId === agent.taskId) { this.requests.delete(requestId); this.emit({ method: 'aya/requestResolved', params: { id: requestId } }); }
@@ -1063,6 +1078,16 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
       throw error;
     }
     this.finishAgent(id, 'interrupted', '');
+  }
+
+  async messageSubagent(id: string, prompt: string): Promise<'via-parent'> {
+    const agent = this.agents.get(id);
+    if (!agent?.taskId || agent.done) throw Error('This subagent is no longer active');
+    const relay = `The user is sending a message to the existing subagent ${JSON.stringify(agent.taskId)}. Use SendMessage to deliver the following user text verbatim to that exact agent ID. If the ID is unavailable, report that to the user. Message: ${JSON.stringify(prompt)}`;
+    if (this.busy) await this.steer(relay);
+    else await this.send(relay);
+    this.subagents.entry(id, { id: randomUUID(), kind: 'relay', text: prompt });
+    return 'via-parent';
   }
 
   /** "Subagent: Read the config" for an approval or question a subagent asks; empty for the main agent. */
@@ -1140,6 +1165,8 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
         sdkMcpServers: ['aya'],
         appendSystemPrompt: buildGuiDeveloperInstructions('Claude'),
         promptSuggestions: this.promptSuggestions,
+        agentProgressSummaries: true,
+        forwardSubagentText: true,
       });
       const responseObj = object(initRes.response);
       this.skillList = claudeSkills(responseObj.commands);
@@ -1621,7 +1648,7 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
     }
 
     // Subagent lifecycle. Background shell tasks report through the same events; only Agent calls are tracked.
-    if (type === 'system' && ['task_started', 'task_notification'].includes(text(message.subtype))) {
+    if (type === 'system' && ['task_started', 'task_progress', 'task_notification'].includes(text(message.subtype))) {
       // A shell command a subagent runs: tail what it prints into the subagent's output while it runs.
       const parentTask = text(message.parent_task_id);
       const owner = parentTask ? [...this.agents].find(([, agent]) => agent.taskId === parentTask && !agent.done)?.[0] : undefined;
@@ -1633,15 +1660,25 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
         return;
       }
       const id = text(message.tool_use_id) || [...this.agents].find(([, agent]) => agent.taskId === text(message.task_id))?.[0] || '';
+      if (id && !this.agents.has(id) && text(message.subtype) === 'task_started' && text(message.task_type) === 'local_agent') {
+        this.agents.set(id, { taskId: '', description: '', prompt: '', subagentType: '', background: false, done: false, output: '' });
+      }
       const agent = this.agents.get(id);
       if (!agent) return;
+      const runId = text(message.run_id);
+      if (runId && agent.runId && runId < agent.runId) return;
       if (text(message.subtype) === 'task_started') {
+        if (runId && agent.runId && runId > agent.runId) agent.done = false;
+        if (runId) agent.runId = runId;
         agent.taskId = text(message.task_id) || agent.taskId;
         agent.description ||= text(message.description);
         agent.subagentType ||= text(message.subagent_type);
         agent.prompt ||= text(message.prompt);
         if (message.is_backgrounded === true) agent.background = true;
         if (!agent.done) this.reportAgent(id, 'item/started');
+      } else if (text(message.subtype) === 'task_progress') {
+        const activity = text(message.summary) || text(message.last_tool_name) || text(message.description);
+        if (!agent.done && activity) this.subagents.update(id, { activity });
       } else {
         const status = text(message.status);
         this.finishAgent(id, status === 'completed' ? 'completed' : status === 'failed' ? 'failed' : 'interrupted', text(message.summary));
@@ -1653,10 +1690,16 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
     const parentToolUseId = text(message.parent_tool_use_id);
     if (parentToolUseId && (type === 'stream_event' || type === 'assistant' || type === 'user')) {
       if (type === 'assistant') {
-        const content = object(message.message).content;
-        for (const block of Array.isArray(content) ? content : []) {
+        const assistant = object(message.message), content = assistant.content;
+        const messageId = text(message.uuid) || text(assistant.id) || randomUUID();
+        for (const [index, block] of (Array.isArray(content) ? content : []).entries()) {
           const b = object(block);
-          if (text(b.type) === 'tool_use') this.agentOutput(parentToolUseId, subagentToolLine(text(b.name), object(b.input)));
+          if (text(b.type) === 'text' && text(b.text)) this.subagents.entry(parentToolUseId, { id: `${messageId}:${index}`, kind: 'assistant', text: text(b.text) });
+          if (text(b.type) === 'tool_use') {
+            const line = subagentToolLine(text(b.name), object(b.input));
+            this.agentOutput(parentToolUseId, line);
+            if (!this.agents.get(parentToolUseId)?.done) this.subagents.update(parentToolUseId, { activity: line });
+          }
         }
       }
       return;
@@ -1724,6 +1767,9 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
       if (Array.isArray(msg.content)) {
         for (const rawBlock of msg.content) {
           const b = object(rawBlock);
+          if (text(b.type) === 'tool_use' && text(b.id) && CLAUDE_AGENT_TOOLS.has(text(b.name)) && !this.agents.has(text(b.id))) {
+            this.agents.set(text(b.id), { taskId: '', description: '', prompt: '', subagentType: '', background: false, done: false, output: '' });
+          }
           const agent = text(b.type) === 'tool_use' ? this.agents.get(text(b.id)) : undefined;
           if (agent && !agent.done) {
             const input = object(b.input);

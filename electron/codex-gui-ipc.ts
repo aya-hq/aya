@@ -330,6 +330,14 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       const journal = new GuiRecoveryJournal(); journals.set(key, journal);
       const session = createGuiSession(agent, function emitToPanel(rawPayload) {
         if (panels.closing.has(key) || sessions.get(key)?.session !== session) return;
+        // The connected session retains the current list. A recovered view
+        // reads it directly, so these snapshots need no transcript journal.
+        if (rawPayload.method === 'aya/subagents') {
+          if (!recoverablePanels.has(key) && !event.sender.isDestroyed()) {
+            try { event.sender.send('codex-gui:event', id, rawPayload); } catch { /* The next view reads the session list. */ }
+          }
+          return;
+        }
         turnDiffs.observe(key, params.cwd, rawPayload, emitToPanel);
         const payload = journal.record(rawPayload);
         if (payload.method === 'aya/session' && typeof payload.params.threadId === 'string') { const snapshot = snapshots.get(key); if (snapshot) snapshot.threadId = payload.params.threadId; }
@@ -557,6 +565,14 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     // A Stop waits until every send of the pane, one sent while a turn runs too, has reached the agent, so it stops the turn they start.
     if (action === 'interrupt') { await Promise.all(startingSends.get(key) ?? []); return entry.session.interrupt(); }
     if (action === 'stop-subagent') { if (!entry.session.stopSubagent) throw Error('This agent cannot stop a single subagent'); return entry.session.stopSubagent(value); }
+    if (action === 'list-subagents') return entry.session.subagents?.list() ?? { version: 0, agents: [] };
+    if (action === 'subagent-context') return entry.session.subagents?.detail(value) ?? null;
+    if (action === 'message-subagent') {
+      if (!entry.session.messageSubagent) throw Error('This harness cannot message a subagent');
+      if (editingPanels.has(key)) throw Error('Wait for the conversation edit to finish');
+      if (value.id.length > 200 || !value.text.trim() || value.text.length > 12000) throw Error('Enter a message up to 12000 characters');
+      return entry.session.messageSubagent(value.id, value.text);
+    }
     if (action === 'read-linked-file') return readWorkspaceFile(entry.cwd, value);
     if (action === 'image') return workspaceImage(entry.cwd, value, { allowTemporary: true });
     if (action === 'command') return entry.session.command(value.name, value.argument);

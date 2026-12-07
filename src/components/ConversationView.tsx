@@ -41,6 +41,7 @@ import { conversationSwitchRefusal } from '../pane-mode';
 import { beginPaneModeSwitch,cancelPaneModeSwitch,paneModeFailed,paneModeReady,paneModeTarget } from '../pane-mode-transition';
 import { ConversationMarkdown } from './ConversationMarkdown';
 import { ConversationTurnTimer } from './ConversationTurnTimer';
+import { ConversationSubagents } from './ConversationSubagents';
 import { GuiDiffDialog,TurnChanges } from './GuiDiffDialog';
 import { EditFromHereBar,useEditFromHere } from './EditFromHere';
 import { editableMessageIds,editPlan,messagesBefore,recordClaudeHead,type EditInfo } from '../gui-edit-from-here';
@@ -1126,6 +1127,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     }}
   >
     {guiHeader}
+    <ConversationSubagents api={api} terminalId={terminal.id} ready={ready} />
     <div className="aya-sr-only" aria-live="polite" aria-atomic="true" data-testid="gui-announcer">{announcement}</div>
     {restored && <div className="aya-gui-save-state" data-state={saveStatus}><span role="status" aria-label="Conversation save status">{saveStatus === 'saved' ? 'Saved locally' : saveStatus === 'error' ? 'Not saved' : 'Saving…'}</span>{saveError && <><span>{saveError}</span><button type="button" disabled={saveStatus === 'saving'} onClick={() => void persistLatest()}>Retry save</button></>}</div>}
     {history !== null && <div ref={historyDialog} className="aya-session-picker" role="dialog" aria-modal="true" aria-label="Resume conversation">

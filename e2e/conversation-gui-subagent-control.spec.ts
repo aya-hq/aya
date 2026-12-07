@@ -135,3 +135,90 @@ test('a Codex subagent runs while its thread works and stops from its own row', 
     await expect(turnStatus).toHaveText('Turn complete');
   } finally { await cleanUpSeeded(seed, app); }
 });
+
+test('the parent shows a Codex child’s progress, and its own context can message and stop just that child', async () => {
+  const seed = commonJs(seedCodexGui());
+  const app = await launchApp(seed);
+  try {
+    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
+    const parentPrompt = gui.getByRole('textbox', { name: 'Message Codex' });
+    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    await parentPrompt.fill('subagent-context'); await parentPrompt.press('Enter');
+    const subagents = gui.getByRole('region', { name: 'Subagents' });
+    const child = subagents.getByRole('button', { name: 'Open subagent Watch the build' });
+    const peer = subagents.getByRole('button', { name: 'Open subagent Check the fixtures' });
+    await expect(child.getByRole('progressbar', { name: 'Suites checked' })).toHaveAttribute('value', '1');
+    await expect(child).toContainText('Cold-start suite');
+    await expect(peer).toContainText('Working');
+    await expect(gui.getByRole('main').getByRole('progressbar')).toHaveCount(0);
+    await parentPrompt.fill('Parent draft');
+    await child.click();
+    const context = gui.getByRole('dialog', { name: 'Subagent Watch the build' });
+    await expect(context.getByText('I am checking the cold-start path.')).toBeVisible();
+    await expect(context.locator('pre')).toContainText('suite 1 passed');
+    await context.getByRole('textbox', { name: 'Message to subagent' }).fill('Please check Linux too');
+    await context.getByRole('button', { name: 'Send message', exact: true }).click();
+    await expect(context.getByText('Child received: Please check Linux too')).toBeVisible();
+    await expect(context.getByRole('status')).toHaveText('Sent to subagent.');
+    await expect(gui.locator('.aya-gui-messages').getByText(/Child received/)).toHaveCount(0);
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> };
+      const original = handlers._invokeHandlers.get('codex-gui')!;
+      ipcMain.removeHandler('codex-gui');
+      ipcMain.handle('codex-gui', (event, id, action, value) =>
+        action === 'message-subagent' ? new Promise(() => {}) : original(event, id, action, value));
+    });
+    await context.getByRole('textbox', { name: 'Message to subagent' }).fill('Hold this reply');
+    const send = context.getByRole('button', { name: 'Send message', exact: true });
+    await send.click();
+    await expect(send).toBeDisabled();
+    await context.getByRole('button', { name: 'Stop subagent' }).click();
+    await expect(context.getByText('Stopped', { exact: true })).toBeVisible();
+    await expect(context.getByRole('textbox', { name: 'Message to subagent' })).toHaveCount(0);
+    await context.getByRole('button', { name: 'Back to conversation' }).click();
+    await expect(child).toContainText('Stopped');
+    await expect(peer).toContainText('Working');
+    await expect(parentPrompt).toHaveValue('Parent draft');
+  } finally { await cleanUpSeeded(seed, app); }
+});
+
+test('Claude reports subagent activity to the parent and accepts a request to forward a message', async () => {
+  const seed = seedClaudeGui();
+  const app = await launchApp(seed);
+  try {
+    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
+    const parentPrompt = gui.getByRole('textbox', { name: 'Message Claude' });
+    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    await parentPrompt.fill('stoppable-agent'); await parentPrompt.press('Enter');
+    const child = gui.getByRole('button', { name: 'Open subagent Print ticks' });
+    await expect(child).toContainText('2 of 5 checks finished');
+    await child.click();
+    const context = gui.getByRole('dialog', { name: 'Subagent Print ticks' });
+    await expect(context.locator('pre')).toContainText('tick 1');
+    await context.getByRole('textbox', { name: 'Message to subagent' }).fill('Include a summary');
+    await context.getByRole('button', { name: 'Send via parent' }).click();
+    await expect(context.getByRole('status')).toHaveText('Parent agent was asked to forward your message.');
+    await expect(context.getByText('The subagent saw the forwarded message.')).toBeVisible();
+    await context.getByRole('button', { name: 'Stop subagent' }).click();
+    await expect(context.getByText('Stopped', { exact: true })).toBeVisible();
+    await context.getByRole('button', { name: 'Back to conversation' }).click();
+    await expect(child).toContainText('Stopped');
+  } finally { await cleanUpSeeded(seed, app); }
+});
+
+test('parent-owned Codex children use the parent’s message route', async () => {
+  const seed = commonJs(seedCodexGui());
+  const app = await launchApp(seed);
+  try {
+    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
+    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
+    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    await prompt.fill('subagent-parent-owned'); await prompt.press('Enter');
+    await gui.getByRole('button', { name: 'Open subagent watch build' }).click();
+    const context = gui.getByRole('dialog', { name: 'Subagent watch build' });
+    await context.getByRole('textbox', { name: 'Message to subagent' }).fill('Please check Linux');
+    await context.getByRole('button', { name: 'Send via parent' }).click();
+    await expect(context.getByRole('status')).toHaveText('Parent agent was asked to forward your message.');
+    await expect(context.getByText('I received the parent-owned message.')).toBeVisible();
+  } finally { await cleanUpSeeded(seed, app); }
+});

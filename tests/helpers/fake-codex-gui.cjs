@@ -36,6 +36,12 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     write({ id: message.id, result: { thread: { id: p.threadId || (process.env.AYA_E2E_RUN === '1' ? 'thread-' + process.pid : 'test-thread') }, model: 'fake-codex' } });
   } else if (message.method === 'model/list') write({ id: message.id, result: { data: [{ id: 'fake-codex', model: 'fake-codex', displayName: 'Fake Codex', supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }], defaultReasoningEffort: 'low' }, { id: 'fake-pro', model: 'fake-pro', displayName: 'Fake Pro', supportedReasoningEfforts: [{ reasoningEffort: 'high' }], defaultReasoningEffort: 'high' }] } });
   else if (message.method === 'turn/steer') {
+    if (p.threadId === 'child-run-thread') {
+      if (p.expectedTurnId !== 'child-run-turn') { write({id: message.id, error: {message: 'Wrong child turn'}}); return; }
+      write({ id: message.id, result: { turnId: p.expectedTurnId } });
+      event('item/completed', { threadId: p.threadId, item: { id: 'child-user-reply', type: 'agentMessage', text: 'Child received: ' + p.input[0].text } });
+      return;
+    }
     if (slowSteer) {
       event('fixture/steer', p);
       const shouldReject = p.input?.[0]?.text === 'reject once' && !rejectedSlowSteer;
@@ -153,7 +159,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       event('fixture/foreign-finished', {});
       return;
     }
-    if (prompt === 'subagent-runs' || prompt === 'subagent-runs-busy') {
+    if (prompt === 'subagent-runs' || prompt === 'subagent-runs-busy' || prompt === 'subagent-context') {
       // A spawned agent's turn keeps running after the call that spawned it (and, unless busy, the main turn) ended.
       write({ id: message.id, result: { turn: { id: 'turn', status: 'inProgress' } } });
       event('turn/started', { threadId: p.threadId, turn: { id: 'turn' } });
@@ -161,10 +167,20 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       event('item/started', { threadId: p.threadId, item: { ...spawn, status: 'inProgress' } });
       event('turn/started', { threadId: 'child-run-thread', turn: { id: 'child-run-turn' } });
       event('item/completed', { threadId: p.threadId, item: { ...spawn, status: 'completed' } });
-      if (prompt === 'subagent-runs') { event('turn/completed', { threadId: p.threadId, turn: { id: 'turn', status: 'completed' } }); busy = false; }
+      if (prompt === 'subagent-context') {
+        event('item/agentMessage/delta', { threadId: 'child-run-thread', itemId: 'scan', delta: 'I am checking the cold-start path.' });
+        event('item/started', { threadId: 'child-run-thread', item: { id: 'cmd-1', type: 'commandExecution', command: 'npm test' } });
+        event('item/commandExecution/outputDelta', { threadId: 'child-run-thread', itemId: 'cmd-1', delta: 'suite 1 passed' });
+        const peer = { ...spawn, id: 'spawn-peer', receiverThreadIds: ['child-peer-thread'], prompt: 'Check the fixtures' };
+        // The child's turn is allowed to arrive before the announcement of that child.
+        event('turn/started', { threadId: 'child-peer-thread', turn: { id: 'child-peer-turn' } });
+        event('item/completed', { threadId: p.threadId, item: peer });
+        write({ id: 'child-progress', method: 'item/tool/call', params: { threadId: 'child-run-thread', turnId: 'child-run-turn', tool: 'aya_progress', arguments: { label: 'Suites checked', current: 1, total: 4, detail: 'Cold-start suite' } } });
+      }
+      if (prompt !== 'subagent-runs-busy') { event('turn/completed', { threadId: p.threadId, turn: { id: 'turn', status: 'completed' } }); busy = false; }
       return;
     }
-    if (prompt === 'subagent-activity') {
+    if (prompt === 'subagent-activity' || prompt === 'subagent-parent-owned') {
       // Codex 0.172 reports a spawned agent as subAgentActivity items, not a spawnAgent call; its thread's turns follow.
       write({ id: message.id, result: { turn: { id: 'turn', status: 'inProgress' } } });
       event('turn/started', { threadId: p.threadId, turn: { id: 'turn' } });
@@ -173,8 +189,16 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       event('item/completed', { threadId: p.threadId, item: { ...activity, completedAtMs: 1 } });
       event('turn/started', { threadId: 'child-run-thread', turn: { id: 'child-run-turn' } });
       event('item/started', { threadId: p.threadId, item: { type: 'collabAgentToolCall', id: 'call_wait', tool: 'wait', status: 'inProgress', senderThreadId: p.threadId, receiverThreadIds: [], agentsStates: {} } });
-      event('item/completed', { threadId: p.threadId, item: { type: 'subAgentActivity', id: 'subagent-completed-1', kind: 'completed', agentThreadId: 'child-run-thread', agentPath: '/root/watch_build', startedAtMs: 2, completedAtMs: 2 } });
+      if (prompt === 'subagent-activity') event('item/completed', { threadId: p.threadId, item: { type: 'subAgentActivity', id: 'subagent-completed-1', kind: 'completed', agentThreadId: 'child-run-thread', agentPath: '/root/watch_build', startedAtMs: 2, completedAtMs: 2 } });
       event('turn/completed', { threadId: p.threadId, turn: { id: 'turn', status: 'completed' } }); busy = false;
+      return;
+    }
+    if (prompt.startsWith('The user is sending a message to the existing subagent "/root/watch_build".')) {
+      write({ id: message.id, result: { turn: { id: 'parent-relay', status: 'inProgress' } } });
+      event('turn/started', { threadId: p.threadId, turn: { id: 'parent-relay' } });
+      event('item/completed', { threadId: 'child-run-thread', item: { id: 'relayed-input', type: 'agentMessage', text: 'I received the parent-owned message.' } });
+      event('turn/completed', { threadId: p.threadId, turn: { id: 'parent-relay', status: 'completed' } });
+      busy = false;
       return;
     }
     if (prompt === 'subagent-turn-ends-asking') {

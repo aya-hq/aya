@@ -68,6 +68,9 @@ export interface GuiActions {
   'edit-from-here': { value: { phase: 'check' | 'apply'; target: GuiEditTarget; revertFiles?: boolean }; result: { files: GuiFileRevert } | { threadId: string; filesReverted: boolean } };
   interrupt: { result: unknown };
   'stop-subagent': { value: string; result: unknown };
+  'list-subagents': { value: undefined; result: import('./gui-subagents').GuiSubagentList };
+  'subagent-context': { value: string; result: import('./gui-subagents').GuiSubagentDetail | null };
+  'message-subagent': { value: { id: string; text: string }; result: import('./gui-subagents').GuiSubagentMessageMode };
   'read-linked-file': { value: string; result: GuiFilePreview };
   image: { value: string; result: string };
   command: { value: { name: string; argument: string }; result: unknown };
