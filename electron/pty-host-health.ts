@@ -191,8 +191,8 @@ export function createPtyHostHealth(deps: PtyHostHealthDeps) {
     return app.getVersion();
   })();
 
-  // Set to true when a stale PTY host is detected on launch (#28). The Restart
-  // Aya menu item reads this flag so it can kill the stale host before relaunching.
+  // The menu badge marks an older or unavailable host. Restart Aya preserves
+  // the host; Diagnostics is where the user can explicitly replace it.
   let staleHostDetected = false;
 
   /** On launch, reap a stale PTY host (#28) even with live terminals, asking first when that stops work in a pane

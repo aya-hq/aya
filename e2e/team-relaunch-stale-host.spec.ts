@@ -1,5 +1,5 @@
-// A running team across a relaunch whose pty host script was rebuilt: boot reaps
-// the stale host, the agents respawn under their roles, the held report is typed once.
+// A running team across a relaunch whose PTY host script was rebuilt:
+// the original agents and their pending approval stay alive.
 
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,14 +19,10 @@ import {
   heldEntry,
   runningTeam,
   RELAUNCH_TEAM,
-  countMatches,
 } from "./helpers/team";
 import { trackLaunches } from "./helpers/relaunch";
 import { firstTerminalShown } from "./helpers/terminal";
-import { TEAM_REDELIVERY_MS, TEAM_RELAUNCH_TEST_TIMEOUT_MS } from "./timeouts";
-
-/** Long enough for another redelivery pass to have run. */
-const ANOTHER_PASS_MS = 2 * E2E_REDELIVERY_MS + 1_000;
+import { TEAM_RELAUNCH_TEST_TIMEOUT_MS } from "./timeouts";
 
 const OLD_ROUND_LOG = heldEntry(1, "aya", "implementer", "Round 1: old round");
 
@@ -43,13 +39,13 @@ async function launch(seeded: SeededEnv) {
   return started;
 }
 
-test.describe("a stale pty host reaped at boot", () => {
+test.describe("an authenticated stale PTY host kept at boot", () => {
   const hostScript = PTY_HOST_SCRIPT;
   const built = readFileSync(hostScript);
   // A host started from other bytes than the ones the next app life finds is stale.
   test.afterEach(() => writeFileSync(hostScript, built));
 
-  test("the agents respawn under the same roles, and the held report is typed once", async ({ seeded }) => {
+  test("the agents retain their process IDs, roles and pending approval", async ({ seeded }) => {
     test.setTimeout(TEAM_RELAUNCH_TEST_TIMEOUT_MS);
     const env = relaunchEnv(seeded, RELAUNCH_MINUTE_MS, "0", E2E_REDELIVERY_MS);
     const read = teamLog(seeded.projectDir);
@@ -57,6 +53,9 @@ test.describe("a stale pty host reaped at boot", () => {
     await expect.poll(() => read("tab-left"), { timeout: TEAM_AGENT_READY_TIMEOUT_MS }).toMatch(/FAIL .*implementer: shows an approval prompt/);
     await expect.poll(() => roundsIn(read("tab-left")).length, { timeout: ROUND_WAIT_MS }).toBeGreaterThan(0);
     const assignments = readAssignments(seeded.ayaHome);
+    const paneIds = () => (JSON.parse(readFileSync(join(seeded.ayaHome, "pty-owner", "record.json"), "utf8")).panes as { id: string; pid: number }[])
+      .map(({ id, pid }) => [id, pid]);
+    const before = paneIds();
     const hostsBefore = hostPidsForHome(seeded.ayaHome);
     expect(hostsBefore.length).toBeGreaterThan(0);
     await quit(first.app);
@@ -64,18 +63,13 @@ test.describe("a stale pty host reaped at boot", () => {
     const lastRound = Math.max(...roundsIn(read("tab-left")));
 
     appendFileSync(hostScript, "\n// rebuilt\n");
-    await launch(env);
-    writeFileSync(hostScript, built);
-    expect(hostPidsForHome(seeded.ayaHome).filter((pid) => hostsBefore.includes(pid)), "the old host is gone").toEqual([]);
+    const second = await launch(env);
+    await expect.poll(() => second.window.evaluate(() => window.aya.ptyBuffer("tab-right"))).toContain("Do you want to proceed?");
+    expect(hostPidsForHome(seeded.ayaHome)).toEqual(hostsBefore);
+    expect(paneIds()).toEqual(before);
 
-    await expect.poll(() => read("tab-right"), { timeout: TEAM_AGENT_READY_TIMEOUT_MS + 3 * TEAM_REDELIVERY_MS }).toMatch(/peer report from life 1/);
-    expect(read("tab-right")).not.toMatch(/old round/);
     expect(readAssignments(seeded.ayaHome)).toEqual(assignments);
-    await expect.poll(() => read("tab-left"), { timeout: TEAM_AGENT_READY_TIMEOUT_MS }).toMatch(/WHOAMI team +ux-review\nyou +tester/);
-    await expect.poll(() => roundsIn(read("tab-left")).length, { timeout: ROUND_WAIT_MS }).toBeGreaterThan(0);
-    expect(Math.min(...roundsIn(read("tab-left")))).toBeGreaterThan(lastRound);
-    // Another redelivery pass finds nothing owed.
-    await new Promise((resolve) => setTimeout(resolve, ANOTHER_PASS_MS));
-    expect(countMatches(read("tab-right"), /peer report from life 1/g)).toBe(1);
+    await expect.poll(() => Math.max(...roundsIn(read("tab-left"))), { timeout: ROUND_WAIT_MS }).toBeGreaterThan(lastRound);
+    expect(read("tab-right")).not.toMatch(/old round|peer report from life 1/);
   });
 });

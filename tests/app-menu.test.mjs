@@ -11,19 +11,11 @@ const { buildMenuTemplate, installApplicationMenu, makeCirclePng, setStaleMenuIc
 function setup(over = {}) {
   const log = [];
   let focused = { id: "first" };
-  let stale = false;
   const deps = {
-    app: { relaunch: () => log.push(["relaunch"]), quit: () => log.push(["quit"]) },
     platform: "darwin",
     windowTitle: "Aya Dev",
     maxKeyboardProjects: 9,
-    staleHostDetected: () => stale,
-    confirmLosingWork: async (...args) => (log.push(["confirm", ...args]), true),
-    ptyHost: { restart: async () => (log.push(["restart-host"]), true) },
-    restartTerminals: async()=>{
-      if(!await deps.confirmLosingWork("Restarting Aya Dev","Restart"))throw Error("restart cancelled");
-      if(deps.staleHostDetected()&&!await deps.ptyHost.restart())throw Error("old host did not exit");
-    },
+    restartAya: async () => { log.push(["restart-aya"]); },
     showAyaAboutPanel: () => log.push(["about"]),
     dispatchShortcut: (action) => log.push(["shortcut", action]),
     openNewWindow: async () => log.push(["new-window"]),
@@ -36,7 +28,6 @@ function setup(over = {}) {
   return {
     deps, template, items, log,
     click: (label) => items.find((item) => item.label === label).click(),
-    setStale: (value) => { stale = value; },
     setFocused: (value) => { focused = value; },
   };
 }
@@ -134,51 +125,10 @@ test("install configures identity before building and setting the application me
   assert.deepEqual(log, [["identity"], ["build"], ["set"]]);
 });
 
-test("a current host keeps its panes when Aya restarts", async () => {
+test("Restart Aya delegates to the app restart route", async () => {
   const s = setup();
   await s.click("Restart Aya Dev");
-  assert.deepEqual(s.log, [["relaunch"], ["quit"]]);
-});
-
-test("a stale host asks and cancellation stops the restart", async () => {
-  const s = setup();
-  s.setStale(true);
-  s.deps.confirmLosingWork = async (...args) => (s.log.push(["confirm", ...args]), false);
-  await s.click("Restart Aya Dev");
-  assert.deepEqual(s.log, [["confirm", "Restarting Aya Dev", "Restart"]]);
-});
-
-test("a confirmed stale host restart finishes before relaunch and quit", async () => {
-  const s = setup();
-  s.setStale(true);
-  let finish;
-  s.deps.ptyHost.restart = () => {
-    s.log.push(["restart-host"]);
-    return new Promise((resolve) => { finish = resolve; });
-  };
-  const clicked = s.click("Restart Aya Dev");
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(s.log, [["confirm", "Restarting Aya Dev", "Restart"], ["restart-host"]]);
-  finish(true);
-  await clicked;
-  assert.deepEqual(s.log.slice(-2), [["relaunch"], ["quit"]]);
-});
-
-test("confirmation errors keep Aya open without stopping an unapproved host", async () => {
-  const s = setup();
-  s.setStale(true);
-  s.deps.confirmLosingWork = async () => { s.log.push(["confirm-error"]); throw new Error("gone"); };
-  s.deps.ptyHost.restart = async () => { s.log.push(["restart-error"]); throw new Error("gone"); };
-  await s.click("Restart Aya Dev");
-  assert.deepEqual(s.log, [["confirm-error"]]);
-});
-
-test("the stale flag is read at click time and again after confirmation", async () => {
-  const s = setup();
-  s.setStale(true);
-  s.deps.confirmLosingWork = async () => { s.setStale(false); return true; };
-  await s.click("Restart Aya Dev");
-  assert.deepEqual(s.log, [["relaunch"], ["quit"]]);
+  assert.deepEqual(s.log, [["restart-aya"]]);
 });
 
 test("the red dot PNG preserves its original bytes and circle pixels", () => {

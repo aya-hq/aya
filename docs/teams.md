@@ -597,16 +597,15 @@ messages about one commit over 12 minutes read as "progressing".)
   dialog on its screen), as does the agent's next status; its next message lifts the hold on rounds. A team with no lead gets no round, only the status. The limits
   (30 / 10 / 60 min) live in `electron/team-times.ts`; `AYA_E2E_TEAM_MINUTE_MS`
   scales them.
-- **A restart stops work in panes**: leaving a CLI stops the background tasks and monitors its
-  session ran (Claude Code: "1 monitor couldn't be moved and was stopped"), and a new process cuts
-  off an agent's turn and a command a shell runs (#217). A restart Aya makes on purpose (Restart
-  terminal, Restart the PTY host, Restart to update, Restart Aya with a stale host) asks first when a
+- **Restarting a terminal or its PTY host can stop work**. Leaving a CLI stops the background tasks and monitors its
+  session ran, and a new process cuts off an agent's turn or a foreground shell command (#217).
+  Restart Aya and Restart to update keep the running processes and wait if a handover is unavailable.
+  Restart terminal and Restart the PTY host ask first when a
   pane shows such work: an agent mid-turn (the busy rule a round waits on), a shell whose
   terminal a command holds (its foreground process group, `ps -o tpgid=`; a job sent to the
   background with `&` is not seen), Claude Code's footer pill ("1 shell", "2 shells, 1 monitor",
   "3 background tasks", read from the 2.1.289 bundle) or Codex's "/ps to view" line. A yes keeps a
-  note in `relaunch-notes.json` under the Aya home, so the same process is not asked about twice
-  (Restart to update, then the launch that finds the old PTY host still running). Once a pane whose
+  note in `relaunch-notes.json` under the Aya home to record the confirmed restart. Once a pane whose
   background tasks stopped runs a new process resumed into its conversation and plays a role, Aya
   types it one message, held like its other messages: "Aya restarted this pane; background tasks and
   monitors you had are gone; start again the ones you still need." A stopped turn or command gets no

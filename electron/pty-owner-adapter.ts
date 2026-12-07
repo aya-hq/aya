@@ -80,10 +80,17 @@ export class OwnerPty implements IPty {
   }
   static async spawn(spec: OwnerSpawn): Promise<OwnerPty> {
     const owner = await getOwnerRuntime();
-    await retiring.get(`${owner.record.instanceId}:${spec.id}`);
-    if (owner.incompatible || !owner.client) throw new Error("The PTY owner is disconnected or incompatible. Restart its terminals after confirming the work that will stop.");
-    if (owner.disconnected.has(spec.id)) throw new Error("This terminal still runs in the native owner but its JS host is disconnected. Restart it explicitly; it was not respawned.");
-    const intent = owner.beginSpawn(spec.id)!;
+    // The last old pane can finish while this one waits for its generation
+    // to retire. Keep the owner available until the new spawn has acquired
+    // its own pending-spawn hold.
+    const releaseOwner = owner.holdRestoration();
+    let intent: string;
+    try {
+      await retiring.get(`${owner.record.instanceId}:${spec.id}`);
+      if (owner.incompatible || !owner.client) throw new Error("The PTY owner is disconnected or incompatible. Restart its terminals after confirming the work that will stop.");
+      if (owner.disconnected.has(spec.id)) throw new Error("This terminal still runs in the native owner but its JS host is disconnected. Restart it explicitly; it was not respawned.");
+      intent = owner.beginSpawn(spec.id)!;
+    } finally { releaseOwner(); }
     try {
       const pane = await owner.client.spawn(spec);
       const adapter = new OwnerPty(owner, pane, spec.command);

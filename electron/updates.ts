@@ -53,7 +53,7 @@ export interface UpdatesDeps {
   };
   relaunchDeps: RelaunchDeps;
   askRestart: (yes: string, text: string) => Promise<boolean>;
-  preparePlannedUpdate?:()=>Promise<boolean>;
+  preparePlannedUpdate?:()=>Promise<boolean | string>;
   abortPlannedUpdate?:()=>Promise<void>;
   canInstallOnQuit?:()=>Promise<boolean>;
 }
@@ -363,7 +363,7 @@ export async function ordinaryQuitInstalls(deps: RelaunchDeps, downloaded: boole
 }
 
 export interface UpdateInstallDeps {
-  preparePlannedUpdate?:()=>Promise<boolean>;
+  preparePlannedUpdate?:()=>Promise<boolean | string>;
   abortPlannedUpdate?:()=>Promise<void>;
   canInstallOnQuit?:()=>Promise<boolean>;
   setPreparingUpdate?:(preparing:boolean)=>void;
@@ -396,6 +396,7 @@ export interface UpdateInstallDeps {
 /** Restart to update (install) and an ordinary quit's update (beforeQuit), as main.ts wires them. */
 export function updateInstaller(deps: UpdateInstallDeps) {
   let quitDecided = false;
+  let preparing = false;
   type Handoff = {
     active: boolean;
     squirrelDownloaded: boolean;
@@ -491,18 +492,21 @@ export function updateInstaller(deps: UpdateInstallDeps) {
     const status = deps.status();
     if (status.phase !== "downloaded") throw new Error("No downloaded update is ready to install.");
     // One ShipIt at a time (#78): overlapping installs are a suspected cause of the silent rollback.
-    if (deps.latch.installing) return;
+    if (deps.latch.installing || preparing) return;
+    preparing = true;
     deps.setPreparingUpdate?.(true);
-    let prepared: boolean;
+    let prepared: boolean | string;
     try {
       prepared = await (deps.preparePlannedUpdate?deps.preparePlannedUpdate():confirmRestart(deps.relaunch, "Restarting to update", deps.ask));
     } catch (error) {
       deps.setPreparingUpdate?.(false);
       throw error;
+    } finally {
+      preparing = false;
     }
-    if (!prepared) {
+    if (prepared !== true) {
       deps.setPreparingUpdate?.(false);
-      if (deps.preparePlannedUpdate) deps.failed("The update is ready. Aya could not preserve all terminal sessions and left them running. You can try installing again after checking the terminal host.", true);
+      if (deps.preparePlannedUpdate) deps.failed(typeof prepared === "string" ? prepared : "The update is ready. Aya could not preserve all terminal sessions and left them running. You can try installing again after checking the terminal host.", true);
       return;
     }
     if(deps.status().phase!=="downloaded") { await deps.abortPlannedUpdate?.(); deps.setPreparingUpdate?.(false); return; }
@@ -557,6 +561,10 @@ export function updateInstaller(deps: UpdateInstallDeps) {
 
   /** before-quit: holds the first quit with a downloaded update while it decides; null lets the quit go on. */
   function beforeQuit(event: { preventDefault: () => void }): Promise<void> | null {
+    if (preparing) {
+      event.preventDefault();
+      return Promise.resolve();
+    }
     if (quitDecided || deps.latch.installing || deps.status().phase !== "downloaded") return null;
     quitDecided = true;
     event.preventDefault();

@@ -164,6 +164,9 @@ export function useProjectActions({
     recent = projectStateRef.current.recent,
   ) => {
     for (const terminal of owned) releaseSpawn(terminal.id);
+    const remainingTerminals = { ...terminalsRef.current };
+    for (const terminal of owned) delete remainingTerminals[terminal.id];
+    terminalsRef.current = remainingTerminals;
     setTerminals((prev) => {
       const next = { ...prev };
       for (const t of owned) delete next[t.id];
@@ -236,22 +239,23 @@ export function useProjectActions({
 
   /** Close the project tab without deleting its JSON config. Closed projects
    *  stay available from search / recent projects but do not auto-reopen. */
-  const closingProjects = useRef(new Set<string>());
+  const closingProjects = useRef(new Map<string, Promise<(string | null)[]>>());
   const closeProject = useCallback(async (slug: string) => {
     const project = projectsRef.current.find(p => p.slug === slug);
     if (!project || closingProjects.current.has(slug)) return;
-    closingProjects.current.add(slug);
     const owned = Object.values(terminalsRef.current).filter(
       (t) => t.projectSlug === slug,
     );
     const releaseAttachCloses = owned.map(t => cancelPendingTerminalAttach(t.id));
+    const stopping = Promise.all(owned.map(async terminal => {
+      if (terminal.presetId === PRESET_ID_BOARD) return null;
+      const reason = await stopTerminalForClose(terminal.id);
+      return reason === null ? null : `${terminal.name}: ${reason}`;
+    }));
+    closingProjects.current.set(slug, stopping);
     try {
-      const failures = await Promise.all(owned.map(async terminal => {
-        if (terminal.presetId === PRESET_ID_BOARD) return null;
-        const reason = await stopTerminalForClose(terminal.id);
-        return reason === null ? null : `${terminal.name}: ${reason}`;
-      }));
       releaseProject(slug, owned, dedupeSlugs([slug, ...projectStateRef.current.recent]));
+      const failures = await stopping;
       const unconfirmed = failures.filter(reason => reason !== null);
       if (unconfirmed.length) {
         appendProjectEvent({ projectSlug: slug, level: "error", title: `${project.name} closed. Some terminals may still be running.`,
@@ -300,6 +304,7 @@ export function useProjectActions({
         ...projectsRef.current.filter((p) => p.slug !== project.slug),
         project,
       ];
+      projectsRef.current = nextProjects;
       setProjects(nextProjects);
       setActiveProjectId(project.slug);
       updateProjectCollection({
@@ -314,6 +319,10 @@ export function useProjectActions({
 
   const openKnownProject = useCallback(
     async (project: ProjectConfig) => {
+      // Reopening the same saved IDs waits for the close request. Other
+      // projects and new IDs can be opened while the old host answers.
+      const stopping = closingProjects.current.get(project.slug);
+      if (stopping) await stopping;
       const alreadyOpen = projectsRef.current.find(
         (p) => p.slug === project.slug,
       );
@@ -339,6 +348,7 @@ export function useProjectActions({
         return;
       }
       const exists = await window.aya.dirExists(project.directory);
+      if (!projectsRef.current.some(({ slug }) => slug === project.slug)) return;
       if (exists) {
         hydrateProjectTerminals(project, project.directory);
         void window.aya.getGitInfo(project.directory).then((info) => {

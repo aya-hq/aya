@@ -173,6 +173,29 @@ test("install preparation is announced immediately and stays active only after a
   }
 });
 
+test("overlapping install and quit requests cannot bypass an unfinished handover", async () => {
+  let finish;
+  let preparations = 0;
+  const s = setup({
+    preparePlannedUpdate: () => {
+      preparations++;
+      return new Promise(resolve => { finish = resolve; });
+    },
+    canInstallOnQuit: async () => true,
+  });
+  downloaded(s);
+  const installing = s.updates.install();
+  await s.updates.install();
+  let prevented = false;
+  await s.updates.beforeQuit({ preventDefault: () => { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(preparations, 1);
+  finish(false);
+  await installing;
+  assert.equal(s.updates.isInstalling(), false);
+  assert.equal(s.log.some(([what]) => what === "install"), false);
+});
+
 test("configuration runs once, sets updater flags and broadcasts every event to live windows", () => {
   const s = setup();
   s.updates.configureAutoUpdates(s.windows[0]);

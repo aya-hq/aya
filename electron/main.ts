@@ -1,5 +1,5 @@
 import { createBoardInputProtection } from "./board-notices";
-import { busyGuiSessionCount,isGuiSessionBusy,prepareGuiRendererRecovery,registerCodexGuiIpc } from "./codex-gui-ipc";
+import { busyGuiSessionCount,hasConnectedGuiSessions,isGuiSessionBusy,prepareGuiRendererRecovery,registerCodexGuiIpc } from "./codex-gui-ipc";
 import { registerFanOutIpc } from "./gui-fan-out";
 import { registerWidgetScheme } from './gui-artifact-documents';
 import { isUserOnlyHold } from "./pane-holds";
@@ -120,6 +120,7 @@ import {
 	REACHED_AYA_FILE,
 	REMOTE_SOCKET_PATH,
 	SPAWN_PREP_DELAY_MS,
+	WINDOW_STATE_FILE,
 } from "./paths";
 import { listPresets,type AgentKind } from "./presets";
 import { migrateInterfaceTwinPresets } from "./preset-mode-migration";
@@ -439,9 +440,9 @@ const plannedUpdate=new PlannedUpdate({
 });
 
 async function noTerminalHost(): Promise<boolean> {
-  if (ptyHost.isConnected() || await pathExists(PTY_HOST_SOCKET_PATH)) return false;
+  if (ptyHost.hasOrIsOpeningConnection() || await pathExists(PTY_HOST_SOCKET_PATH)) return false;
   const permit = await hostCreationPermit();
-  return !ptyHost.isConnected() && !await pathExists(PTY_HOST_SOCKET_PATH) && permit.confirm().state === "gone";
+  return !await pathExists(PTY_HOST_SOCKET_PATH) && !ptyHost.hasOrIsOpeningConnection() && permit.confirm().state === "gone";
 }
 
 
@@ -563,6 +564,10 @@ let legacySweepTimer: NodeJS.Timeout | null = null;
 // Set in before-quit: an already-fired sweep callback checks it and bails
 // (clearTimeout can't stop a callback that is already running).
 let appQuitting = false;
+let restartingAya = false;
+let reattachSavedTerminals = false;
+const AYA_RESTART_ARG = "--aya-restore-workspace";
+const GUI_SESSIONS_BLOCK_RESTART = "Aya can restart after its connected Conversation panes are closed.";
 // A round typing at quit holds the quit this long at most for its Enter, while the pty host is still connected.
 const TEAM_QUIT_SETTLE_MS = 2_000;
 let teamsAtQuit: TeamRunner | null = null;
@@ -595,16 +600,12 @@ const ayaWeb = createAyaWeb({
 });
 
 const applicationMenuDeps = {
-  restartTerminals:restartHostFromWindow,
-  app,
+  restartAya,
   Menu,
   nativeImage,
   platform: process.platform,
   windowTitle: WINDOW_TITLE,
   maxKeyboardProjects: MAX_KEYBOARD_PROJECTS,
-  staleHostDetected,
-  confirmLosingWork,
-  ptyHost,
   showAyaAboutPanel: () => showAyaAboutPanel(aboutPanelDeps),
   dispatchShortcut,
   openNewWindow,
@@ -633,24 +634,51 @@ const updates = createUpdates({
   relaunchDeps,
   askRestart,
   preparePlannedUpdate: async () => {
-    if (busyGuiSessionCount() > 0) return false;
+    if (restartingAya || appQuitting) return false;
+    if (hasConnectedGuiSessions()) return GUI_SESSIONS_BLOCK_RESTART;
     if (!await plannedUpdate.prepare()) return false;
     // Let already-submitted project changes finish before the updater closes windows.
     await projectStateTransaction(async () => {});
-    if (busyGuiSessionCount() === 0) return true;
+    if (!hasConnectedGuiSessions()) return true;
     await plannedUpdate.abort();
-    return false;
+    return GUI_SESSIONS_BLOCK_RESTART;
   },
   abortPlannedUpdate:()=>plannedUpdate.abort(),
-  canInstallOnQuit: noTerminalHost,
+  canInstallOnQuit: async () => !hasConnectedGuiSessions() && await noTerminalHost() && !hasConnectedGuiSessions(),
 });
 
+async function restartAya(): Promise<void> {
+  if (appQuitting || restartingAya || updates.getUpdateStatus().preparingUpdate) return;
+  const unavailable = (detail: string) => {
+    const options = { type: "warning" as const, message: "Aya restart deferred", detail };
+    const parent = focusedAyaWindow();
+    return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
+  };
+  if (hasConnectedGuiSessions()) { await unavailable(GUI_SESSIONS_BLOCK_RESTART); return; }
+  restartingAya = true;
+  try {
+    await projectStateTransaction(async () => {});
+    if (!await noTerminalHost() && !await ptyHost.announceOrdinaryQuit(installedBuild.replaced() || staleHostDetected())) {
+      throw new Error("Terminal host handover unavailable");
+    }
+    ordinaryQuitAnnounced = true;
+    app.relaunch({ args: [...process.argv.slice(1).filter(arg => arg !== AYA_RESTART_ARG), AYA_RESTART_ARG] });
+    app.quit();
+  } catch (error) {
+    diagnosticsLog.append("aya-restart-deferred", { reason: String(error) });
+    ordinaryQuitAnnounced = false;
+    await ptyHost.abortOrdinaryQuitAnnouncement();
+    restartingAya = false;
+    await unavailable("Aya could not prepare the terminal host connection for the next launch. The current session is still open.");
+  }
+}
+
 function assertSpawnAllowed(): void {
-  if (updates.getUpdateStatus().preparingUpdate) throw new Error(UPDATE_SPAWN_REFUSAL);
+  if (restartingAya || appQuitting || updates.getUpdateStatus().preparingUpdate) throw new Error(UPDATE_SPAWN_REFUSAL);
 }
 
 function registerIpc(): TeamRunner {
-  registerCodexGuiIpc(externalShell.openExternal, createGuardedWindow);
+  registerCodexGuiIpc(externalShell.openExternal, createGuardedWindow, assertSpawnAllowed);
   registerFanOutIpc(ipcMain);
   handoverDisplays.register(ipcMain);
   // Aya Web reuses these handlers over WebSocket - record every registration
@@ -740,7 +768,10 @@ function registerIpc(): TeamRunner {
       // Old hosts cannot detach PTYs from SSH. Preserve the previous behavior,
       // but tell the user that closing this terminal will end the session.
     }
-    await ptyHost.spawn(spawn);
+    // On a return to a saved workspace, a missing PTY remains stopped.
+    // Explicit New Terminal and Restart requests don't carry attachIfReused.
+    const request = reattachSavedTerminals && spawn.attachIfReused ? { ...spawn, attachOnly: true } : spawn;
+    await ptyHost.spawn(request);
     void cliAdoption
       .launched({
         terminalId: spawn.ptyId,
@@ -1125,7 +1156,8 @@ app.whenReady().then(async () => {
   // request can complete owner continuity, so retain the flag on both sides
   // of that fallible request below.
   let keepReplacedBuildHost=ptyHost.hasCompletedReplacedBuildHandover;
-  const keepPlannedHost=await plannedUpdate.resume(announcedTicket?.purpose==="planned-update"&&announcedTicket.deadline!==null?{...announcedTicket,deadline:announcedTicket.deadline}:undefined) === "kept";
+  const plannedResume = await plannedUpdate.resume(announcedTicket?.purpose==="planned-update"&&announcedTicket.deadline!==null?{...announcedTicket,deadline:announcedTicket.deadline}:undefined);
+  const keepPlannedHost = plannedResume === "kept";
   let keptCompatibleHosts: number[] = [];
   if(!keepPlannedHost)try {
     // The host on the socket runs the panes the user sees: handleStaleHost below asks before it stops their work.
@@ -1165,12 +1197,20 @@ app.whenReady().then(async () => {
   // start. The red fallback icon is applied after installApplicationMenu.
   // Unconditionally now: with no socket file, hostHealth() starts no host, and a host still running without its
   // socket (2026-10-13) is exactly the one this must catch before the first pane starts another.
-  // Keep a stale host without asking only when the prior main recorded that a
-  // hand-installed build replaced it. An unchanged ordinary quit still follows
-  // the stale-host confirmation path.
-  if(keepPlannedHost||keepReplacedBuildHost)keepStaleHost();else await handleStaleHost();
+  // An authenticated handover keeps the original host and its processes even
+  // when the app binary changed between quit and launch.
+  if(keepPlannedHost||keepReplacedBuildHost)keepStaleHost();
+  else if (plannedResume === "restored" || ptyHost.hasCompletedOrdinaryQuitHandover) await hostHealth().catch(() => {});
+  else await handleStaleHost();
 
   const savedState = await loadWindowState();
+  // A prior desktop has saved geometry or pane selections. With a fresh
+  // installation or an imported project collection, allow its first launch.
+  if (!IS_E2E_PTY_SHUTDOWN) {
+    const previous = await listProjectState();
+    reattachSavedTerminals = !!announcedTicket || process.argv.includes(AYA_RESTART_ARG)
+      || Object.keys(previous.activeTab ?? {}).length > 0 || await pathExists(WINDOW_STATE_FILE);
+  }
   windows.mainWindow = createWindow(savedState);
   windows.startupWindowCreated = true;
   const teamRunner = registerIpc();
@@ -1324,7 +1364,8 @@ app.whenReady().then(async () => {
 
   // Honor an initial directory argument on first launch - the renderer
   // applies the same switch-or-create logic as for second-instance.
-  const initialDir = findDirInArgv(process.argv);
+  const initialDir = process.argv.includes(AYA_RESTART_ARG) || announcedTicket?.purpose === "planned-update"
+    ? null : findDirInArgv(process.argv);
   dispatchOpenProject({ window: windows.mainWindow }, initialDir).catch(logOpenFailure(initialDir));
 
   app.on("activate", () => {
@@ -1342,6 +1383,10 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", (event) => {
+  if (restartingAya && !ordinaryQuitAnnounced) {
+    event.preventDefault();
+    return;
+  }
   const busyCount = busyGuiSessionCount();
   if (!IS_E2E_PTY_SHUTDOWN && !quitConfirmed && busyCount > 0) {
     event.preventDefault();
@@ -1372,7 +1417,7 @@ app.on("before-quit", (event) => {
       return;
     }
   }
-  if (updates.beforeQuit(event)) return;
+  if (!restartingAya && updates.beforeQuit(event)) return;
   appQuitting = true;
   userRulePanes.dispose();
   userRuleInput.dispose();
@@ -1401,9 +1446,12 @@ app.on("before-quit", (event) => {
     if (!quitDiagnosticsFlushPending) {
       quitDiagnosticsFlushPending = true;
       let timer: ReturnType<typeof setTimeout>;
-      void Promise.race([
-        Promise.all([diagnosticsLog.flush(), tuiArtifactStore.flush()]),
-        new Promise<void>(resolve => { timer = setTimeout(resolve, 500); }),
+      void Promise.all([
+        projectStateTransaction(async () => {}),
+        Promise.race([
+          Promise.all([diagnosticsLog.flush(), tuiArtifactStore.flush()]),
+          new Promise<void>(resolve => { timer = setTimeout(resolve, 500); }),
+        ]),
       ]).finally(() => {
         clearTimeout(timer);
         quitDiagnosticsFlushed = true;

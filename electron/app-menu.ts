@@ -1,18 +1,16 @@
 // Application menu actions use main's live windows and host state.
 
-import type { App, BrowserWindow, Menu, MenuItemConstructorOptions, nativeImage } from "electron";
+import type { BrowserWindow, Menu, MenuItemConstructorOptions, nativeImage } from "electron";
 import { deflateSync } from "node:zlib";
 
 const STALE_MENU_DOT_PX = 16;
 const STALE_MENU_DOT_SCALE_FACTOR = 2;
 
 export interface MenuTemplateDeps {
-  app: Pick<App, "relaunch" | "quit">;
   platform: NodeJS.Platform;
   windowTitle: string;
   maxKeyboardProjects: number;
-  staleHostDetected: () => boolean;
-  restartTerminals: () => Promise<void>;
+  restartAya: () => Promise<void>;
   showAyaAboutPanel: () => void;
   dispatchShortcut: (action: string) => void;
   openNewWindow: () => Promise<unknown>;
@@ -74,15 +72,7 @@ export function buildMenuTemplate(deps: MenuTemplateDeps): MenuItemConstructorOp
   const restartItem: MenuItemConstructorOptions = {
     id: "restart-aya",
     label: `Restart ${deps.windowTitle}`,
-    click: async () => {
-      // Only a stale host is restarted with Aya; a current one keeps its panes running.
-      if(deps.staleHostDetected()){
-        try{await deps.restartTerminals();}
-        catch{return;} // Cancel or an unverified/changed target keeps Aya open.
-      }
-      deps.app.relaunch();
-      deps.app.quit();
-    },
+    click: deps.restartAya,
   };
   const appMenu: MenuItemConstructorOptions = {
     label: deps.windowTitle,

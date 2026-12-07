@@ -1,8 +1,9 @@
 import {appendFileSync,readFileSync,writeFileSync,existsSync,readdirSync} from "node:fs";
 import {join} from "node:path";
 import {type ElectronApplication,type Page} from "@playwright/test";
-import {test,expect,expectHeadlessUiEvents,hostPidsForHome,closeAndWait,ciElectronFlags,launchE2eElectron} from "./fixtures";
+import {test,expect,expectHeadlessUiEvents,hostPidsForHome,closeAndWait,ciElectronFlags,launchE2eElectron,reapPtyHosts} from "./fixtures";
 import {appEnv,type SeededEnv} from "./helpers/seed";
+import {installFakeCodexGui} from "./helpers/codex-gui";
 import {waitForShellReady,visiblePane} from "./helpers/terminal";
 const root=join(__dirname,'..'),hostScript=join(root,'dist-electron/pty-host.js'),built=readFileSync(hostScript);
 const rulesScript=join(root,'dist-electron/agent-screen-rules.js'),rulesBuilt=readFileSync(rulesScript),packageFile=join(root,'package.json'),packageBuilt=readFileSync(packageFile);
@@ -14,6 +15,8 @@ async function launch(seeded:SeededEnv,choice=1,blockDisplay=false,realUpdate=fa
  // Wrapper code is constant; disposable paths/options are data, never JS source.
  writeFileSync(wrapper,`const electron=require('electron'),path=require('node:path'),root=process.env.AYA_TEST_APP_ROOT;
  globalThis.handoverQuestions=[];globalThis.handoverOrder=[];globalThis.handoverSpawns=[];globalThis.handoverWrites=[];globalThis.handoverAcks=[];
+ electron.app.relaunch=options=>require('node:fs').writeFileSync(path.join(process.env.AYA_HOME,'test-relaunch.json'),JSON.stringify(options));
+ if(process.env.AYA_TEST_CHANGED_NATIVE_OWNER==='1')require(path.join(root,'dist-electron/pty-owner-registry.js')).ownerBinaryHash=()=>'0'.repeat(64);
  const MainClient=require(path.join(root,'dist-electron/pty-host-client.js')).PtyHostClient,mainRequest=MainClient.prototype.request;
  MainClient.prototype.request=function(...args){globalThis.handoverMainClient??=this;return mainRequest.apply(this,args);};
  const trackHandle=electron.ipcMain.handle.bind(electron.ipcMain);
@@ -106,7 +109,7 @@ async function history(window:Page){
  await expect.poll(()=>window.evaluate(()=>window.aya.ptyBuffer('tab-left'))).toContain('\r\nCHECKPOINT_DONE\r\n');
  const pane=visiblePane(window,'shell 1').getByTestId('xterm-host');await pane.hover();await window.mouse.wheel(0,-600);
 }
-for(const change of ['core','rules','version','runtime'])test(`a planned ${change} change keeps PIDs, actual renderer history and the scrolled viewport without a stops-work question`,async({seeded})=>{
+for(const change of ['core','rules','version','runtime','native-owner'])test(`a planned ${change} change keeps PIDs, actual renderer history and the scrolled viewport without a stops-work question`,async({seeded})=>{
  test.setTimeout(45000);const first=await launch(seeded,1,false,false,change==='runtime');await waitForShellReady(first.window);await history(first.window);
  const before=identities(seeded.ayaHome),owner=inventory(seeded.ayaHome).pid,hosts=hostPidsForHome(seeded.ayaHome);
  const captured=await prepare(first.app);expect(captured.ok).toBe(true);expect(Object.keys(captured.views)).toContain('tab-left');
@@ -116,7 +119,9 @@ for(const change of ['core','rules','version','runtime'])test(`a planned ${chang
  if(change==='core')appendFileSync(hostScript,'\n// planned core replacement test\n');
  else if(change==='rules')appendFileSync(rulesScript,'\n// rules-only update keeps the host\n');
  else if(change==='version'){const pkg=JSON.parse(packageBuilt.toString());pkg.version='99.0.0';writeFileSync(packageFile,JSON.stringify(pkg,null,2)+'\n');}
- const second=await launch(seeded);await expect(second.window.getByTestId('xterm-host').first()).toBeVisible();
+ else if(change==='native-owner')appendFileSync(hostScript,'\n// updated JS with a different packaged native owner\n');
+ const second=await launch(change==='native-owner'?{...seeded,launchEnv:{...seeded.launchEnv,AYA_TEST_CHANGED_NATIVE_OWNER:'1'}}:seeded);
+ await expect(second.window.getByTestId('xterm-host').first()).toBeVisible();
  await expect.poll(()=>identities(seeded.ayaHome)).toEqual(before);expect(inventory(seeded.ayaHome).pid).toBe(owner);
  expect(hostPidsForHome(seeded.ayaHome)).toHaveLength(1);if(change==='core'||change==='runtime')expect(hostPidsForHome(seeded.ayaHome)[0]).not.toBe(hosts[0]);else expect(hostPidsForHome(seeded.ayaHome)[0]).toBe(hosts[0]);
  await expect(second.window.getByTestId('terminal-history-notice')).toHaveCount(0);
@@ -207,9 +212,74 @@ test('the real Restart to update IPC announces handover and preserves a foregrou
  await expect(visiblePane(second.window,'shell 1').locator('.xterm-rows')).toContainText('ACTUAL_UPDATE_ROUTE');
  expect(identities(seeded.ayaHome)).toEqual(before);expect(await foreground(second.app)).toBe(command);
  expect(await second.app.evaluate(()=> (globalThis as unknown as {handoverQuestions:unknown[]}).handoverQuestions)).toEqual([]);
- await second.window.evaluate(cwd=>window.aya.ptySpawn({ptyId:'new-after-update',command:"printf 'NEW_AFTER_UPDATE\\n'; sleep 60",cwd,cols:80,rows:24}),seeded.projectDir);
- await expect.poll(()=>second.window.evaluate(()=>window.aya.ptyBuffer('new-after-update'))).toContain('NEW_AFTER_UPDATE');
- expect(identities(seeded.ayaHome).filter(pane=>pane.id!=='new-after-update')).toEqual(before);
+ await second.window.locator('.aya-launcher-btn').first().click();
+ await expect.poll(()=>identities(seeded.ayaHome).length).toBe(before.length+1);
+ const created=identities(seeded.ayaHome).find(pane=>!before.some(previous=>previous.id===pane.id))!;
+ await second.window.evaluate(id=>window.aya.ptyWrite(id,"test -t 0 && test -t 1 && test -t 2 && printf '%s\\n' TTY_OK > /dev/tty\r"),created.id);
+ await expect.poll(()=>second.window.evaluate(id=>window.aya.ptyBuffer(id),created.id)).toContain('\r\nTTY_OK\r\n');
+ expect(identities(seeded.ayaHome).filter(pane=>pane.id!==created.id)).toEqual(before);
+});
+
+async function clickRestartAya(app: ElectronApplication) {
+ await app.evaluate(({Menu,BrowserWindow})=>{
+  const restart=Menu.getApplicationMenu()?.getMenuItemById('restart-aya');
+  if(!restart)throw Error('Restart Aya is missing');
+  return restart.click(restart,BrowserWindow.getAllWindows()[0],{});
+ });
+}
+
+test('Restart Aya publishes its credentials before leaving the same host and panes to the next launch',async({seeded})=>{
+ const first=await launch(seeded);await waitForShellReady(first.window);
+ await expect.poll(()=>identities(seeded.ayaHome).length).toBe(2);
+ const before=identities(seeded.ayaHome),host=hostPidsForHome(seeded.ayaHome);
+ const exited=new Promise<void>(resolve=>first.app.process().once('exit',()=>resolve()));
+ await clickRestartAya(first.app);await exited;
+ apps.splice(apps.indexOf(first.app),1);
+ expect(JSON.parse(readFileSync(join(seeded.ayaHome,'test-relaunch.json'),'utf8')).args).toContain('--aya-restore-workspace');
+ const second=await launch(seeded);await waitForShellReady(second.window);
+ expect(hostPidsForHome(seeded.ayaHome)).toEqual(host);
+ expect(identities(seeded.ayaHome)).toEqual(before);
+ await expect(second.window.getByRole('tablist',{name:'Projects'}).getByRole('tab')).toHaveCount(1);
+});
+
+test('Restart Aya defers a restart whose host credentials cannot be handed over',async({seeded})=>{
+ const first=await launch(seeded,1,false,false,false,0,true);await waitForShellReady(first.window);
+ await expect.poll(()=>identities(seeded.ayaHome).length).toBe(2);
+ const before=identities(seeded.ayaHome);
+ await clickRestartAya(first.app);
+ expect(existsSync(join(seeded.ayaHome,'test-relaunch.json'))).toBe(false);
+ const diagnostic=join(seeded.ayaHome,'diagnostics.log');
+ await expect.poll(()=>existsSync(diagnostic)?readFileSync(diagnostic,'utf8'):'').toContain('"ev":"aya-restart-deferred"');
+ await first.window.evaluate(()=>window.aya.ptyWrite('tab-left',"printf 'STILL_CONNECTED\\n'\r"));
+ await expect.poll(()=>first.window.evaluate(()=>window.aya.ptyBuffer('tab-left'))).toContain('\r\nSTILL_CONNECTED\r\n');
+ expect(identities(seeded.ayaHome)).toEqual(before);
+});
+
+test('an idle Conversation harness keeps its connection when restart or update is requested',async({seeded})=>{
+ installFakeCodexGui(seeded);
+ expectHeadlessUiEvents(seeded,[{kind:'notification.show',detail:'Aya update ready: Restart Aya to install the update.'}]);
+ const first=await launch(seeded,1,false,true);await waitForShellReady(first.window);
+ await first.window.evaluate(cwd=>window.ayaGui.invoke('idle-harness','connect',{cwd}),seeded.projectDir);
+ await clickRestartAya(first.app);
+ expect(existsSync(join(seeded.ayaHome,'test-relaunch.json'))).toBe(false);
+ await first.app.evaluate(({app})=>{(globalThis as unknown as {testUpdater:{emit:(event:string,data:unknown)=>void}}).testUpdater.emit('update-downloaded',{version:app.getVersion()});});
+ await first.window.evaluate(()=>window.aya.installUpdate());
+ expect(await first.window.evaluate(()=>window.aya.getUpdateStatus())).toMatchObject({phase:'downloaded',message:expect.stringContaining('connected Conversation panes')});
+ expect(await first.app.evaluate(()=>(globalThis as unknown as {handoverOrder:string[]}).handoverOrder)).toEqual(['question']);
+ // The original stdio session is still callable without reconnecting.
+ expect(await first.window.evaluate(()=>window.ayaGui.invoke('idle-harness','models'))).toBeTruthy();
+ await first.window.evaluate(()=>window.ayaGui.invoke('idle-harness','close'));
+});
+
+test('a stopped saved workspace stays stopped even when its host is gone',async({seeded})=>{
+ const first=await launch(seeded);await waitForShellReady(first.window);
+ await expect.poll(()=>JSON.parse(readFileSync(join(seeded.ayaHome,'projects-state.json'),'utf8')).activeTab?.['e2e-proj']).toBeTruthy();
+ await first.window.evaluate(async()=>{ await window.aya.ptyKill('tab-left');await window.aya.ptyKill('tab-right'); });
+ await quit(first.app);await reapPtyHosts(seeded.ayaHome);
+ const second=await launch(seeded);
+ await expect(second.window.getByRole('img',{name:'shell 1: Terminal is stopped. Press Shift+Enter to restart it.'})).toBeVisible();
+ const requests=await second.app.evaluate(()=>(globalThis as unknown as {handoverSpawns:Array<{attachIfReused?:boolean}>}).handoverSpawns);
+ expect(requests.length).toBeGreaterThan(0);expect(requests.every(req=>req.attachIfReused)).toBe(true);
 });
 
 test('terminal creation is disabled and safely refused while update preparation later fails',async({seeded})=>{

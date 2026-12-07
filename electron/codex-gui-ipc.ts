@@ -49,11 +49,16 @@ export function busyGuiSessionCount(): number {
   return [...activeGuiSessions].filter(([key, entry]) => sessionBusy(key, entry)).length;
 }
 
+// Even an idle agent holds a stdio connection owned by this main process.
+export function hasConnectedGuiSessions(): boolean {
+  return activeGuiSessions.size > 0;
+}
+
 export function isGuiSessionBusy(id: string): boolean {
   return [...activeGuiSessions].some(([key, entry]) => key.endsWith(`:${id}`) && sessionBusy(key, entry));
 }
 
-export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>, createWindow: (options: Electron.BrowserWindowConstructorOptions) => Electron.BrowserWindow) {
+export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>, createWindow: (options: Electron.BrowserWindowConstructorOptions) => Electron.BrowserWindow, assertConnectAllowed: () => void = () => {}) {
   registerWidgetProtocol();
   const turnDiffs = new GuiTurnDiffs();
   // A turn cut short by a close or reconnect must not lend its start snapshot to the next turn.
@@ -242,6 +247,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       return panels.close(key, value ? withPanelArtifacts(key, value) : undefined);
     }
     if (action === 'connect' || action === 'reconnect') {
+      assertConnectAllowed();
       let params: GuiActions['connect']['value'];
       if (action === 'reconnect') {
         const saved = snapshots.get(key);
@@ -261,6 +267,9 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
         if (!connected) { panels.disconnect(key); event.sender.send('codex-gui:event', id, { method: 'aya/disconnected', params: { message: 'The agent connection was lost while the interface was unavailable. Reconnect to resume the saved conversation.' } }); }
         return { connected, threadId: snapshots.get(key)?.threadId, model: current.model || current.agent, unsafeMode: current.unsafeMode, permissionMode: current.permissionMode, attachmentIds: [...attachments.get(key)?.keys() || []] } satisfies GuiResult<'connect'>;
       }
+      await library.load();
+      const projectSlug = await library.projectOf(id);
+      assertConnectAllowed();
       if (sessions.has(key)) throw Error('Panel already connected');
       turnDiffs.forget(key);
       const agent = normalizeGuiAgent(params.agent);
@@ -270,8 +279,6 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       const previous = snapshots.get(key); if (previous?.view) previous.view = { ...previous.view, eventSequence: 0 };
       event.sender.send('codex-gui:event', id, { method: 'aya/sessionEpoch', params: {} });
       const journal = new GuiRecoveryJournal(); journals.set(key, journal);
-      await library.load();
-      const projectSlug = await library.projectOf(id);
       const session = createGuiSession(agent, function emitToPanel(rawPayload) {
         if (panels.closing.has(key) || sessions.get(key)?.session !== session) return;
         turnDiffs.observe(key, params.cwd, rawPayload, emitToPanel);

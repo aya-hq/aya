@@ -1,5 +1,5 @@
 import type { Dispatch,RefObject,SetStateAction } from "react";
-import { useCallback,useEffect,useRef,useState } from "react";
+import { useCallback,useEffect,useLayoutEffect,useRef,useState } from "react";
 import { PROJECT_STATE_VERSION } from "../main-mirrors";
 import type { MissingDirEntry } from "../project-helpers";
 import { compactRecord,dedupeSlugs,mergeGitInfo,withFirstTab } from "../project-helpers";
@@ -58,7 +58,7 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
   const [bootstrapError, setBootstrapError] = useState<Error | null>(null);
   // Setters and shared refs are stable; keep the original mount-only closures.
   const initial = useRef(options);
-  const lastSubmittedOpen = useRef<string[] | null>(null);
+  const lastSubmittedCollection = useRef<ProjectCollectionState | null>(null);
   const {
     didBootstrap,
     projectState,
@@ -94,12 +94,12 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
   // hand-built the payload, the active selections were dropped — that's the
   // root of #18. One debounced writer, keyed on all the inputs, makes the disk
   // a pure function of state and removes the race by construction.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!didBootstrap) return;
     const { unsavedOpensRef } = initial.current;
     const savedWithThisState = [...unsavedOpensRef.current];
     const save = () => {
-      lastSubmittedOpen.current = projectState.open;
+      lastSubmittedCollection.current = projectState;
       void window.aya
         .saveProjectState({
           version: PROJECT_STATE_VERSION,
@@ -117,12 +117,17 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
             unsavedOpensRef.current.splice(at, 1);
             window.aya.openProjectDone(dir);
           }
-        }).catch((error) => console.warn("Could not save open projects", error));
+        }).catch((error) => {
+          if (lastSubmittedCollection.current === projectState) lastSubmittedCollection.current = null;
+          console.warn("Could not save open projects", error);
+        });
     };
     // Send opens and closes immediately. An update can close the window
     // before a debounced renderer callback has time to run.
-    const submitted = lastSubmittedOpen.current;
-    if (!submitted || submitted.length !== projectState.open.length || submitted.some((slug, index) => slug !== projectState.open[index])) {
+    const submitted = lastSubmittedCollection.current;
+    if (!submitted || (["open", "order"] as const).some(key =>
+      submitted[key].length !== projectState[key].length || submitted[key].some((slug, index) => slug !== projectState[key][index])
+    )) {
       save();
       return;
     }

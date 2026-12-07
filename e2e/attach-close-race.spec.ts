@@ -44,15 +44,10 @@ for(const action of ['pane','project','hidden-pane'] as const)test(`closing a ${
  }else if(action==='pane')await fireShortcut(app,'close-tab');
  else await window.getByTitle(/^Close project /).click();
  await expect.poll(()=>app.evaluate(()=>(globalThis as unknown as {killSeen:boolean}).killSeen)).toBe(true);
+ // The close must be visible while the host's reply is deliberately blocked.
+ await expect(pane).toHaveCount(0, {timeout: 2000});
  if(action!=='hidden-pane')await app.evaluate(()=>(globalThis as unknown as {releaseDisplay:()=>void}).releaseDisplay());
- // This notice is emitted only after the old lookup resumes and observes its
- // cancellation. Thus zero calls is checked after that continuation, not a sleep.
- await expect(pane.getByTestId('terminal-history-notice')).toContainText('Terminal attachment cancelled by a stop request.');
- if(action!=='hidden-pane'){await pane.click();await window.keyboard.type('not delivered');await window.keyboard.press('Enter');}
- await pane.locator('.xterm-helper-textarea').evaluate(textarea=>{
-  const transfer=new DataTransfer();transfer.setData('text/plain','CANCELLED_PASTE');
-  textarea.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
- });
+ await window.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
  expect(await app.evaluate(id=>(globalThis as unknown as {writes:string[]}).writes.filter(p=>p===id),id)).toEqual([]);
  expect(await app.evaluate(id=>(globalThis as unknown as {spawned:string[]}).spawned.filter(p=>p===id),id)).toEqual([]);
  await app.evaluate(()=>(globalThis as unknown as {releaseKill:()=>void}).releaseKill());

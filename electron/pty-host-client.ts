@@ -556,6 +556,10 @@ export class PtyHostClient {
     return !!this.socket && !this.socket.destroyed;
   }
 
+  hasOrIsOpeningConnection(): boolean {
+    return this.isConnected() || this.connectPromise !== null;
+  }
+
   /** Quit path: every later request rejects instead of starting a host, which
    *  would have no app to serve and never exit. Requests already sent still land. */
   dispose(): void {
@@ -668,6 +672,11 @@ export class PtyHostClient {
       });
     }
     return this.ordinaryAnnouncement.prepare();
+  }
+  async abortOrdinaryQuitAnnouncement(): Promise<void> {
+    const announcement = this.ordinaryAnnouncement;
+    await announcement?.abort();
+    if (this.ordinaryAnnouncement === announcement) this.ordinaryAnnouncement = null;
   }
   /** Explicit startup-only nonce redemption. This never starts, unlinks,
    * probes or signals a host/owner, and does not wait for the old principal. */
@@ -792,12 +801,22 @@ export class PtyHostClient {
       if(!this.isConnected())await this.openSocket();
       const status=await call({id:0,type:"version"}) as HostIdentity&{pid:number;owner?:PtyOwnerStatus};
       if(status.pid!==ticket.hostPid)throw new Error("The announced terminal host identity changed");
-      const comparison=classifyIdentity(expected,status),reuse=comparison!=='stale';
+      const owner = status.owner;
+      const comparison = classifyIdentity(expected, status);
+      let sameOwnerBinary = false;
+      try { sameOwnerBinary = !!owner && owner.hash === ownerBinaryHash(ownerArtifactPaths().executable); }
+      catch { /* Without matching bytes a successor cannot take over the native owner. */ }
+      // An authenticated transfer may keep the existing JS reader and owner
+      // together. A newly signed or changed owner binary need not disconnect
+      // the running terminals to let the desktop update.
+      const reuse = comparison !== "stale" || (!!transfer && !sameOwnerBinary);
       // Claim the announced recipient before a refusal, so a new main can
       // cancel/resume the old host using its recorded kernel identity too.
       const claim=await call({id:0,type:"handover-claim",nonce:ticket.nonce,reuse,...(transfer?{transferAttempt:transfer.ticket.attempt}:{})}) as {credential?:string;checkpoint:unknown};
       if(comparison==='indeterminate')throw new Error("The updated terminal host identity could not be read; its processes were kept");
-      if(!status.owner||status.owner.incompatible||status.owner.disconnected.length||status.owner.hash!==ownerBinaryHash(ownerArtifactPaths().executable))throw new Error("The native PTY owner cannot move these processes seamlessly");
+      if (!owner || owner.incompatible || owner.disconnected.length || (!transfer && !sameOwnerBinary)) {
+        throw new Error("The native PTY owner cannot move these processes seamlessly");
+      }
       const planned=transfer?validatePlannedContinuity(claim,transfer.ticket.attempt,handoverPeer(this.socket!),status,ticket.deadline):null;
       const state=planned?.state??handoverState(claim.checkpoint,ticket.deadline);
       if(planned&&transfer)transfer.retirementOwner={...planned.owner};
@@ -832,6 +851,7 @@ export class PtyHostClient {
       if(reuse){
         committed=await call({id:0,type:"handover-reuse"});
         await call({id:0,type:"handover-ack-reuse"});this.reusedHost=true;
+        if (!sameOwnerBinary) this.recoveryHooks.log?.("planned-handover-kept-native-owner", { hostPid: status.pid });
       }else{
         if(typeof claim.credential!=='string'||!/^[A-Za-z0-9+/]{43}=$/.test(claim.credential))throw new Error("Invalid terminal handover credential");
         const key=Buffer.from(claim.credential,'base64');
