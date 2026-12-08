@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.24.0 - 2026-12-08
 
 - Conversation GUI: right-click a picture in a message, or in its enlarged preview, to copy it or save it, as for an artifact's picture. Save suggests a name from the picture's description and the extension of its real format.
 - Conversation GUI: Jump to latest goes away whenever you scroll back to the end. It could stay when the scroll stopped a pixel short of where following had left off, or when you came back down through a code block that scrolls by itself.
