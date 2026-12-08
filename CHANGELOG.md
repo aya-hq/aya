@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.25.1 - 2026-12-08
+
+- Project tree layout: the tree is a plain tree. Clicking a project (or Enter on it) only opens or closes it, the active project included; the terminal on screen stays. A terminal chosen elsewhere (a notification, search) still opens its project once so you can see it.
+
 ## v0.25.0 - 2026-12-08
 
 - New window layout, **Project tree** (Settings > General > Window layout): no tabs on top. Every open project on the left expands in place into its terminals, several at once, and Aya remembers which are open. A terminal working on another branch than its repository's default one shows that branch (a worktree is marked, a detached HEAD shows its short SHA). A collapsed project shows which of its terminals are at work or want your attention. Point at a terminal to close it, or at a project for a new terminal and its menu (rename, board, move to window, close project); right-click works too. The active terminal's header takes the place of the tabs, as in Stacked.

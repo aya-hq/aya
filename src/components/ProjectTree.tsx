@@ -12,7 +12,7 @@ import { dotKind, TerminalStatusDot } from "./TerminalStatusDot";
  *  work or want attention. Pointing at a row never changes its size. */
 export function ProjectTree({
   projects, activeProjectId, activeTerminalId, terminals, presets, terminalSummaries, terminalCwds, homeDir, recentlyActiveIds,
-  onSelectProject, onFocusTerminal, onCloseTerminal, onCloseProject, onRenameTerminal, onRenameProject, onProjectMenu, onTerminalMenu, onNewTerminal,
+  onFocusTerminal, onCloseTerminal, onCloseProject, onRenameTerminal, onRenameProject, onProjectMenu, onTerminalMenu, onNewTerminal,
 }: {
   projects: readonly ProjectConfig[];
   activeProjectId: string | null;
@@ -25,7 +25,6 @@ export function ProjectTree({
   terminalCwds: Readonly<Record<string, string>>;
   homeDir: string;
   recentlyActiveIds: ReadonlySet<string>;
-  onSelectProject: (slug: string) => void;
   onFocusTerminal: (slug: string, id: string) => void;
   onCloseTerminal: (id: string) => void;
   onCloseProject: (slug: string) => void;
@@ -37,9 +36,10 @@ export function ProjectTree({
 }) {
   const [expanded, setExpanded] = useState<string[]>(() => { try { return parseExpanded(localStorage.getItem(PROJECT_TREE_EXPANDED_STORAGE_KEY)); } catch { return []; } });
   const save = (next: string[]) => { setExpanded(next); try { localStorage.setItem(PROJECT_TREE_EXPANDED_STORAGE_KEY, JSON.stringify(next)); } catch { /* lasts until reload */ } };
-  // The active project opens; it stays open after another project becomes active.
+  // A terminal selected elsewhere (a notification, search, a new project) is revealed once: its project opens when it
+  // becomes active. Collapsing it afterwards is the user's to do, and it stays collapsed.
   useEffect(() => { if (activeProjectId && !expanded.includes(activeProjectId)) save([...expanded, activeProjectId]); }, [activeProjectId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const toggle = (slug: string) => save(isExpanded(slug, expanded, activeProjectId) ? expanded.filter(s => s !== slug) : [...expanded, slug]);
+  const toggle = (slug: string) => save(isExpanded(slug, expanded) ? expanded.filter(s => s !== slug) : [...expanded, slug]);
 
   const byProject = useMemo(() => {
     const map = new Map<string, TerminalState[]>();
@@ -65,17 +65,17 @@ export function ProjectTree({
 
   return <div className="aya-tree" role="tree" aria-label="Projects and terminals">
     {projects.map(project => {
-      const open = isExpanded(project.slug, expanded, activeProjectId);
+      const open = isExpanded(project.slug, expanded);
       const list = byProject.get(project.slug) ?? [];
       const busy = attentionKinds(list.map(dotKind));
       const path = project.remote ? `${project.remote.label}:${project.remote.directory}` : compactDir(project.directory, homeDir);
       const active = project.slug === activeProjectId;
       return <div key={project.slug} className={`aya-tree-project${open ? " aya-tree-project--open" : ""}${active ? " aya-tree-project--active" : ""}`} role="treeitem" aria-expanded={open} aria-selected={active} data-project-slug={project.slug}>
         <div className="aya-tree-prow" data-testid="tree-project" tabIndex={0} title={`${project.name} — ${path}`}
-          onClick={() => { if (active && open) toggle(project.slug); else { if (!open) toggle(project.slug); onSelectProject(project.slug); } }}
+          onClick={() => toggle(project.slug)}
           onKeyDown={e => {
             if (e.target !== e.currentTarget) return;
-            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelectProject(project.slug); }
+            if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(project.slug); }
             else if (e.key === "ArrowRight" && !open) { e.preventDefault(); toggle(project.slug); }
             else if (e.key === "ArrowLeft" && open) { e.preventDefault(); toggle(project.slug); }
           }}

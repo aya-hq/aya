@@ -10,9 +10,9 @@ export function parseExpanded(raw: string | null | undefined): string[] {
   } catch { return []; }
 }
 
-/** The active project always shows expanded; the others as the user left them. */
-export function isExpanded(slug: string, expanded: readonly string[], activeSlug: string | null): boolean {
-  return slug === activeSlug || expanded.includes(slug);
+/** A plain tree: a project shows expanded exactly when the user (or a reveal of its terminal) left it open. */
+export function isExpanded(slug: string, expanded: readonly string[]): boolean {
+  return expanded.includes(slug);
 }
 
 export interface BranchLabel { text: string; detached: boolean; worktree: boolean; title: string }

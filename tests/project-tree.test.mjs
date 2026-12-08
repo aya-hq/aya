@@ -21,13 +21,12 @@ test("a collapsed project summarises its terminals that are at work or want atte
   assert.deepEqual(attentionKinds(["idle", "done"]), []);
 });
 
-test("expansion is saved per project; the active project is always open; a broken save opens nothing", () => {
+test("expansion is saved per project, the active one included; a broken save opens nothing", () => {
   assert.deepEqual(parseExpanded('["a","b",3]'), ["a", "b"]);
   assert.deepEqual(parseExpanded("{"), []);
   assert.deepEqual(parseExpanded(null), []);
-  assert.equal(isExpanded("a", [], "a"), true);
-  assert.equal(isExpanded("b", ["b"], "a"), true);
-  assert.equal(isExpanded("c", ["b"], "a"), false);
+  assert.equal(isExpanded("a", []), false);
+  assert.equal(isExpanded("b", ["b"]), true);
 });
 
 test("rev-parse output gives the branch, a detached HEAD's SHA and whether the checkout is a linked worktree", () => {

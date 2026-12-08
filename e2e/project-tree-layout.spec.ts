@@ -38,9 +38,19 @@ test("Project tree: projects expand into terminals, branch labels off main, rows
     await expect(second.getByTestId("tree-terminal")).toHaveCount(0);
     await expect(second.locator(".aya-tree-count")).toHaveText("1");
 
-    await second.getByRole("button", { name: "Expand e2e 2" }).click();
+    // A plain tree: clicking a project only opens or closes it; the terminal on screen stays.
+    await second.getByTestId("tree-project").click();
     const other = second.getByTestId("tree-terminal");
     await expect(other).toHaveCount(1);
+    await expect(first).toHaveAttribute("aria-selected", "true");
+    await expect(first.locator('[data-terminal-name="shell 1"]')).toHaveAttribute("aria-selected", "true");
+    // The active project closes like any other, and its terminal stays on screen.
+    await first.getByTestId("tree-project").click();
+    await expect(first.getByTestId("tree-terminal")).toHaveCount(0);
+    await expect(first).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator(".aya-stacked-headerslot")).toContainText("shell 1");
+    await first.getByTestId("tree-project").press("Enter");
+    await expect(first.getByTestId("tree-terminal")).toHaveCount(2);
     // On main: no label. On another branch: the branch, refreshed from git.
     await expect(other.getByTestId("tree-branch")).toHaveText(/feat\/tree-labels/, { timeout: 15000 });
     await expect(first.getByTestId("tree-branch")).toHaveCount(0);

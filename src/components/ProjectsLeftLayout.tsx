@@ -861,7 +861,6 @@ function ProjectsLeftLayoutImpl({
                 terminalCwds={terminalCwds}
                 homeDir={homeDir}
                 recentlyActiveIds={recentlyActiveIds}
-                onSelectProject={onSelectProject}
                 onFocusTerminal={(slug, id) => (onFocusTerminal ? onFocusTerminal(slug, id) : onSelectTerminal(id))}
                 onCloseTerminal={onCloseTerminal}
                 onCloseProject={onCloseProject}
