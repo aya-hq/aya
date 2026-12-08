@@ -3,6 +3,7 @@
 ## v0.25.1 - 2026-12-08
 
 - Project tree layout: the tree is a plain tree. Clicking a project (or Enter on it) only opens or closes it, the active project included; the terminal on screen stays. A terminal chosen elsewhere (a notification, search) still opens its project once so you can see it.
+- Project tree and Stacked layouts: the buttons of a conversation's header in the top bar (view, restart, history, artifacts) look as they do in the pane, quiet icon buttons in the app's typeface, instead of the browser's default grey buttons; the pane title uses the app's typeface too.
 
 ## v0.25.0 - 2026-12-08
 

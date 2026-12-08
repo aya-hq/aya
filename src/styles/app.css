@@ -1802,6 +1802,23 @@ body {
 .aya-stacked-headerslot :is(button, input, select, textarea, a) {
   -webkit-app-region: no-drag;
 }
+/* A pane header moved into the top bar leaves its pane's base button styles behind (they are scoped to the pane):
+   its buttons get the same quiet icon buttons and the app's typeface here, and its title the typeface of the tabs
+   it replaces, in every appearance. */
+.aya-stacked-headerslot :is(button, input, select) { font-family: inherit; }
+.aya-stacked-headerslot .aya-pane-header-title { font-family: var(--font-sans); }
+.aya-stacked-headerslot .aya-gui-icon-button {
+  appearance: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--fg-tertiary); font: inherit; cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+.aya-stacked-headerslot .aya-gui-icon-button:hover:not(:disabled) { background: var(--bg-tertiary); color: var(--fg-primary); }
+.aya-stacked-headerslot .aya-gui-icon-button:is([aria-expanded="true"], [aria-pressed="true"], [data-active]) {
+  color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.aya-stacked-headerslot .aya-gui-icon-button:disabled { opacity: 0.45; cursor: default; }
+.aya-stacked-headerslot .aya-gui-icon-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Local servers a pane's agent started (components/AgentServers.tsx): header badge and its list. */
 .aya-servers-button {
