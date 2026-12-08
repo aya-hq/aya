@@ -223,6 +223,7 @@ const api: AyaApi = {
   expandPath: (p) => ipcRenderer.invoke("env:expand", p),
   completePath: (p) => ipcRenderer.invoke("env:complete-path", p),
   getGitInfo: (directory) => ipcRenderer.invoke("env:git", directory),
+  getCheckoutBranches: (directories) => ipcRenderer.invoke("env:git-branches", directories),
   getGitChangedFiles: (directory) =>
     ipcRenderer.invoke("env:git-changed-files", directory),
   setActiveGitDirectory: (directory) => ipcRenderer.invoke("env:set-active-git-directory", directory),

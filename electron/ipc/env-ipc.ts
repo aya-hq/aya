@@ -13,6 +13,7 @@ import {
   commitGitFiles,
   getGitChangedFiles,
   getGitDiff,
+  getCheckoutBranches,
   getGitInfo,
   getGitRoot,
   listWorktreeStatus,
@@ -108,6 +109,10 @@ export function registerEnvIpc(deps: EnvIpcDeps): void {
   ipcMain.handle("env:git", async (_e, directory: unknown) =>
     getGitInfo(requireString(directory, "env:git.directory")),
   );
+  ipcMain.handle("env:git-branches", async (_e, raw: unknown) => {
+    if (!Array.isArray(raw) || raw.some(item => typeof item !== "string")) throw new Error("env:git-branches expects a list of directories");
+    return getCheckoutBranches(raw as string[]);
+  });
   ipcMain.handle("env:set-active-git-directory", async (event, raw: unknown) => {
     const win = senderWindow(event);
     if (!win) throw new Error("This window is no longer available.");

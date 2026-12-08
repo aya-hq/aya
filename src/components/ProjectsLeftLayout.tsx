@@ -29,6 +29,7 @@ import { compactDir } from "../project-path";
 import { PRESET_ID_BOARD } from "../preset-ids";
 import { RecentProjectsMenu } from "./RecentProjectsMenu";
 import { ProjectContextMenu } from "./ProjectContextMenu";
+import { ProjectTree } from "./ProjectTree";
 import { KanbanLauncher } from "./KanbanLauncher";
 import { WorktreeTerminalLauncher } from "./WorktreeTerminalLauncher";
 
@@ -94,6 +95,12 @@ interface Props {
    *  top bar offers a slot (onHeaderSlot) for the active terminal's header. */
   stacked?: boolean;
   onHeaderSlot?: (element: HTMLElement | null) => void;
+  /** The "tree" layout (stacked chrome): every project expands in place into its terminals. */
+  tree?: boolean;
+  /** Every open project's terminals, for the tree. */
+  allTerminals?: TerminalState[];
+  /** Selects a terminal in any project (and that project). */
+  onFocusTerminal?: (slug: string, id: string) => void;
 
   // App chrome
   isDev: boolean;
@@ -157,6 +164,9 @@ function ProjectsLeftLayoutImpl({
   teamsByProject = NO_TEAMS_BY_PROJECT,
   onAssignTeamRole,
   stacked = false,
+  tree = false,
+  allTerminals,
+  onFocusTerminal,
   onHeaderSlot,
   isDev,
   platform,
@@ -813,7 +823,7 @@ function ProjectsLeftLayoutImpl({
   );
 
   const railNode = (
-        <nav aria-label="Projects and terminals" className={`aya-projectrail${stacked ? " aya-projectrail--stacked" : ""}`} style={{ width: railWidth }}>
+        <nav aria-label="Projects and terminals" className={`aya-projectrail${stacked ? " aya-projectrail--stacked" : ""}${tree ? " aya-projectrail--tree" : ""}`} style={{ width: railWidth }}>
           <div className="aya-projectrail-header">
             <div className="aya-brand">
               <span
@@ -832,6 +842,44 @@ function ProjectsLeftLayoutImpl({
               buttonClassName="aya-iconbtn"
             />
           </div>
+          {tree ? (
+            <>
+              <div className="aya-stacked-boxtitle aya-tree-head">
+                <span>Projects</span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  {kanbanToggleNode}
+                  {launcherNode}
+                </span>
+              </div>
+              <ProjectTree
+                projects={projects}
+                activeProjectId={activeProjectId}
+                activeTerminalId={activeTerminalId}
+                terminals={allTerminals ?? terminals}
+                presets={presets}
+                terminalSummaries={terminalSummaries}
+                terminalCwds={terminalCwds}
+                homeDir={homeDir}
+                recentlyActiveIds={recentlyActiveIds}
+                onSelectProject={onSelectProject}
+                onFocusTerminal={(slug, id) => (onFocusTerminal ? onFocusTerminal(slug, id) : onSelectTerminal(id))}
+                onCloseTerminal={onCloseTerminal}
+                onCloseProject={onCloseProject}
+                onRenameTerminal={onRenameTerminal}
+                onRenameProject={onRenameProject}
+                onProjectMenu={openProjectContextMenu}
+                onTerminalMenu={(terminal, opener, x, y) => {
+                  if (terminal.projectSlug !== activeProjectId) (onFocusTerminal ?? ((_slug: string, id: string) => onSelectTerminal(id)))(terminal.projectSlug, terminal.id);
+                  terminalMenuOpenerRef.current = opener;
+                  setMenu({ x, y, id: terminal.id });
+                }}
+                onNewTerminal={(slug, anchor) => {
+                  if (slug !== activeProjectId) onSelectProject(slug);
+                  toggleLauncher(anchor);
+                }}
+              />
+            </>
+          ) : (
           <div className="aya-projectrail-list" role="list" aria-label="Projects">
             {projects.map((p) => {
               const isActive = p.slug === activeProjectId;
@@ -968,6 +1016,7 @@ function ProjectsLeftLayoutImpl({
               );
             })}
           </div>
+          )}
           <button
             className={`aya-projectrail-new ${blockChrome ? "aya-tab-new--disabled" : ""}`}
             type="button"
@@ -978,7 +1027,7 @@ function ProjectsLeftLayoutImpl({
             <span style={{ fontFamily: "Material Symbols Outlined" }}>add</span>
             New project
           </button>
-          {stacked && (
+          {stacked && !tree && (
             <div className="aya-stacked-terminals">
               <div className="aya-stacked-boxtitle">
                 <span>{visibleTerminals.length} {visibleTerminals.length === 1 ? "terminal" : "terminals"}</span>

@@ -225,6 +225,7 @@ export function createWebAya(transport: WebTransport): AyaApi {
     expandPath: inv("env:expand"),
     completePath: inv("env:complete-path"),
     getGitInfo: inv("env:git"),
+    getCheckoutBranches: inv("env:git-branches"),
     getGitChangedFiles: inv("env:git-changed-files"),
     setActiveGitDirectory: async () => undefined,
     getGitDiff: inv("env:git-diff"),

@@ -162,6 +162,7 @@ export const WEB_BRIDGE_INVOKE_CHANNELS = [
   "env:dir-exists",
   "env:expand",
   "env:git",
+  "env:git-branches",
   "env:git-changed-files",
   "env:git-diff",
   "env:git-root",

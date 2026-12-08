@@ -8,7 +8,7 @@ type StatusDotTerminal = Pick<
 
 /** The dot's look: an agent at work and one that finished (reported, not yet looked at) get their own, over the
  *  PTY status, which only says that bytes flow. A dialog, an error and a disconnect still win. */
-function dotKind(terminal: StatusDotTerminal): string {
+export function dotKind(terminal: StatusDotTerminal): string {
   if (terminal.remoteDisconnected) return "disconnected";
   if (isTerminalWorking(terminal)) return "working";
   if (terminal.externalStatus?.level === "done" && terminal.status === "idle" && terminal.exitCode === null && !terminal.stopped) return "done";

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.25.0 - 2026-12-08
+
+- New window layout, **Project tree** (Settings > General > Window layout): no tabs on top. Every open project on the left expands in place into its terminals, several at once, and Aya remembers which are open. A terminal working on another branch than its repository's default one shows that branch (a worktree is marked, a detached HEAD shows its short SHA). A collapsed project shows which of its terminals are at work or want your attention. Point at a terminal to close it, or at a project for a new terminal and its menu (rename, board, move to window, close project); right-click works too. The active terminal's header takes the place of the tabs, as in Stacked.
+
 ## v0.24.0 - 2026-12-08
 
 - Conversation GUI: right-click a picture in a message, or in its enlarged preview, to copy it or save it, as for an artifact's picture. Save suggests a name from the picture's description and the extension of its real format.

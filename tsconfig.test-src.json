@@ -15,6 +15,7 @@
   },
   "include": [
     "src/agentPreset.ts",
+    "src/project-tree.ts",
     "src/clipboard-markdown.ts",
     "src/gui-mentions.ts",
     "src/hooks/useProjectPersistence.ts",

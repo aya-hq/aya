@@ -26,6 +26,7 @@ const WINDOW_LAYOUT_OPTIONS: ReadonlyArray<readonly [LayoutMode, string]> = [
   ["classic", "Projects on top"],
   ["projects-left", "Projects on left"],
   ["stacked", "Stacked"],
+  ["tree", "Project tree"],
 ];
 
 interface GeneralTabProps {
@@ -292,7 +293,10 @@ export function GeneralTab({
     left. "Projects on left" moves projects into a left rail and puts
     terminal tabs along the top. "Stacked" has no tabs on top: projects and
     terminals sit in two boxes on the left, and the terminal's header takes
-    the place of the tabs. Split panes are disabled in both.
+    the place of the tabs. "Project tree" has no tabs on top either: every
+    project on the left expands into its terminals, each marked with its
+    branch when that is not the repository's default one. Split panes are
+    disabled in these three.
     </SettingsRow>
     <SettingsRow
     icon="manage_search"

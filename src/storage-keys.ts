@@ -38,3 +38,6 @@ export function repoConfigIgnoredKey(directory: string): string {
 export function guiStashKey(terminalId: string): string {
   return `aya:gui-stash:${terminalId}`;
 }
+
+/** The projects the "tree" layout shows expanded (a JSON list of slugs). */
+export const PROJECT_TREE_EXPANDED_STORAGE_KEY = "aya:project-tree-expanded";

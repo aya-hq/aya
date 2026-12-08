@@ -625,6 +625,7 @@ export function createEmulatorAya(scenario: EmScenario): AyaApi {
       const info = slug ? d.gitBySlug.get(slug) : undefined;
       return (info ?? { branch: null, dirty: 0 }) as never;
     },
+    getCheckoutBranches: async () => ({}) as never,
     getGitChangedFiles: async () => [] as never,
     setActiveGitDirectory: async () => undefined as never,
     getGitDiff: async () => null as never,

@@ -104,6 +104,62 @@ async function readGitInfo(directory: string): Promise<ProjectGitInfo> {
   }
 }
 
+/** A checkout's branch for a terminal's label: the branch, or the short SHA of a detached HEAD, the repository's
+ *  default branch (what origin/HEAD names, else main or master), and whether the checkout is a linked worktree. */
+export interface CheckoutBranch { branch: string | null; detached: string | null; defaultBranch: string | null; worktree: boolean }
+
+/** Parse `git rev-parse --abbrev-ref HEAD --short HEAD --absolute-git-dir --git-common-dir`. Exported for unit tests. */
+export function parseCheckoutBranch(stdout: string, defaultBranch: string | null): CheckoutBranch {
+  const [ref = "", sha = "", gitDir = "", commonDir = ""] = stdout.split("\n").map(line => line.trim());
+  const detached = ref === "HEAD";
+  const common = commonDir && !path.isAbsolute(commonDir) ? path.resolve(gitDir, "..", commonDir) : commonDir;
+  return {
+    branch: ref && !detached ? ref : null,
+    detached: detached && sha ? sha : null,
+    defaultBranch,
+    worktree: Boolean(gitDir && common && path.resolve(gitDir) !== path.resolve(common)),
+  };
+}
+
+const defaultBranches = new Map<string, { at: number; name: string | null }>();
+const DEFAULT_BRANCH_TTL_MS = 60_000;
+async function repositoryDefaultBranch(directory: string, commonDir: string): Promise<string | null> {
+  const cached = defaultBranches.get(commonDir);
+  if (cached && Date.now() - cached.at < DEFAULT_BRANCH_TTL_MS) return cached.name;
+  let name: string | null = null;
+  try {
+    const { stdout } = await execFileAsync("git", [NO_LOCKS, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], { cwd: directory, ...OPTS });
+    name = stdout.trim().replace(/^[^/]+\//, "") || null;
+  } catch {
+    for (const candidate of ["main", "master"]) {
+      try { await execFileAsync("git", [NO_LOCKS, "show-ref", "--verify", "--quiet", `refs/heads/${candidate}`], { cwd: directory, ...OPTS }); name = candidate; break; } catch { /* next */ }
+    }
+  }
+  defaultBranches.set(commonDir, { at: Date.now(), name });
+  return name;
+}
+
+async function readCheckoutBranch(directory: string): Promise<CheckoutBranch | null> {
+  try {
+    const { stdout } = await execFileAsync("git", [NO_LOCKS, "rev-parse", "--abbrev-ref", "HEAD", "--short", "HEAD", "--absolute-git-dir", "--git-common-dir"], { cwd: directory, ...OPTS });
+    const lines = stdout.split("\n").map(line => line.trim());
+    const common = lines[3] && !path.isAbsolute(lines[3]) ? path.resolve(lines[2] ?? directory, "..", lines[3]) : lines[3] ?? directory;
+    return parseCheckoutBranch(stdout, await repositoryDefaultBranch(directory, common));
+  } catch {
+    return null;
+  }
+}
+
+/** The branches of several terminal directories at once (the project tree's labels). Directories outside a
+ *  repository, or unreadable, are left out. */
+export async function getCheckoutBranches(directories: readonly string[]): Promise<Record<string, CheckoutBranch>> {
+  const unique = [...new Set(directories)].slice(0, 200);
+  const read = await mapConcurrent(unique, 6, directory => readCheckoutBranch(directory));
+  const out: Record<string, CheckoutBranch> = {};
+  unique.forEach((directory, i) => { const info = read[i]; if (info) out[directory] = info; });
+  return out;
+}
+
 /** Parse `git worktree list --porcelain`. Blocks are separated by a blank line;
  *  each starts with `worktree <path>` then optional `HEAD <sha>` /
  *  `branch refs/heads/<name>` / `detached` / `bare` / `prunable …`. The first

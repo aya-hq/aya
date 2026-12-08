@@ -303,6 +303,8 @@ export function App() {
     : null;
   const activeTerminal = activeTabId ? (terminals[activeTabId] ?? null) : null;
   // Keep the list stable when a terminal in another project changes.
+  // The tree layout lists every open project's terminals, in each project's tab order.
+  const allOpenTerminals = useMemo(() => projects.flatMap(project => project.tabs.map(tab => terminals[tab.id]).filter((terminal): terminal is TerminalState => Boolean(terminal))), [projects, terminals]);
   const projectTerminals = useStable(
     useMemo(() => Object.values(terminals).filter(terminal => terminal.projectSlug === activeProjectId), [terminals, activeProjectId]),
     sameArrayItems,
@@ -1339,7 +1341,7 @@ export function App() {
             presets={presets}
             ignoreSnippetsOpenChange={ignoreSnippetsOpenChange}
             paneDividers={paneDividers}
-            headerSlot={layoutMode === "stacked" ? paneHeaderSlot : null}
+            headerSlot={layoutMode === "stacked" || layoutMode === "tree" ? paneHeaderSlot : null}
             resizeSplit={resizeSplit}
             projectTerminals={projectTerminals}
             onStartCardInNewPane={startCardInNewPane}
@@ -1397,7 +1399,10 @@ export function App() {
         if (layoutMode !== "classic") {
           return (
             <ProjectsLeftLayout
-              stacked={layoutMode === "stacked"}
+              stacked={layoutMode === "stacked" || layoutMode === "tree"}
+              tree={layoutMode === "tree"}
+              allTerminals={layoutMode === "tree" ? allOpenTerminals : undefined}
+              onFocusTerminal={focusTerminal}
               onHeaderSlot={setPaneHeaderSlot}
               teamsByProject={teamsByProject}
               onAssignTeamRole={onAssignTeamRole}

@@ -260,6 +260,8 @@ export interface BoardSnapshot {
 }
 
 
+export interface CheckoutBranch { branch: string | null; detached: string | null; defaultBranch: string | null; worktree: boolean }
+
 export interface ProjectGitInfo {
   branch: string | null;
   dirty: number;
@@ -271,7 +273,7 @@ export interface ProjectGitInfo {
  *  top. "stacked": no tabs on top; two boxes on the left, projects above and
  *  the project's terminals below (each scrolling inside its box), with the
  *  active terminal's header in the top bar. The last two split no panes. */
-export type LayoutMode = "classic" | "projects-left" | "stacked";
+export type LayoutMode = "classic" | "projects-left" | "stacked" | "tree";
 
 
 export type GitHubLinkKind = "pr" | "branch";
@@ -1072,6 +1074,8 @@ export interface AyaApi {
   expandPath(path: string): Promise<string>;
   completePath(pathPrefix: string): Promise<string[]>;
   getGitInfo(directory: string): Promise<ProjectGitInfo>;
+  /** Each directory's branch, detached SHA, repository default branch and worktree flag (the project tree's labels). */
+  getCheckoutBranches(directories: string[]): Promise<Record<string, CheckoutBranch>>;
   getGitChangedFiles(directory: string): Promise<GitChangedFile[]>;
   setActiveGitDirectory(directory: string | null): Promise<void>;
   commitGitFiles(req: { directory: string; paths: string[]; message: string }): Promise<GitCommitResult>;
