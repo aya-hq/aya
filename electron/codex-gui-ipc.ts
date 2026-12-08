@@ -95,7 +95,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
   };
   // Files the user dropped on a conversation or pasted from the file manager. Only the isolated preload calls this
   // channel, with paths it read from a trusted drop or paste event in that pane (see prompt-attachment-gestures).
-  ipcMain.handle('gui-attachments:adopt-paths', async (event, id: unknown, files: unknown) => {
+  ipcMain.handle("gui-attachments:adopt-paths", async (event, id: unknown, files: unknown) => {
     if (typeof id !== 'string' || !Array.isArray(files) || !files.length) throw Error('Nothing to attach');
     const key = `${event.sender.id}:${id}`, entry = sessions.get(key);
     if (!entry) throw Error('Connect the conversation before attaching files');

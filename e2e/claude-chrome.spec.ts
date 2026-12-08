@@ -18,7 +18,7 @@ test('Claude GUI enables Chrome at startup and supports connection commands with
     const prompt = gui.getByRole('textbox', { name: 'Message Claude' });
     const side = gui.locator('.aya-gui-side');
     await prompt.fill('/chr');
-    await expect(gui.getByRole('button', { name: '/chrome', exact: true })).toBeVisible();
+    await expect(gui.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /^\/chrome\b/ })).toBeVisible();
     for (const [command, connection] of [['/chrome', 'Connected'], ['/chrome off', 'Not connected'], ['/chrome on', 'Connected'], ['/chrome reconnect', 'Connected']]) {
       await prompt.fill(command); await prompt.press('Enter');
       await expect(side.getByRole('heading', { name: 'Claude in Chrome' })).toBeVisible();

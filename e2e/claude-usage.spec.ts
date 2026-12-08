@@ -17,7 +17,7 @@ test('Claude /usage shows native limits and session totals while idle or working
     await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
     const prompt = gui.getByRole('textbox', { name: 'Message Claude' }), side = gui.locator('.aya-gui-side');
     await prompt.fill('/us');
-    await expect(gui.getByRole('button', { name: '/usage', exact: true })).toBeVisible();
+    await expect(gui.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /^\/usage\b/ })).toBeVisible();
     await prompt.fill('/usage'); await prompt.press('Enter');
     await expect(side.getByRole('heading', { name: 'Claude usage' })).toBeVisible();
     await expect(side).toContainText('5-hour window: 37.5% used');

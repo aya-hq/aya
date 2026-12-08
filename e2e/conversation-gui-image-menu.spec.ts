@@ -39,7 +39,7 @@ test("a picture in a message, and its enlarged preview, can be copied and saved 
     dialog.showSaveDialog = (async (_owner: unknown, options: { defaultPath?: string }) => { state.defaults.push(options.defaultPath ?? ""); return { canceled: false, filePath: `${saved}-${++n}.png` }; }) as typeof dialog.showSaveDialog;
   }, saved);
   const menus = () => app.evaluate(() => (globalThis as unknown as { menus: { label?: string }[][] }).menus.map(menu => menu.map(item => item.label)));
-  const click = (menu: number, item: number) => app.evaluate((_electron, [menu, item]) => (globalThis as unknown as { menus: { click: () => void }[][] }).menus[menu][item].click(), [menu, item] as const);
+  const click = (menu: number, item: number) => app.evaluate((_api, [menu, item]) => (globalThis as unknown as { menus: { click: () => void }[][] }).menus[menu][item].click(), [menu, item] as const);
 
   const picture = gui.getByRole("img", { name: "Quarterly sales" });
   await expect(picture).toBeVisible();
