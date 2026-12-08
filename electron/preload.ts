@@ -59,6 +59,11 @@ installPromptAttachmentGestures({
       detail: { ...detail, error },
     }));
   },
+  reportGui: (detail) => {
+    const raw = detail.error;
+    const error = typeof raw === "string" ? raw : raw && typeof raw === "object" && "message" in raw && typeof raw.message === "string" ? raw.message : undefined;
+    document.dispatchEvent(new CustomEvent("aya:gui-attachment-result", { detail: { terminalId: detail.terminalId, result: detail.result, error } }));
+  },
 });
 
 // Subscribed at load, not when the renderer asks: an open sent before its

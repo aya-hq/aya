@@ -12,6 +12,8 @@ export interface PromptAttachmentGestureDeps {
   getPathForFile(file: File): string;
   invoke(channel: string, ...args: unknown[]): Promise<unknown>;
   report(value: PromptAttachmentGestureReport): void;
+  /** A conversation pane's files, adopted by main from this trusted gesture. */
+  reportGui?(value: { terminalId: string; result?: unknown; error?: unknown }): void;
 }
 
 function terminalForEvent(event: Event): { element: Element; id: string } | null {
@@ -23,6 +25,13 @@ function terminalForEvent(event: Event): { element: Element; id: string } | null
   return { element, id };
 }
 
+/** A Conversation GUI pane: its files become message attachments, not typed paths. */
+function guiPaneForEvent(event: Event): string | null {
+  const target = event.target;
+  if (!target || typeof (target as Element).closest !== "function") return null;
+  return (target as Element).closest("[data-gui-pane-id]")?.getAttribute("data-gui-pane-id") || null;
+}
+
 function hasFileTransfer(dataTransfer: DataTransfer | null | undefined): boolean {
   if (!dataTransfer) return false;
   if ((dataTransfer.files?.length ?? 0) > 0) return true;
@@ -32,6 +41,12 @@ function hasFileTransfer(dataTransfer: DataTransfer | null | undefined): boolean
 
 /** Installed in preload's isolated world; renderer-created DOM events carry no authority. */
 export function installPromptAttachmentGestures(deps: PromptAttachmentGestureDeps): () => void {
+  const adoptGui = (terminalId: string, files: { name: string; path: string }[]) => {
+    void deps.invoke("gui-attachments:adopt-paths", terminalId, files)
+      .then(result => deps.reportGui?.({ terminalId, result }), error => deps.reportGui?.({ terminalId, error }));
+  };
+  /** Files with a path on this computer; a browser's dragged image has none and stays with the page. */
+  const localFiles = (list: FileList | undefined | null) => Array.from(list ?? []).map(file => ({ name: file.name, path: deps.getPathForFile(file) })).filter(file => Boolean(file.path));
   const dragover = (event: Event) => {
     const value = event as DragEvent;
     if (!value.isTrusted || !hasFileTransfer(value.dataTransfer)) return;
@@ -42,6 +57,15 @@ export function installPromptAttachmentGestures(deps: PromptAttachmentGestureDep
     if (!value.isTrusted) return;
     if (!value.dataTransfer?.files.length) {
       if (hasFileTransfer(value.dataTransfer)) value.preventDefault();
+      return;
+    }
+    const gui = guiPaneForEvent(value);
+    if (gui) {
+      const files = localFiles(value.dataTransfer.files);
+      if (!files.length) return;
+      value.preventDefault();
+      value.stopImmediatePropagation();
+      adoptGui(gui, files);
       return;
     }
     value.preventDefault();
@@ -66,6 +90,16 @@ export function installPromptAttachmentGestures(deps: PromptAttachmentGestureDep
   };
   const paste = (event: Event) => {
     const value = event as ClipboardEvent;
+    const gui = value.isTrusted && value.clipboardData ? guiPaneForEvent(value) : null;
+    if (gui) {
+      // Files copied in the file manager; images and text are the composer's own paste.
+      const files = localFiles(value.clipboardData!.files);
+      if (!files.length) return;
+      value.preventDefault();
+      value.stopImmediatePropagation();
+      adoptGui(gui, files);
+      return;
+    }
     const pane = terminalForEvent(value);
     if (!value.isTrusted || !pane || !value.clipboardData) return;
     const active = deps.document.activeElement;

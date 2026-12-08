@@ -15,6 +15,8 @@ const FAKE_COMMANDS = [
   { name: 'compact', description: 'Clear history but keep a summary', argumentHint: '', builtin: true },
   { name: 'fake-review', description: 'Review the current change like a picky colleague', argumentHint: '[focus]' },
   { name: 'docs:write', description: 'Write user documentation (claude.ai sync)', argumentHint: '' },
+  { name: 'fake-context', description: 'Show current context usage', argumentHint: '', builtin: true },
+  { name: '__internal-only', description: 'internal', argumentHint: '', builtin: true },
 ];
 
 const write = (value) => process.stdout.write(JSON.stringify(value) + '\n');
@@ -229,6 +231,8 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     const content = Array.isArray(message.message?.content) ? message.message.content : [];
     const prompt = content.find((c) => c.type === 'text')?.text || '';
     if (prompt.startsWith('/compact')) { complete('Context compacted'); return; }
+    // A built-in command Claude Code runs itself, answering without the model.
+    if (prompt.startsWith('/fake-context')) { busy = true; complete('Context Usage: 12k of 200k tokens'); return; }
     if (prompt.startsWith('/fake-review')) { busy = true; contextTokens += 30000; complete(`Skill ran: ${prompt}`); return; }
     if (prompt.startsWith('suggest')) {
       busy = true; contextTokens += 50000;

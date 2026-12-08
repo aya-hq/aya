@@ -122,3 +122,46 @@ test("an untrusted context-menu Paste click cannot inspect the clipboard", () =>
   assert.deepEqual(h.reports, []);
   h.cleanup();
 });
+
+function guiHarness({ path = (file) => `/picked/${file.name}` } = {}) {
+  const listeners = new Map();
+  const target = { closest: (selector) => selector === "[data-gui-pane-id]" ? { getAttribute: () => "gui-pane" } : null };
+  const calls = [], guiReports = [];
+  const cleanup = installPromptAttachmentGestures({
+    document: { activeElement: {}, addEventListener: (type, listener) => listeners.set(type, listener), removeEventListener: (type) => listeners.delete(type) },
+    getPathForFile: path,
+    invoke: async (channel, ...args) => { calls.push([channel, ...args]); return [{ id: "a1", name: "x" }]; },
+    report: () => assert.fail("a conversation pane's files are not typed into a terminal"),
+    reportGui: (report) => guiReports.push(report),
+  });
+  return { listeners, target, calls, guiReports, cleanup };
+}
+
+test("a conversation pane's trusted drop and file paste attach the files' paths; renderer-made events and path-less files do nothing", async () => {
+  const h = guiHarness();
+  const fake = event({ target: h.target, dataTransfer: { files: [{ name: "a.png" }] } });
+  h.listeners.get("drop")(fake);
+  const drop = event({ isTrusted: true, target: h.target, dataTransfer: { files: [{ name: "a.png" }, { name: "b.txt" }] } });
+  h.listeners.get("drop")(drop);
+  const paste = event({ isTrusted: true, target: h.target, clipboardData: { files: [{ name: "c.pdf" }], types: ["Files", "text/plain"], getData: () => "c.pdf" } });
+  h.listeners.get("paste")(paste);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fake.defaultPrevented, false);
+  assert.equal(drop.defaultPrevented && drop.propagationStopped && paste.defaultPrevented, true);
+  assert.deepEqual(h.calls, [
+    ["gui-attachments:adopt-paths", "gui-pane", [{ name: "a.png", path: "/picked/a.png" }, { name: "b.txt", path: "/picked/b.txt" }]],
+    ["gui-attachments:adopt-paths", "gui-pane", [{ name: "c.pdf", path: "/picked/c.pdf" }]],
+  ]);
+  assert.deepEqual(h.guiReports.map((r) => r.terminalId), ["gui-pane", "gui-pane"]);
+  h.cleanup();
+
+  // A picture dragged out of a web page has no path: the pane's own handler explains it; a text paste is the composer's.
+  const pathless = guiHarness({ path: () => "" });
+  const webImage = event({ isTrusted: true, target: pathless.target, dataTransfer: { files: [{ name: "web.png" }] } });
+  pathless.listeners.get("drop")(webImage);
+  const text = event({ isTrusted: true, target: pathless.target, clipboardData: { files: [], types: ["text/plain"], getData: () => "hi" } });
+  pathless.listeners.get("paste")(text);
+  assert.equal(webImage.defaultPrevented || text.defaultPrevented, false);
+  assert.deepEqual(pathless.calls, []);
+  pathless.cleanup();
+});

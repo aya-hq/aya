@@ -56,6 +56,10 @@ export interface GuiActions {
   'adopt-attachments': { value: { from: string; ids: string[] }; result: GuiAttachment[] };
   'paste-image': { result: GuiAttachment | null };
   'paste-text': { value: { text: string }; result: GuiAttachment };
+  /** The workspace's files for `@`, relative to its folder. */
+  'workspace-files': { result: { files: string[]; truncated: boolean } };
+  /** The agent's own slash commands (Claude Code's built-in ones), beside Aya's. */
+  'harness-commands': { result: GuiSkill[] };
   send: { value: { text: string; model?: string; effort?: string; plan?: boolean; attachmentIds?: string[] }; result: unknown };
   'edit-from-here': { value: { phase: 'check' | 'apply'; target: GuiEditTarget; revertFiles?: boolean }; result: { files: GuiFileRevert } | { threadId: string; filesReverted: boolean } };
   interrupt: { result: unknown };

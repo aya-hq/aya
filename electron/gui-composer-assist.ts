@@ -36,6 +36,22 @@ export function claudeSkills(commands: unknown): GuiSkill[] {
   return skills.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** Claude Code's own commands in this session (the built-in rows): the GUI sends one as a message, as the terminal
+ *  would. Internal rows (a `__` name) and the ones Claude marks removed or renamed are left out. */
+export function claudeHarnessCommands(commands: unknown): GuiSkill[] {
+  const seen = new Set<string>();
+  const list: GuiSkill[] = [];
+  for (const raw of Array.isArray(commands) ? commands : []) {
+    const command = object(raw);
+    const name = text(command.name).replace(/^\//, '');
+    const description = text(command.description);
+    if (!name || command.builtin !== true || seen.has(name) || name.startsWith('__') || /^\(removed\)|^Renamed to /i.test(description)) continue;
+    seen.add(name);
+    list.push({ name, description, ...(text(command.argumentHint) ? { argumentHint: text(command.argumentHint) } : {}) });
+  }
+  return list.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Codex `skills/list` answers per working directory; disabled skills cannot be invoked. */
 export function codexSkills(response: unknown): GuiSkill[] {
   const seen = new Set<string>();

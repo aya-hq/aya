@@ -72,6 +72,8 @@ test("a pane that has not connected: what each action answers", async () => {
     ["adopt-attachments", { from: "other", ids: [] }, disconnected],
     ["paste-image", undefined, disconnected],
     ["paste-text", { text: "a" }, disconnected],
+    ["workspace-files", undefined, disconnected],
+    ["harness-commands", undefined, disconnected],
     ["send", { text: "hello", attachmentIds: [] }, disconnected],
     ["edit-from-here", { phase: "check", target: { codexTurn: "turn" } }, disconnected],
     ["interrupt", undefined, disconnected],

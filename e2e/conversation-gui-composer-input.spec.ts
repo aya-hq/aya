@@ -1,0 +1,95 @@
+import { test, expect, launchApp, cleanUpSeeded } from './fixtures';
+import { seedEnv } from './helpers/seed';
+import { copyFileSync, chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+// The composer's richer input: the agent's own / commands, @ for workspace files, and rich text pasted as Markdown.
+function seedClaudeGui() {
+  const seed = seedEnv({ singleTab: { presetId: 'gui', name: 'Claude GUI' }, presetList: [
+    { id: 'gui', name: 'Claude GUI', icon: '✦', color: '', command: 'claude', agent: 'claude', interfaceMode: 'gui' },
+  ] });
+  const bin = join(seed.root, 'input-test-bin'); mkdirSync(bin);
+  copyFileSync(resolve('tests/helpers/fake-claude-gui.cjs'), join(bin, 'claude'));
+  chmodSync(join(bin, 'claude'), 0o755);
+  writeFileSync(join(bin, 'package.json'), '{"type":"commonjs"}');
+  seed.launchEnv = { AYA_E2E_CLAUDE_BIN: join(bin, 'claude') };
+  mkdirSync(join(seed.projectDir, 'src'), { recursive: true });
+  for (const file of ['src/alpha.ts', 'src/beta.ts', 'README.md']) writeFileSync(join(seed.projectDir, file), '');
+  return seed;
+}
+
+async function paste(prompt: import('@playwright/test').Locator, data: { plain?: string; html?: string; image?: boolean }) {
+  await prompt.evaluate((el, data) => {
+    const transfer = new DataTransfer();
+    if (data.html) transfer.setData('text/html', data.html);
+    if (data.plain) transfer.setData('text/plain', data.plain);
+    if (data.image) transfer.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'slide.png', { type: 'image/png' }));
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+  }, data);
+}
+
+test('Claude: its own commands in the / menu run in the agent; @ picks a workspace file; rich text pastes as Markdown', async () => {
+  const seed = seedClaudeGui();
+  const app = await launchApp(seed);
+  try {
+    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
+    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const prompt = gui.getByRole('textbox', { name: 'Message Claude' });
+
+    // Aya's commands, then the agent's own (internal ones left out), then skills, each marked with where it runs.
+    await prompt.fill('/');
+    const commands = gui.getByRole('listbox', { name: 'Commands' });
+    await expect(commands.getByRole('option', { name: /^\/help/ })).toContainText('Aya');
+    await expect(commands.getByRole('option', { name: /^\/fake-context/ })).toContainText('agent');
+    await expect(commands.getByRole('option', { name: /__internal/ })).toHaveCount(0);
+    await prompt.fill('/fake-c');
+    await expect(commands.getByRole('option')).toHaveCount(1);
+    await prompt.press('Tab');
+    await expect(prompt).toHaveValue('/fake-context ');
+    await prompt.press('Enter');
+    await expect(gui.locator('article').filter({ hasText: 'Context Usage: 12k of 200k tokens' })).toBeVisible();
+    await expect(gui.getByRole('alert')).toHaveCount(0);
+
+    // @ lists the workspace's files; Tab inserts the path, the menu closes, and typing goes on after it.
+    await prompt.fill('');
+    await prompt.pressSequentially('look at @alp');
+    const files = gui.getByRole('listbox', { name: 'Files' });
+    await expect(files.getByRole('option')).toHaveText(['alpha.tssrc']);
+    await prompt.press('Tab');
+    await expect(prompt).toHaveValue('look at @src/alpha.ts ');
+    await expect(files).toHaveCount(0);
+    // Escape closes the menu for this draft; an e-mail address opens none.
+    await prompt.pressSequentially('and @');
+    await expect(files.getByRole('option')).toHaveCount(3);
+    await prompt.press('Escape');
+    await expect(files).toHaveCount(0);
+    await prompt.fill('mail me@example.com');
+    await expect(files).toHaveCount(0);
+    // @ Context offers the same file menu.
+    await prompt.fill('see');
+    await gui.getByRole('button', { name: '@ Context' }).click();
+    await gui.getByRole('menuitem', { name: /A workspace file/ }).click();
+    await expect(prompt).toHaveValue('see @');
+    await expect(files.getByRole('option')).toHaveCount(3);
+    await prompt.press('Escape');
+    // The box grows with a long draft, up to part of the window.
+    const short = (await prompt.boundingBox())!.height;
+    await prompt.fill(Array.from({ length: 12 }, (_, i) => `line ${i}`).join('\n'));
+    await expect.poll(async () => (await prompt.boundingBox())!.height).toBeGreaterThan(short + 60);
+
+    // A web page's links and lists keep their structure; Undo takes the paste back.
+    await prompt.fill('');
+    await paste(prompt, { plain: 'Read the docs\none\ntwo', html: '<p>Read <a href="https://example.com/docs">the docs</a></p><ul><li>one</li><li>two</li></ul>' });
+    await expect(prompt).toHaveValue('Read [the docs](https://example.com/docs)\n\n- one\n- two');
+    await prompt.press('ControlOrMeta+z');
+    await expect(prompt).toHaveValue('');
+    // Text an office app also offers as a picture stays text: no attachment.
+    await prompt.fill('');
+    await paste(prompt, { plain: 'Quarterly report', html: '<p><b>Quarterly</b> report</p>', image: true });
+    await expect(prompt).toHaveValue('**Quarterly** report');
+    await expect(gui.locator('.aya-gui-attachments')).toHaveCount(0);
+  } finally {
+    await app.close();
+    cleanUpSeeded(seed);
+  }
+});

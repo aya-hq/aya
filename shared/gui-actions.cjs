@@ -52,6 +52,8 @@ const PAYLOADS = {
   'adopt-attachments': shape({ from: string, ids: strings }),
   'paste-image': none,
   'paste-text': shape({ text: string }),
+  'workspace-files': none,
+  'harness-commands': none,
   send: shape({ text: string, model: optional(string), effort: optional(string), plan: optional(boolean), attachmentIds: optional(strings) }),
   'edit-from-here': shape({ phase: string, target: object, revertFiles: optional(boolean) }),
   interrupt: none,

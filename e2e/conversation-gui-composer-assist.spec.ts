@@ -62,8 +62,8 @@ test('Claude: suggested next prompt, context meter, skills picker and restart', 
     await expect(gui.locator('article').filter({ hasText: 'Skill ran: /fake-review the diff' })).toBeVisible();
     await expect(gui.getByRole('alert')).toHaveCount(0);
     // The / command menu lists skills after Aya's own commands.
-    await prompt.fill('/fake');
-    await expect(gui.getByRole('button', { name: '/fake-review skill' })).toBeVisible();
+    await prompt.fill('/fake-r');
+    await expect(gui.getByRole('listbox', { name: 'Commands' }).getByRole('option')).toHaveText(['/fake-review [focus]Review the current change like a picky colleagueskill']);
     await prompt.press('Tab');
     await expect(prompt).toHaveValue('/fake-review ');
     await prompt.fill('');

@@ -45,7 +45,7 @@ xychart-beta
 ```
 ````
 
-Messages sent during a turn enter an editable queue. **Steer** sends a text follow-up into the current Codex turn; queued messages can also be steered, reordered or removed. Stop and reconnect hold the queue until you choose **Resume queue**. Model and reasoning options come from the installed Codex model catalog and apply to the next turn. Attach files and supported images with the + button. Images go through native Codex image input; other files are supplied as user-selected paths. Attachments awaiting delivery need reattaching after a reconnect.
+Messages sent during a turn enter an editable queue. **Steer** sends a text follow-up into the current Codex turn; queued messages can also be steered, reordered or removed. Stop and reconnect hold the queue until you choose **Resume queue**. Model and reasoning options come from the installed Codex model catalog and apply to the next turn. Attach files and supported images with the + button, by dropping or pasting them, or name workspace files with `@` (see [Files, pictures and rich text](#files-pictures-and-rich-text)). Images go through native Codex image input; other files are supplied as user-selected paths. Attachments awaiting delivery need reattaching after a reconnect.
 
 The status bar's **snippets** button opens the same saved snippets in a GUI pane. A held snippet inserts at the message cursor; an auto-run snippet sends the resulting message, or adds it to the queue while the agent is working.
 
@@ -166,7 +166,9 @@ Goal changes are also recorded as conversation entries; the goal bar shows a sep
 - `/goal <objective>`, `/goal`, `/goal pause`, `/goal resume`, `/goal clear` use native thread goal operations with Codex; other adapters keep goal metadata in Aya.
 - `/btw <question>` samples the completed thread context without adding a normal conversation turn. On Codex, `/btw` also works while the main turn runs: Aya forks the thread through the last finished turn into an ephemeral, read-only side thread and answers there, so the main turn is untouched.
 - `/compact` requests native context compaction.
-- Unsupported commands show an explicit error. CLI-only features remain available through Terminal mode.
+- Typing `/` opens the command menu: Aya's own commands, then the agent's, then its skills, each marked with where it runs. ArrowUp/ArrowDown move, Tab completes, Enter takes the highlighted one only after the arrows moved, Escape closes it.
+- **Claude** also offers its own built-in commands, from its initialize response (`/code-review`, `/simplify`, `/init`, `/security-review`, `/context`, `/mcp`, `/rename`, `/effort` and the rest of what Claude Code supports in this mode; internal, removed and renamed rows are left out). Aya sends one as the message, as the terminal would, and shows Claude's answer. Where Aya has a command of the same name (`/model`, `/compact`, `/usage`, `/goal`, `/clear`…), Aya's wins.
+- Other unknown commands show an explicit error. CLI-only features remain available through Terminal mode.
 - `/restart` (or the restart icon in the header) stops the agent process and resumes the same conversation in a new one. Use it after adding or changing skills or MCP servers: the new process loads them. It needs an idle turn.
 
 ### Skills
@@ -177,6 +179,13 @@ Type `$` in the composer to pick a skill: the list shows each skill's descriptio
 - **Claude** lists the skills and custom commands that are not built in (from its initialize response, refreshed when Claude reports a change) and runs one only when `/name` starts the message, so choosing a skill moves `/name` to the front. A `/name` that matches a Claude skill is sent to Claude instead of being treated as an Aya command; Aya's own commands keep their names.
 
 Pi and Antigravity have no skills picker.
+
+### Files, pictures and rich text
+
+- Type `@` to pick a file of the workspace: the menu lists what git tracks or would track (ignored files left out; outside a repository, a walk that skips dot and dependency folders, up to 20,000 files) and matches file names first, then paths, then letters in order. Tab inserts `@path`, quoting a path with spaces. Claude reads an `@path` in a message itself; Codex, Pi and Antigravity see the path and open the file with their own tools.
+- Drop files from the file manager on the conversation, or copy them there and paste, to attach them. The isolated preload reads the paths from the trusted drop or paste and hands them to main on a channel the page cannot call, as for [terminal prompts](prompt-attachments.md). A picture dragged out of a web page has no file: copy it and paste instead.
+- A copied picture (a screenshot, a browser's Copy Image) pastes as an image attachment. Text that an office app also puts on the clipboard as a picture stays text.
+- Rich text (a web page, a document, a chat) pastes as Markdown: links, lists, headings, bold and italic, inline code, code blocks with their language, tables and quotes. Text without such structure, such as a code editor's coloured lines, pastes as the clipboard's plain text. Undo takes a paste back. A paste of 32 KiB or more, or one that would make the message too long, still becomes a text attachment.
 
 ### Suggested next prompt and context meter
 

@@ -61,6 +61,7 @@ export const WEB_DENIED_CHANNELS = new Set([
   "prompt-attachments:drop",
   "prompt-attachments:clipboard-image",
   "prompt-attachments:context-menu-image",
+  "gui-attachments:adopt-paths",
 ]);
 export const SESSION_TOKEN_BYTES = 32;
 // One year: hashed asset filenames never change content.

@@ -25,6 +25,7 @@ import { guiPermissionModes,initialGuiPermissionMode,parseGuiPermissionMode } fr
 import { guiRequest,type GuiActions,type GuiResult } from '../shared/gui-actions.cjs';
 import { AYA_HOME } from './paths';
 import { readWorkspaceFile } from './workspace-file';
+import { workspaceFiles } from './gui-workspace-files';
 function normalizeGuiAgent(raw: unknown): GuiAgentKind {
   return raw === 'pi' || raw === 'claude' || raw === 'antigravity' ? raw : 'codex';
 }
@@ -91,6 +92,25 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       artifactHistory: Object.fromEntries([...(artifactVersions.get(key) || [])].filter(([id]) => belongsInView(id))),
     };
   };
+  // Files the user dropped on a conversation or pasted from the file manager. Only the isolated preload calls this
+  // channel, with paths it read from a trusted drop or paste event in that pane (see prompt-attachment-gestures).
+  ipcMain.handle('gui-attachments:adopt-paths', async (event, id: unknown, files: unknown) => {
+    if (typeof id !== 'string' || !Array.isArray(files) || !files.length) throw Error('Nothing to attach');
+    const key = `${event.sender.id}:${id}`, entry = sessions.get(key);
+    if (!entry) throw Error('Connect the conversation before attaching files');
+    if (files.length > 20) throw Error('Attach at most 20 files at a time. No files were added.');
+    const paths: string[] = [];
+    for (const file of files) {
+      const filePath = file && typeof file === 'object' && typeof (file as { path?: unknown }).path === 'string' ? (file as { path: string }).path : '';
+      if (!filePath || !path.isAbsolute(filePath)) throw Error('Only files from this computer can be attached');
+      const stat = await fs.stat(filePath).catch(() => null);
+      if (!stat?.isFile()) throw Error(`${path.basename(filePath)} is a folder or no longer exists. Attach files only.`);
+      paths.push(filePath);
+    }
+    if (sessions.get(key)?.session !== entry.session || panels.closing.has(key)) throw Error('Panel closed while attaching files');
+    let owned = attachments.get(key); if (!owned) { owned = new Map(); attachments.set(key, owned); }
+    return paths.map(file => { const item = { id: randomUUID(), name: path.basename(file), path: file, image: /\.(png|jpe?g|webp)$/i.test(file) }; owned!.set(item.id, item); return item; });
+  });
   ipcMain.handle('codex-gui', async (event, id: string, rawAction: unknown, rawValue: unknown) => {
     if (event.senderFrame !== event.sender.mainFrame) throw Error('Main frame required');
     if (typeof id !== 'string' || id.length > 200) throw Error('Invalid panel');
@@ -455,6 +475,8 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       owned.set(item.id, item);
       return item;
     }
+    if (action === 'workspace-files') return workspaceFiles(entry.cwd);
+    if (action === 'harness-commands') return entry.session.harnessCommands ? entry.session.harnessCommands() : [];
     if (action === 'paste-text') {
       const pasted = value.text;
       if (!pasted || Buffer.byteLength(pasted) > 8 * 1024 * 1024) throw Error('Pasted text must be between 1 byte and 8 MiB');

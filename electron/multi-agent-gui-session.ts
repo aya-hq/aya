@@ -13,7 +13,7 @@ import { promisify } from 'node:util';
 import { AYA_HOME } from './paths';
 import { PROGRESS_TOOL, progressUpdate } from './gui-progress';
 import { PRESENT_TOOL, OPEN_ARTIFACT_TOOL, presentArtifact, workspaceImage } from './gui-artifact-tools';
-import { claudeContextUsage, claudeSkills, cleanPromptSuggestion, type GuiSkill } from './gui-composer-assist';
+import { claudeContextUsage, claudeHarnessCommands, claudeSkills, cleanPromptSuggestion, type GuiSkill } from './gui-composer-assist';
 import type { CodexGuiSession } from './codex-gui-session';
 import type { GuiProgress } from '../shared/gui-progress';
 import type { GuiArtifact, GuiEvent } from '../shared/codex-gui';
@@ -46,6 +46,8 @@ export type GuiSessionInstance = Pick<
   /** Files a Claude checkpoint rewind would restore, or null when it cannot. */
   previewFileRewind?(target: EditTarget): Promise<string[] | null>;
   rewindFiles?(target: EditTarget): Promise<void>;
+  /** The agent's own slash commands, sent to it as a message (Claude Code's built-in ones). */
+  harnessCommands?(): Promise<GuiSkill[]>;
 };
 
 const STRIPPED_AYA_ENV = [
@@ -900,6 +902,7 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
   private launchOptions: { configDir?: string; unsafeMode: boolean; model: string; permissionMode?: GuiPermissionMode } = { unsafeMode: false, model: '' };
   private promptSuggestions = false;
   private skillList: GuiSkill[] = [];
+  private harnessCommandList: GuiSkill[] = [];
   private contextUsagePending = false;
 
   constructor(
@@ -1140,6 +1143,7 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
       });
       const responseObj = object(initRes.response);
       this.skillList = claudeSkills(responseObj.commands);
+      this.harnessCommandList = claudeHarnessCommands(responseObj.commands);
       void this.refreshContextUsage();
       if (Array.isArray(responseObj.models)) {
         this.cachedModels = (responseObj.models as unknown[]).map((raw) => {
@@ -1204,6 +1208,7 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
   setPromptSuggestions(enabled: boolean) { this.promptSuggestions = enabled; }
 
   async skills() { return this.skillList; }
+  async harnessCommands() { return this.harnessCommandList; }
 
   /** Asked once per turn end (and at connect), never while a request is already out. */
   private async refreshContextUsage() {
@@ -1604,6 +1609,7 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
 
     if (type === 'system' && text(message.subtype) === 'commands_changed') {
       this.skillList = claudeSkills(message.commands);
+      this.harnessCommandList = claudeHarnessCommands(message.commands);
       this.emit({ method: 'aya/skillsChanged', params: {} });
       return;
     }

@@ -539,7 +539,7 @@ for (const agentSpec of [
       await expect(gui.getByRole('status', { name: 'Goal status' })).toHaveText('Active');
 
       await prompt.fill('/');
-      await expect(gui.locator('.aya-gui-commands').getByRole('button', { name: '/btw', exact: true })).toHaveCount(agentSpec.agent === 'claude' ? 1 : 0);
+      await expect(gui.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /^\/btw\b/ })).toHaveCount(agentSpec.agent === 'claude' ? 1 : 0);
       await prompt.fill('/help'); await prompt.press('Enter');
       if (agentSpec.agent === 'claude') await expect(gui.locator('.aya-gui-side')).toContainText('/btw');
       else await expect(gui.locator('.aya-gui-side')).not.toContainText('/btw');
@@ -1151,7 +1151,7 @@ test('an async question preserves the draft and remains editable until its answe
   } finally { await cleanUpSeeded(seed, app); }
 });
 
-test('dropping files into a conversation gives a visible alternative', async () => {
+test('files dropped from the file manager on a conversation become attachments', async () => {
   const seed = seedCodexGui();
   const file = join(seed.projectDir, 'example.txt'); writeFileSync(file, 'example');
   const app = await launchApp(seed);
@@ -1167,7 +1167,8 @@ test('dropping files into a conversation gives a visible alternative', async () 
       await cdp.send('Input.dispatchDragEvent', { type: 'dragOver', x, y, data });
       await cdp.send('Input.dispatchDragEvent', { type: 'drop', x, y, data });
     } finally { await cdp.detach(); }
-    await expect(gui.getByRole('alert')).toContainText('Use + to attach files');
+    await expect(gui.locator('.aya-gui-attachments')).toContainText('example.txt');
+    await expect(gui.getByRole('alert')).toHaveCount(0);
     await expect(gui.getByRole('button', { name: 'Attach files' })).toBeEnabled();
   } finally { await cleanUpSeeded(seed, app); }
 });

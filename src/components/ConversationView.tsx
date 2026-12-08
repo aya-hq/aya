@@ -1,6 +1,8 @@
 import { Fragment,memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties,type SetStateAction } from 'react';
 import { ComposerOptions } from './ComposerOptions';
 import { ContextMeter,useComposerAssist } from './ComposerAssist';
+import { useComposerMenus } from './ComposerMenus';
+import { clipboardMarkdown } from '../clipboard-markdown';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { GuiApprovalDecision,GuiArtifact,GuiArtifactEntry,GuiEvent } from '../../shared/codex-gui';
@@ -47,6 +49,23 @@ import { ipcMessage } from './use-async-action';
 import { useModalFocus } from './useModalFocus';
 import { WindowedMessage } from './WindowedMessage';
 import { WorkspaceFileLinks } from './WorkspaceFileLinks';
+
+const COMPOSER_MIN_PX = 75;
+const COMPOSER_MAX_SHARE = 0.45;
+
+/** The clipboard's HTML is only a picture (a browser's Copy Image), with no text of its own. */
+function pictureOnlyHtml(html: string): boolean {
+  return /<img\b/i.test(html) && !html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<[^>]*>/g, '').replace(/&nbsp;|\s/g, '');
+}
+
+/** Types text at the composer's selection as the user's own edit, so Undo takes it back. */
+function insertText(input: HTMLTextAreaElement, text: string) {
+  input.focus();
+  if (document.execCommand?.('insertText', false, text)) return;
+  input.setRangeText(text, input.selectionStart, input.selectionEnd, 'end');
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 const obj = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {};
 const str = (value: unknown) => typeof value === 'string' ? value : '';
 const STEER_PENDING_ERROR = 'A steer is already being sent. Wait for it to finish before trying again.';
@@ -365,6 +384,26 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     setMessages(old => [...old, { id: crypto.randomUUID(), type: 'goal', title, text: objective, goal: next }]);
   }, []);
   const fail = (e: unknown) => setError(ipcMessage(e));
+  // Files dropped here or pasted from the file manager: the preload reads their paths from the trusted gesture.
+  // The composer grows with its text up to a part of the window, then scrolls.
+  useLayoutEffect(() => {
+    const input = composer.current;
+    if (!input) return;
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight + 2, Math.max(COMPOSER_MIN_PX, window.innerHeight * COMPOSER_MAX_SHARE))}px`;
+  }, [prompt]);
+  const addAttachmentsRef = useRef(addAttachments);
+  addAttachmentsRef.current = addAttachments;
+  useEffect(() => {
+    const onResult = (event: Event) => {
+      const detail = (event as CustomEvent<{ terminalId?: string; result?: unknown; error?: string }>).detail;
+      if (!detail || detail.terminalId !== terminal.id) return;
+      if (detail.error) setError(ipcMessage(detail.error));
+      else if (Array.isArray(detail.result)) addAttachmentsRef.current(detail.result as Attachment[]);
+    };
+    document.addEventListener('aya:gui-attachment-result', onResult);
+    return () => document.removeEventListener('aya:gui-attachment-result', onResult);
+  }, [terminal.id]);
   const savedSnapshot = useRef<{ view: Record<string, unknown>; revision: number } | null>(null);
   const persistInFlight = useRef<Promise<void> | null>(null);
   const persistRequested = useRef(false);
@@ -424,6 +463,9 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   const availableCommands = guiCommands(guiAgent);
   const capabilities = guiCapabilities(guiAgent);
   const assist = useComposerAssist({ agent: guiAgent, ready, prompt, setPrompt, composer, invoke, commands: availableCommands });
+  const menus = useComposerMenus({ ready, prompt, setPrompt, composer, invoke, ayaCommands: availableCommands, skills: guiAgent === 'claude' ? assist.skills : [], agent: guiAgent });
+  /** What the agent runs itself when a message starts with `/name`: its skills and (Claude) its own commands. */
+  const agentInvocables = useMemo(() => [...assist.skills, ...menus.agentCommands], [assist.skills, menus.agentCommands]);
 
   useEffect(() => {
     if (!api) { setError('Conversation GUI requires the Aya desktop app.'); return; }
@@ -445,6 +487,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       if (event.sequence) { receivedEventSequence.current = Math.max(receivedEventSequence.current, event.sequence); if (event.method !== 'item/agentMessage/delta' && event.method !== 'item/plan/delta') eventSequence.current = receivedEventSequence.current; }
       const p = event.params;
       assist.handleEvent(event);
+      menus.handleEvent(event);
       if (event.method === 'aya/recovered') {
         if (typeof p.unsafeMode === 'boolean' || p.permissionMode) setPermissionModeValue(sessionPermissionMode(p));
         setBusy(p.running === true); setTurnOutcome(old => p.running ? null : old || 'interrupted'); setRequests(old => p.running ? old : []);
@@ -824,7 +867,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     if ((!text.trim() && !attachments.length) || !ready || switching) return;
     setError('');
     try {
-      if (text.startsWith('/') && !isSkillInvocation(guiAgent, text, assist.skills, availableCommands)) { const revision = draftRevision.current; const [name, ...args] = text.slice(1).split(/\s+/); await command(name, args.join(' ')); if (draftRevision.current === revision) setPrompt(''); return; }
+      if (text.startsWith('/') && !isSkillInvocation(guiAgent, text, agentInvocables, availableCommands)) { const revision = draftRevision.current; const [name, ...args] = text.slice(1).split(/\s+/); await command(name, args.join(' ')); if (draftRevision.current === revision) setPrompt(''); return; }
       // The edited text is never a decline note (a note is never a command, so the order above does not matter to it).
       if (edit.editing) { await sendEdited(text); return; }
       const declining = !opposite && approvalNoteTarget(requests, guiAgent, { text, attachments: attachments.length });
@@ -969,6 +1012,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
   return <section
     ref={sectionRef}
     data-zen={zen || undefined}
+    data-gui-pane-id={terminal.id}
     className={`aya-pane aya-conversation${isActivePane ? ' aya-pane--active-split' : ''}`}
     style={{ ...paneStyle, ...(hidden ? { display: 'none' } : {}) }}
     onMouseDown={() => onActivatePane?.()}
@@ -982,7 +1026,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       const files = Array.from(e.dataTransfer?.files || []);
       if (!files.length) return;
       e.preventDefault();
-      setError('Dragging files into a conversation is not supported yet. Use + to attach files.');
+      setError('Only files from this computer can be attached. For a picture from a web page, copy it and paste it here.');
     }}
     onKeyDown={e => {
       if (isZenShortcut(e) && !e.nativeEvent.isComposing) { e.preventDefault(); setGuiViewPrefs({ zen: !view.zen }); return; }
@@ -1089,14 +1133,13 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       </div>}
       {suggestion && <div className="aya-widget-suggestion"><div><small>FROM ARTIFACT</small><p>{suggestion}</p></div><button type="button" onClick={() => { setPrompt(old => old ? `${old}\n\n${suggestion}` : suggestion); setSuggestion(''); composer.current?.focus(); }}>Add to message</button><button type="button" aria-label="Dismiss suggestion" onClick={() => setSuggestion('')}>×</button></div>}
       {error && <div role="alert" className="aya-gui-error"><span>{error}</span>{loadFailed && error.endsWith(USE_TERMINAL) && onSwitchToTerminal && <button type="button" className="aya-gui-error-action" onClick={() => void switchToTerminal().then(refusal => { if (refusal) setError(refusal); })}>Switch to terminal view</button>}<button type="button" aria-label="Dismiss error" title="Dismiss error" onClick={() => { setError(''); composer.current?.focus(); }}>×</button></div>}
-      {prompt.startsWith('/') && <div className="aya-gui-commands">{availableCommands.filter(item => item.name.startsWith(prompt.slice(1).split(/\s/)[0])).map(item => <button type="button" key={item.name} title={item.description} onClick={() => setPrompt('/' + item.name + ' ')}>/{item.name}</button>)}{assist.slashMenuItems}</div>}
-      {assist.menu}
+      {menus.menu ?? assist.menu}
       {attachments.length > 0 && <div className="aya-gui-attachments">{attachments.map(a => <span key={a.id} title={a.path}>📎 {a.name}{needsReattachment(a) && <strong role="status"> · Reattach</strong>}<button type="button" aria-label={`Remove ${a.name}`} onClick={() => setAttachments(old => old.filter(f => f.id !== a.id))}>×</button></span>)}</div>}
       {attachments.some(needsReattachment) && <div className="aya-gui-attachment-notice" role="status">Remove and reattach the marked files before sending.</div>}
       {edit.editing && <EditFromHereBar state={edit.editing} agentLabel={agentLabel} busy={busy} onRevertFiles={edit.setRevertFiles} onCancel={() => { edit.cancel(); composer.current?.focus(); }} />}
       <textarea
         ref={composer} disabled={loadFailed}
-        {...assist.inputProps}
+        {...(menus.menu ? menus.inputProps : assist.inputProps)}
         aria-label={`Message ${agentLabel}`}
         // Disabled, the box says why (title is also its description for screen readers).
         title={loadFailed ? COMPOSER_LOCKED : undefined}
@@ -1104,28 +1147,35 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
         data-suggestion={assist.nextPrompt || undefined}
         value={prompt}
         onChange={e => setPrompt(e.target.value)}
-        onSelect={e => assist.onCaret(e.currentTarget.selectionStart)}
+        onSelect={e => { assist.onCaret(e.currentTarget.selectionStart); menus.onCaret(e.currentTarget.selectionStart); }}
         onPaste={e => {
           const data = e.clipboardData;
           if (!data || !ready) return;
           const types = Array.from(data.types || []);
-          const pasted = types.includes('text/plain') ? data.getData('text/plain') : '';
-          if (pasted && pasteBecomesAttachment(pasted, prompt.length)) {
+          const plain = types.includes('text/plain') ? data.getData('text/plain') : '';
+          const html = types.includes('text/html') ? data.getData('text/html') : '';
+          const items = Array.from(data.items || []);
+          const hasImage = items.some(item => item.kind === 'file' && item.type.startsWith('image/')) || types.some(t => t.startsWith('image/'));
+          // A copied picture (a screenshot, a browser's Copy Image) is an attachment. Text that an office app also offers
+          // as a picture stays text.
+          if (hasImage && (!plain.trim() || pictureOnlyHtml(html))) {
             e.preventDefault();
-            void invoke('paste-text', { text: pasted }).then(item => setAttachments(old => [...old, item].slice(0, 20))).catch(fail);
+            if (attachmentsRef.current.length >= 20) { setError('A message can have at most 20 attachments. Remove one before adding another.'); return; }
+            void invoke('paste-image').then(item => { if (item) addAttachments([item]); }).catch(fail);
             return;
           }
-          if (pasted) return;
-          const items = Array.from(data.items || []);
-          const hasImage = items.some(item => item.type.startsWith('image/')) || types.some(t => t.startsWith('image/'));
-          if (!hasImage) return;
-          e.preventDefault();
-          if (attachmentsRef.current.length >= 20) { setError('A message can have at most 20 attachments. Remove one before adding another.'); return; }
-          void invoke('paste-image').then(item => {
-            if (item) addAttachments([item]);
-          }).catch(fail);
+          // Rich text (a web page, a document, a chat) keeps its links, lists, headings and code as Markdown.
+          const text = clipboardMarkdown(html, plain) ?? plain;
+          if (!text) return;
+          if (pasteBecomesAttachment(text, prompt.length)) {
+            e.preventDefault();
+            void invoke('paste-text', { text }).then(item => setAttachments(old => [...old, item].slice(0, 20))).catch(fail);
+            return;
+          }
+          if (text !== plain) { e.preventDefault(); insertText(e.currentTarget, text); }
         }}
         onKeyDown={e => {
+          if (menus.onKeyDown(e)) return;
           if (assist.onKeyDown(e)) return;
           if (!e.nativeEvent.isComposing) {
             const el = e.currentTarget;
@@ -1141,25 +1191,6 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
               if (step) { e.preventDefault(); recall.current = step.recall; setPrompt(step.prompt); return; }
             }
           }
-          if (
-            e.key === 'Tab' &&
-            !e.shiftKey &&
-            !e.altKey &&
-            !e.ctrlKey &&
-            !e.metaKey &&
-            !e.nativeEvent.isComposing &&
-            prompt.startsWith('/') &&
-            !prompt.slice(1).includes(' ')
-          ) {
-            const matching = availableCommands.filter(item =>
-              item.name.startsWith(prompt.slice(1).split(/\s/)[0]),
-            );
-            if (matching.length > 0) {
-              e.preventDefault();
-              setPrompt('/' + matching[0].name + ' ');
-              return;
-            }
-          }
           if (e.key === 'Enter' && e.shiftKey && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
             // Cmd/Ctrl+Shift+Enter sends the oldest queued message into the running turn.
             const first = queue[0];
@@ -1173,10 +1204,10 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
         }}
       />
       <div className="aya-gui-compose-footer"><button className="aya-gui-icon-button" type="button" title="Attach files or images" aria-label="Attach files" disabled={!ready} onClick={() => void invoke('pick-attachments').then(addAttachments).catch(fail)}><span className="aya-gui-icon" aria-hidden="true">add</span></button>
-      <span className="aya-gui-context"><button type="button" className="aya-gui-context-button" disabled={loadFailed} aria-haspopup="menu" aria-expanded={contextMenu !== null} aria-label="@ Context" title="Add review comments or terminal output to the message" onClick={() => void openContextMenu()}><span aria-hidden="true">@</span><span className="aya-gui-context-label"> Context</span></button>{contextMenu && <div className="aya-gui-context-menu" role="menu" aria-label="Add context">{contextMenu.comments.length > 0 && <button type="button" role="menuitem" onClick={() => addContext(() => reviewCommentsBlock(contextMenu.comments, terminal.cwd))}>Review comments <small>{contextMenu.comments.length}</small></button>}{contextMenu.terminals.map(t => <button type="button" role="menuitem" key={t.id} onClick={() => addContext(() => terminalExcerptBlock(t.name, terminalExcerpt(t.id, 60) ?? ''))}>Output of {t.name}</button>)}{!contextMenu.comments.length && !contextMenu.terminals.length && <small className="aya-gui-context-empty">Nothing to add: no unsent review comments for this checkout and no other terminal open.</small>}</div>}</span><ComposerOptions open={optionsOpen} onOpenChange={setOptionsOpen} summary={[modelName(selectedModel || model) || 'Settings', effort, planMode ? 'Plan' : '', permissionModeOptions.length ? guiPermissionModeLabel(permissionMode) : ''].filter(Boolean).join(' · ')} active={planMode || sessionUnsafe}>
+      <span className="aya-gui-context"><button type="button" className="aya-gui-context-button" disabled={loadFailed} aria-haspopup="menu" aria-expanded={contextMenu !== null} aria-label="@ Context" title="Add review comments or terminal output to the message" onClick={() => void openContextMenu()}><span aria-hidden="true">@</span><span className="aya-gui-context-label"> Context</span></button>{contextMenu && <div className="aya-gui-context-menu" role="menu" aria-label="Add context">{contextMenu.comments.length > 0 && <button type="button" role="menuitem" onClick={() => addContext(() => reviewCommentsBlock(contextMenu.comments, terminal.cwd))}>Review comments <small>{contextMenu.comments.length}</small></button>}<button type="button" role="menuitem" onClick={() => { setContextMenu(null); const input = composer.current; if (!input) return; const before = input.value.slice(0, input.selectionStart); insertText(input, `${before && !/\s$/.test(before) ? ' ' : ''}@`); }}>A workspace file <small>@</small></button>{contextMenu.terminals.map(t => <button type="button" role="menuitem" key={t.id} onClick={() => addContext(() => terminalExcerptBlock(t.name, terminalExcerpt(t.id, 60) ?? ''))}>Output of {t.name}</button>)}</div>}</span><ComposerOptions open={optionsOpen} onOpenChange={setOptionsOpen} summary={[modelName(selectedModel || model) || 'Settings', effort, planMode ? 'Plan' : '', permissionModeOptions.length ? guiPermissionModeLabel(permissionMode) : ''].filter(Boolean).join(' · ')} active={planMode || sessionUnsafe}>
       {models.length > 0 && <><label>Model<select aria-label="Model for next turn" title="Model · applies to the next turn" value={selectedModel || model} onChange={e => changeModel(e.target.value)}><option value={model}>{model}</option>{models.filter(m => m.model !== model).map(m => <option key={m.id} value={m.model}>{m.displayName}</option>)}</select></label>{(models.find(m => m.model === (selectedModel || model))?.supportedReasoningEfforts.length || 0) > 0 && <label>Reasoning<select aria-label="Reasoning effort" title="Reasoning effort · applies to the next turn" value={effort} onChange={e => changeEffort(e.target.value)}><option value="">Default effort</option>{models.find(m => m.model === (selectedModel || model))?.supportedReasoningEfforts.map(e => <option key={e.reasoningEffort} value={e.reasoningEffort}>{e.reasoningEffort}</option>)}</select></label>}</>}
 {permissionModeOptions.length > 0 && <label>Permissions<select aria-label="Permission mode" aria-keyshortcuts={window.aya?.platform === 'darwin' ? 'Meta+Shift+A' : 'Control+Shift+A'} title={`${permissionModeOptions.find(m => m.id === permissionMode)?.description || ''} ${window.aya?.platform === 'darwin' ? '⌘⇧A' : 'Ctrl+Shift+A'} cycles the modes other than Full access.`} value={permissionMode} onChange={e => void changePermissionMode(e.target.value as GuiPermissionMode)}>{permissionModeOptions.map(m => <option key={m.id} value={m.id} title={m.description}>{m.label}</option>)}</select></label>}
-<div className="aya-composer-options-toggles">{capabilities.plan && <button type="button" className="aya-gui-plan-toggle" aria-pressed={planMode} title="Plan mode: the agent proposes a plan instead of acting (/plan)" onClick={() => setPlanMode(value => !value)}>Plan{planMode ? ' on' : ''}</button>}{busy && capabilities.steer && <button type="button" className="aya-gui-followup" title="What Enter does while the agent works" aria-label={`Enter while working: ${followUp}. Click to switch.`} onClick={() => setFollowUp(followUp === 'steer' ? 'queue' : 'steer')}>Enter: {followUp}</button>}{assist.supported && <button type="button" className="aya-gui-suggest-toggle" aria-pressed={assist.suggestionsOn} title="Show the agent's predicted next message in the empty composer; Tab uses it" onClick={() => assist.setSuggestionsOn(!assist.suggestionsOn)}>Suggestions {assist.suggestionsOn ? 'on' : 'off'}</button>}{stash.length > 0 && <small className="aya-gui-stash" title="Cmd+S in an empty composer brings the latest one back">Stash {stash.length}</small>}</div><div className="aya-composer-options-fan-out"><button type="button" title="Start this message in a separate worktree for each of several agents" onClick={() => { setOptionsOpen(false); requestFanOut({ projectSlug: terminal.projectSlug, text: prompt, sourceTerminalId: terminal.id, attachments: attachments.map(({ id, name, image }) => ({ id, name, image })) }); }}>Send to several agents…</button>{fanOutRunForTerminal(terminal.id) && <button type="button" title="Show each agent's branch diff side by side" onClick={() => { setOptionsOpen(false); requestFanOutCompare(fanOutRunForTerminal(terminal.id)!.id); }}>Compare agents…</button>}</div><small className="aya-gui-enter-hint">{busy ? followUpHint(followUp, capabilities.steer) : 'Shift+Enter for a new line'}</small></ComposerOptions>{showStop(busy, backgroundAgents) && <button type="button" className="aya-gui-stop" onClick={() => { setQueueHeld(true); void invoke('interrupt').catch(fail); }}>Stop</button>}{busy && <>{capabilities.steer && prompt.trim() && !prompt.startsWith('/') && !attachments.length && <button type="button" className="aya-gui-steer-secondary" disabled={steerPending} title={steerPending ? "Sending steer…" : "Send into the running turn"} onClick={() => void steer(prompt)}>{steerPending ? "Sending…" : "Steer ↗"}</button>}</>}<button className="aya-gui-send" disabled={!ready || (!prompt.trim() && !attachments.length)}>{noteTarget ? 'Decline with note' : sendLabel(sendAction({ mustWait: busy || Boolean(sideQuestion) || queue.length > 0, busy, steerSupported: capabilities.steer, preference: followUp, opposite: false, hasAttachments: attachments.length > 0, isCommand: prompt.startsWith('/') && !isSkillInvocation(guiAgent, prompt, assist.skills, availableCommands) }))}</button></div>
+<div className="aya-composer-options-toggles">{capabilities.plan && <button type="button" className="aya-gui-plan-toggle" aria-pressed={planMode} title="Plan mode: the agent proposes a plan instead of acting (/plan)" onClick={() => setPlanMode(value => !value)}>Plan{planMode ? ' on' : ''}</button>}{busy && capabilities.steer && <button type="button" className="aya-gui-followup" title="What Enter does while the agent works" aria-label={`Enter while working: ${followUp}. Click to switch.`} onClick={() => setFollowUp(followUp === 'steer' ? 'queue' : 'steer')}>Enter: {followUp}</button>}{assist.supported && <button type="button" className="aya-gui-suggest-toggle" aria-pressed={assist.suggestionsOn} title="Show the agent's predicted next message in the empty composer; Tab uses it" onClick={() => assist.setSuggestionsOn(!assist.suggestionsOn)}>Suggestions {assist.suggestionsOn ? 'on' : 'off'}</button>}{stash.length > 0 && <small className="aya-gui-stash" title="Cmd+S in an empty composer brings the latest one back">Stash {stash.length}</small>}</div><div className="aya-composer-options-fan-out"><button type="button" title="Start this message in a separate worktree for each of several agents" onClick={() => { setOptionsOpen(false); requestFanOut({ projectSlug: terminal.projectSlug, text: prompt, sourceTerminalId: terminal.id, attachments: attachments.map(({ id, name, image }) => ({ id, name, image })) }); }}>Send to several agents…</button>{fanOutRunForTerminal(terminal.id) && <button type="button" title="Show each agent's branch diff side by side" onClick={() => { setOptionsOpen(false); requestFanOutCompare(fanOutRunForTerminal(terminal.id)!.id); }}>Compare agents…</button>}</div><small className="aya-gui-enter-hint">{busy ? followUpHint(followUp, capabilities.steer) : 'Shift+Enter for a new line'}</small></ComposerOptions>{showStop(busy, backgroundAgents) && <button type="button" className="aya-gui-stop" onClick={() => { setQueueHeld(true); void invoke('interrupt').catch(fail); }}>Stop</button>}{busy && <>{capabilities.steer && prompt.trim() && !prompt.startsWith('/') && !attachments.length && <button type="button" className="aya-gui-steer-secondary" disabled={steerPending} title={steerPending ? "Sending steer…" : "Send into the running turn"} onClick={() => void steer(prompt)}>{steerPending ? "Sending…" : "Steer ↗"}</button>}</>}<button className="aya-gui-send" disabled={!ready || (!prompt.trim() && !attachments.length)}>{noteTarget ? 'Decline with note' : sendLabel(sendAction({ mustWait: busy || Boolean(sideQuestion) || queue.length > 0, busy, steerSupported: capabilities.steer, preference: followUp, opposite: false, hasAttachments: attachments.length > 0, isCommand: prompt.startsWith('/') && !isSkillInvocation(guiAgent, prompt, agentInvocables, availableCommands) }))}</button></div>
     </form></main>
     {drawer && <ArtifactPanel artifacts={artifacts} selected={selected} history={artifactHistory} seenRevisions={seenArtifactRevisions} visible={!hidden} onViewed={markArtifactViewed} onPreview={loadArtifactPreview} onLoad={loadArtifactContent} onSearch={searchArtifactContents} onSelect={setSelected} onSuggest={setSuggestion} onSave={(id, revision) => invoke('save-artifact', { id, revision })} onOpen={(id, revision) => invoke('open-artifact', { id, revision })} onBrowser={(id, revision) => invoke('open-artifact-browser', { id, revision })} />}
     </div>
