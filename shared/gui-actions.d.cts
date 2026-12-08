@@ -55,6 +55,10 @@ export interface GuiActions {
   'pick-attachments': { result: GuiAttachment[] };
   'adopt-attachments': { value: { from: string; ids: string[] }; result: GuiAttachment[] };
   'paste-image': { result: GuiAttachment | null };
+  /** A picture pasted or dropped without a file of its own (a screenshot on the clipboard, a browser's image), as base64. */
+  'attach-image-data': { value: { name: string; data: string }; result: GuiAttachment };
+  /** A picture dragged out of a web page that hands over only its address: main downloads it. */
+  'attach-image-url': { value: string; result: GuiAttachment };
   'paste-text': { value: { text: string }; result: GuiAttachment };
   /** The workspace's files for `@`, relative to its folder. */
   'workspace-files': { result: { files: string[]; truncated: boolean } };

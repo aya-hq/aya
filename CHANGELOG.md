@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Conversation GUI composer: type `@` to pick a workspace file, and `/` for a command menu that now also offers Claude Code's own commands (`/code-review`, `/simplify`, `/init`, `/context`, `/mcp` and more), run by Claude as in the terminal. Drop files on a conversation or paste them from the file manager to attach them, paste a copied picture even when the clipboard also has text, and paste rich text from a web page or document as Markdown with its links, lists, headings and code.
+- Conversation GUI composer: type `@` to pick a workspace file, and `/` for a command menu that now also offers Claude Code's own commands (`/code-review`, `/simplify`, `/init`, `/context`, `/mcp` and more), run by Claude as in the terminal. Drop files on a conversation or paste them from the file manager to attach them, paste a screenshot from the clipboard or a picture copied in a browser, drag a picture out of a web page (GIFs and other formats become PNG), and paste rich text from a web page or document as Markdown with its links, lists, headings and code.
 - Studio appearance: the Kanban board and the snippet drawer get Studio's look. Board lanes, cards and controls use one level of rounding instead of a box in a box, a card's title reads above its description, column controls show on hover or focus, and links use the Studio accent. Snippets read as a list of prompts in Studio's typeface, with send or type next to the name. In every appearance a card's description no longer grows larger than its title.
 
 ## v0.23.3 - 2026-12-07

@@ -58,6 +58,44 @@ function pictureOnlyHtml(html: string): boolean {
   return /<img\b/i.test(html) && !html.replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<[^>]*>/g, '').replace(/&nbsp;|\s/g, '');
 }
 
+/** The picture a web page let the user drag without a file: an <img> alone, or an address that names a picture. */
+function draggedPicture(html: string, uriList: string): string | null {
+  const src = /<img\b[^>]*\ssrc\s*=\s*["']([^"']+)["']/i.exec(html)?.[1]?.replace(/&amp;/g, '&');
+  if (src && pictureOnlyHtml(html) && /^(https:|data:image\/)/i.test(src)) return src;
+  const uri = uriList.split(/\r?\n/).find(line => line && !line.startsWith('#'))?.trim();
+  return uri && /^https:\/\/\S+\.(png|jpe?g|gif|webp|bmp)(?:[?#]\S*)?$/i.test(uri) ? uri : null;
+}
+
+/** An inline `data:image/…;base64,` picture as a file (a fetch of it would be refused by the page's policy). */
+function dataUrlPicture(url: string): File | null {
+  const match = /^data:(image\/[\w.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec(url);
+  if (!match) return null;
+  try { return new File([Uint8Array.from(atob(match[2].replace(/\s/g, '')), c => c.charCodeAt(0))], 'picture', { type: match[1].toLowerCase() }); }
+  catch { return null; }
+}
+
+/** Agents read PNG, JPEG and WebP; any other picture Chromium can decode (GIF, BMP, ICO…) is redrawn as a PNG. */
+async function agentPicture(picture: File): Promise<Blob> {
+  if (/^image\/(png|jpeg|webp)$/.test(picture.type)) return picture;
+  try {
+    const bitmap = await createImageBitmap(picture);
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    return await canvas.convertToBlob({ type: 'image/png' });
+  } catch { return picture; }
+}
+
+/** A file's bytes as base64, for main to save. */
+function fileAsBase64(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ''));
+    reader.onerror = () => reject(reader.error ?? Error('The picture could not be read'));
+    reader.readAsDataURL(file);
+  });
+}
+
 /** Types text at the composer's selection as the user's own edit, so Undo takes it back. */
 function insertText(input: HTMLTextAreaElement, text: string) {
   input.focus();
@@ -392,6 +430,15 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     input.style.height = 'auto';
     input.style.height = `${Math.min(input.scrollHeight + 2, Math.max(COMPOSER_MIN_PX, window.innerHeight * COMPOSER_MAX_SHARE))}px`;
   }, [prompt]);
+  /** Pictures without a file of their own (a screenshot on the clipboard, a browser's image): their bytes go to main. */
+  const attachPictures = (pictures: File[], fromClipboard = false) => {
+    const room = 20 - attachmentsRef.current.length;
+    if (room <= 0) { setError('A message can have at most 20 attachments. Remove one before adding another.'); return; }
+    for (const picture of pictures.slice(0, room)) void agentPicture(picture).then(fileAsBase64).then(data => invoke('attach-image-data', { name: picture.name || 'picture.png', data }))
+      // A pasted picture the page cannot read may still be on the system clipboard in a form main can.
+      .catch(error => fromClipboard ? invoke('paste-image').then(item => { if (!item) throw error; return item; }) : Promise.reject(error))
+      .then(item => addAttachments([item])).catch(fail);
+  };
   const addAttachmentsRef = useRef(addAttachments);
   addAttachmentsRef.current = addAttachments;
   useEffect(() => {
@@ -1018,15 +1065,26 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     onMouseDown={() => onActivatePane?.()}
     onDragOver={e => {
       const types = Array.from(e.dataTransfer?.types || []);
-      if (!types.includes('Files')) return;
+      // A picture dragged out of a web page may come only as its address and an <img>.
+      if (!types.includes('Files') && !types.includes('text/uri-list')) return;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
     }}
     onDrop={e => {
       const files = Array.from(e.dataTransfer?.files || []);
-      if (!files.length) return;
+      if (!files.length) {
+        const source = draggedPicture(e.dataTransfer?.getData('text/html') ?? '', e.dataTransfer?.getData('text/uri-list') ?? '');
+        if (!source) return;
+        e.preventDefault();
+        if (attachmentsRef.current.length >= 20) { setError('A message can have at most 20 attachments. Remove one before adding another.'); return; }
+        if (source.startsWith('data:')) { const picture = dataUrlPicture(source); if (picture) attachPictures([picture]); else setError('This picture could not be read. Copy it and paste it instead.'); }
+        else void invoke('attach-image-url', source).then(item => addAttachments([item])).catch(fail);
+        return;
+      }
       e.preventDefault();
-      setError('Only files from this computer can be attached. For a picture from a web page, copy it and paste it here.');
+      const pictures = files.filter(file => file.type.startsWith('image/'));
+      if (pictures.length) attachPictures(pictures);
+      if (pictures.length < files.length) setError('Only files from this computer and pictures can be attached here.');
     }}
     onKeyDown={e => {
       if (isZenShortcut(e) && !e.nativeEvent.isComposing) { e.preventDefault(); setGuiViewPrefs({ zen: !view.zen }); return; }
@@ -1155,13 +1213,15 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           const plain = types.includes('text/plain') ? data.getData('text/plain') : '';
           const html = types.includes('text/html') ? data.getData('text/html') : '';
           const items = Array.from(data.items || []);
-          const hasImage = items.some(item => item.kind === 'file' && item.type.startsWith('image/')) || types.some(t => t.startsWith('image/'));
-          // A copied picture (a screenshot, a browser's Copy Image) is an attachment. Text that an office app also offers
-          // as a picture stays text.
-          if (hasImage && (!plain.trim() || pictureOnlyHtml(html))) {
+          const pictures = items.filter(item => item.kind === 'file' && item.type.startsWith('image/')).map(item => item.getAsFile()).filter((file): file is File => !!file);
+          const hasImage = pictures.length > 0 || types.some(t => t.startsWith('image/'));
+          // A copied picture (a screenshot, a browser's Copy Image, which may add its address or file name) is an
+          // attachment. Text that an office app also offers as a picture stays text.
+          if (hasImage && (!/\s/.test(plain.trim()) || pictureOnlyHtml(html))) {
             e.preventDefault();
             if (attachmentsRef.current.length >= 20) { setError('A message can have at most 20 attachments. Remove one before adding another.'); return; }
-            void invoke('paste-image').then(item => { if (item) addAttachments([item]); }).catch(fail);
+            if (pictures.length) attachPictures(pictures, true);
+            else void invoke('paste-image').then(item => { if (item) addAttachments([item]); }).catch(fail);
             return;
           }
           // Rich text (a web page, a document, a chat) keeps its links, lists, headings and code as Markdown.

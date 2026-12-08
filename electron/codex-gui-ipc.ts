@@ -1,4 +1,4 @@
-import { app,BrowserWindow,clipboard,dialog,ipcMain } from 'electron';
+import { app,BrowserWindow,clipboard,dialog,ipcMain,nativeImage } from 'electron';
 import { createHash,randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -26,6 +26,7 @@ import { guiRequest,type GuiActions,type GuiResult } from '../shared/gui-actions
 import { AYA_HOME } from './paths';
 import { readWorkspaceFile } from './workspace-file';
 import { workspaceFiles } from './gui-workspace-files';
+import { downloadPicture,pictureForAgent } from './gui-picture';
 function normalizeGuiAgent(raw: unknown): GuiAgentKind {
   return raw === 'pi' || raw === 'claude' || raw === 'antigravity' ? raw : 'codex';
 }
@@ -459,6 +460,21 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       const adopted = value.ids.slice(0, 20).map(fileId => { const file = source?.get(fileId); if (!file) throw Error('The attached files are no longer available'); return file; });
       for (const file of adopted) owned.set(file.id, file);
       return adopted;
+    }
+    if (action === 'attach-image-data' || action === 'attach-image-url') {
+      const source = action === 'attach-image-url' ? await downloadPicture(value) : { name: value.name, bytes: Buffer.from(value.data, 'base64') };
+      const picture = pictureForAgent(source.bytes, buffer => { const image = nativeImage.createFromBuffer(buffer); return image.isEmpty() ? null : image.toPNG(); });
+      const fileId = randomUUID();
+      const dir = path.join(AYA_HOME, 'gui-attachments');
+      await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+      const file = path.join(dir, `${fileId}.${picture.extension}`);
+      await fs.writeFile(file, picture.bytes, { mode: 0o600 });
+      if (sessions.get(key)?.session !== entry.session || panels.closing.has(key)) { await fs.rm(file, { force: true }); throw Error('Panel closed while attaching the picture'); }
+      let owned = attachments.get(key); if (!owned) { owned = new Map(); attachments.set(key, owned); }
+      const base = path.basename(source.name).replace(/\.[^.]*$/, '').replace(/[^\w.-]+/g, '-').slice(0, 60) || 'picture';
+      const item = { id: fileId, name: `${base}-${fileId.slice(0, 4)}.${picture.extension}`, path: file, image: true };
+      owned.set(item.id, item);
+      return item;
     }
     if (action === 'paste-image') {
       const img = clipboard.readImage();

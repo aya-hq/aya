@@ -18,15 +18,75 @@ function seedClaudeGui() {
   return seed;
 }
 
-async function paste(prompt: import('@playwright/test').Locator, data: { plain?: string; html?: string; image?: boolean }) {
+// A 1x1 PNG and a 1x1 GIF, as a screenshot or a browser would put them on the clipboard or in a drag.
+const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+const GIF_1PX = 'R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==';
+
+async function paste(prompt: import('@playwright/test').Locator, data: { plain?: string; html?: string; image?: boolean; picture?: { name: string; type: string; base64: string } }) {
   await prompt.evaluate((el, data) => {
     const transfer = new DataTransfer();
     if (data.html) transfer.setData('text/html', data.html);
     if (data.plain) transfer.setData('text/plain', data.plain);
     if (data.image) transfer.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'slide.png', { type: 'image/png' }));
+    if (data.picture) transfer.items.add(new File([Uint8Array.from(atob(data.picture.base64), c => c.charCodeAt(0))], data.picture.name, { type: data.picture.type }));
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
   }, data);
 }
+
+test('pictures without a file of their own attach: a screenshot on the clipboard, a browser image copied or dragged, a GIF', async () => {
+  const seed = seedClaudeGui();
+  const app = await launchApp(seed);
+  try {
+    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
+    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    const prompt = gui.getByRole('textbox', { name: 'Message Claude' });
+    const chips = gui.locator('.aya-gui-attachments > span');
+    // macOS Cmd+Ctrl+Shift+4: only a picture on the clipboard.
+    await paste(prompt, { picture: { name: 'image.png', type: 'image/png', base64: PNG_1PX } });
+    await expect(chips).toHaveCount(1);
+    await expect(chips.first()).toContainText(/image-\w{4}\.png/);
+    // A browser's Copy Image also puts the picture's address on the clipboard as text: the picture wins.
+    await paste(prompt, { plain: 'https://example.com/cat.png', html: '<img src="https://example.com/cat.png">', picture: { name: 'cat.png', type: 'image/png', base64: PNG_1PX } });
+    await expect(chips).toHaveCount(2);
+    await expect(prompt).toHaveValue('');
+    // A picture dragged out of a web page has no path; a GIF becomes a PNG.
+    await gui.evaluate((el, base64) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], 'anim.gif', { type: 'image/gif' }));
+      el.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+    }, GIF_1PX);
+    await expect(chips).toHaveCount(3);
+    await expect(chips.nth(2)).toContainText(/anim-\w{4}\.png/);
+    // A web page that hands over only an <img> with the picture inline; a dragged link stays a link.
+    await gui.evaluate((el, base64) => {
+      const transfer = new DataTransfer();
+      transfer.setData('text/html', `<img src="data:image/png;base64,${base64}">`);
+      el.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
+      const link = new DataTransfer();
+      link.setData('text/uri-list', 'https://example.com/docs');
+      link.setData('text/html', '<a href="https://example.com/docs">docs</a>');
+      el.dispatchEvent(new DragEvent('drop', { dataTransfer: link, bubbles: true, cancelable: true }));
+    }, PNG_1PX);
+    await expect(chips).toHaveCount(4);
+    await expect(gui.getByRole('alert')).toHaveCount(0);
+    // They are sent as images: Claude gets three image blocks with the message.
+    await page.evaluate(() => {
+      const state = window as unknown as { turns: unknown[]; ayaGui: { onEvent: (id: string, fn: (event: { method: string; params: unknown }) => void) => void } };
+      state.turns = [];
+      state.ayaGui.onEvent('tab-left', event => { if (event.method === 'fixture/turn') state.turns.push(event.params); });
+    });
+    await prompt.fill('what is in these?'); await prompt.press('Enter');
+    await expect(chips).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => {
+      const turns = (window as unknown as { turns: Array<{ content: Array<{ type: string }> }> }).turns;
+      return turns.at(-1)?.content.filter(block => block.type === 'image').length ?? 0;
+    })).toBe(4);
+    await expect(gui.locator('article.user').last()).toContainText('what is in these?');
+  } finally {
+    await app.close();
+    cleanUpSeeded(seed);
+  }
+});
 
 test('Claude: its own commands in the / menu run in the agent; @ picks a workspace file; rich text pastes as Markdown', async () => {
   const seed = seedClaudeGui();
