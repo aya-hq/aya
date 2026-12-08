@@ -28,8 +28,10 @@ test("Project tree: projects expand into terminals, branch labels off main, rows
     await page.reload();
     const tree = page.getByRole("tree", { name: "Projects and terminals" });
     await expect(tree).toBeVisible();
-    // No terminal tabs on top: the active terminal's header is in the top bar.
+    // No terminal tabs on top: the active terminal's header is in the top bar. No board toggle by the projects:
+    // each project has its own board.
     await expect(page.locator(".aya-termtabs")).toHaveCount(0);
+    await expect(page.locator(".aya-tree-head").getByRole("button", { name: /kanban|board/i })).toHaveCount(0);
     const projects = tree.getByTestId("tree-project");
     await expect(projects).toHaveCount(2);
     const first = tree.locator('[data-project-slug="e2e-proj"]'), second = tree.locator('[data-project-slug="e2e-proj-2"]');

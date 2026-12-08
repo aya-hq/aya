@@ -844,10 +844,10 @@ function ProjectsLeftLayoutImpl({
           </div>
           {tree ? (
             <>
+              {/* No board toggle here: every project opens its own board (its row's menu, or its board terminal). */}
               <div className="aya-stacked-boxtitle aya-tree-head">
                 <span>Projects</span>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  {kanbanToggleNode}
                   {launcherNode}
                 </span>
               </div>
