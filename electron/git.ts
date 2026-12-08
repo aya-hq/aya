@@ -1,4 +1,4 @@
-import type { GitChangedFile,GitCommitResult,GitMutationResult } from '../shared/ipc-types';
+import type { CheckoutBranch,GitChangedFile,GitCommitResult,GitMutationResult } from '../shared/ipc-types';
 import { mapConcurrent } from "./bounded-map";
 export type { GitCommitResult,GitMutationResult } from '../shared/ipc-types';
 // Lightweight git info for the status bar. We shell out to `git` because we
@@ -106,7 +106,7 @@ async function readGitInfo(directory: string): Promise<ProjectGitInfo> {
 
 /** A checkout's branch for a terminal's label: the branch, or the short SHA of a detached HEAD, the repository's
  *  default branch (what origin/HEAD names, else main or master), and whether the checkout is a linked worktree. */
-export interface CheckoutBranch { branch: string | null; detached: string | null; defaultBranch: string | null; worktree: boolean }
+export type { CheckoutBranch } from '../shared/ipc-types';
 
 /** Parse `git rev-parse --abbrev-ref HEAD --short HEAD --absolute-git-dir --git-common-dir`. Exported for unit tests. */
 export function parseCheckoutBranch(stdout: string, defaultBranch: string | null): CheckoutBranch {

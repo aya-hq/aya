@@ -27,6 +27,7 @@ const EXPECTED = {
   LOCAL_SUMMARY_CACHE_STORAGE_KEY: "aya:local-summary-cache",
   AYA_INTELLIGENCE_STORAGE_KEY: "aya:intelligence",
   NO_HARNESS_HINT_DISMISSED_STORAGE_KEY: "aya:no-harness-hint-dismissed",
+  PROJECT_TREE_EXPANDED_STORAGE_KEY: "aya:project-tree-expanded",
   DEBUG_TERMINAL_INPUT_STORAGE_KEY: "aya:debug-terminal-input",
   GUI_FOLLOW_UP_STORAGE_KEY: "aya:gui-follow-up",
   GUI_PROMPT_SUGGESTIONS_STORAGE_KEY: "aya:gui-prompt-suggestions",

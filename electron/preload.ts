@@ -387,4 +387,14 @@ contextBridge.exposeInMainWorld('ayaGui', {
     ipcRenderer.on('codex-gui:event', handler);
     return () => ipcRenderer.removeListener('codex-gui:event', handler);
   },
+  onQuitFlush: ((callback) => {
+    quitFlushes.add(callback);
+    return () => { quitFlushes.delete(callback); };
+  }) satisfies GuiBridge['onQuitFlush'],
+});
+
+// Before Aya quits or restarts, main asks every window to save its open conversations and waits for the answer.
+const quitFlushes = new Set<() => Promise<unknown>>();
+ipcRenderer.on("codex-gui:quit-flush", (_event, token: unknown) => {
+  void Promise.allSettled([...quitFlushes].map(flush => flush())).then(() => ipcRenderer.send("codex-gui:quit-flushed", token));
 });

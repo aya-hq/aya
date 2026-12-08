@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.25.3 - 2026-12-09
+
+- Restart Aya and Restart to update no longer wait for Conversation panes to be closed. A conversation is saved on the way out, even right after a reply, and the next Aya resumes it in the same agent session (Claude `--resume`, Codex thread resume). A turn that is still running is still asked about before quitting.
+
 ## v0.25.2 - 2026-12-08
 
 - Conversation GUI: moving through the / command menu, the $ skills picker or the @ file menu with the arrow keys scrolls the list, so the highlighted entry stays in view past the last visible row (and when wrapping to the first).

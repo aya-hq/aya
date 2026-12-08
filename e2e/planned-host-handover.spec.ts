@@ -255,20 +255,27 @@ test('Restart Aya defers a restart whose host credentials cannot be handed over'
  expect(identities(seeded.ayaHome)).toEqual(before);
 });
 
-test('an idle Conversation harness keeps its connection when restart or update is requested',async({seeded})=>{
+test('a connected Conversation pane never holds Restart Aya back',async({seeded})=>{
+ installFakeCodexGui(seeded);
+ const first=await launch(seeded);await waitForShellReady(first.window);
+ const connected=await first.window.evaluate(cwd=>window.ayaGui.invoke('idle-harness','connect',{cwd}),seeded.projectDir) as {threadId?:string};
+ expect(connected.threadId).toBeTruthy();
+ const exited=new Promise<void>(resolve=>first.app.process().once('exit',()=>resolve()));
+ await clickRestartAya(first.app);await exited;
+ apps.splice(apps.indexOf(first.app),1);
+ expect(JSON.parse(readFileSync(join(seeded.ayaHome,'test-relaunch.json'),'utf8')).args).toContain('--aya-restore-workspace');
+ expect(existsSync(join(seeded.ayaHome,'diagnostics.log'))?readFileSync(join(seeded.ayaHome,'diagnostics.log'),'utf8'):'').not.toContain('aya-restart-deferred');
+});
+
+test('a connected Conversation pane never holds Restart to update back',async({seeded})=>{
  installFakeCodexGui(seeded);
  expectHeadlessUiEvents(seeded,[{kind:'notification.show',detail:'Aya update ready: Restart Aya to install the update.'}]);
  const first=await launch(seeded,1,false,true);await waitForShellReady(first.window);
  await first.window.evaluate(cwd=>window.ayaGui.invoke('idle-harness','connect',{cwd}),seeded.projectDir);
- await clickRestartAya(first.app);
- expect(existsSync(join(seeded.ayaHome,'test-relaunch.json'))).toBe(false);
  await first.app.evaluate(({app})=>{(globalThis as unknown as {testUpdater:{emit:(event:string,data:unknown)=>void}}).testUpdater.emit('update-downloaded',{version:app.getVersion()});});
  await first.window.evaluate(()=>window.aya.installUpdate());
- expect(await first.window.evaluate(()=>window.aya.getUpdateStatus())).toMatchObject({phase:'downloaded',message:expect.stringContaining('connected Conversation panes')});
- expect(await first.app.evaluate(()=>(globalThis as unknown as {handoverOrder:string[]}).handoverOrder)).toEqual(['question']);
- // The original stdio session is still callable without reconnecting.
- expect(await first.window.evaluate(()=>window.ayaGui.invoke('idle-harness','models'))).toBeTruthy();
- await first.window.evaluate(()=>window.ayaGui.invoke('idle-harness','close'));
+ await expect.poll(()=>first.app.evaluate(()=>(globalThis as unknown as {handoverOrder:string[]}).handoverOrder)).toContain('installer');
+ expect(await first.window.evaluate(()=>window.aya.getUpdateStatus())).not.toMatchObject({message:expect.stringContaining('Conversation panes')});
 });
 
 test('a stopped saved workspace stays stopped even when its host is gone',async({seeded})=>{

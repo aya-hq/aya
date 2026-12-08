@@ -1,4 +1,4 @@
-import { app,BrowserWindow,clipboard,dialog,ipcMain,nativeImage } from 'electron';
+import { app,BrowserWindow,clipboard,dialog,ipcMain,nativeImage,webContents } from 'electron';
 import { createHash,randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -13,7 +13,7 @@ import { AntigravityGuiSession,ClaudeGuiSession,CodexGuiSession,PiGuiSession,wor
 import { clearWidgetDocuments,registerWidgetProtocol,widgetDocument } from './gui-artifact-documents';
 import { installArtifactImageMenu,saveGuiArtifact } from './gui-artifact-image-menu';
 import { exportArtifactMedia } from './gui-artifact-media';
-import { archiveConversation,hydrateConversationArtifact,listConversations,loadConversation,readArchivedConversation,saveConversation } from './gui-conversation-store';
+import { archiveConversation,conversationWritesSettled,hydrateConversationArtifact,listConversations,loadConversation,readArchivedConversation,saveConversation } from './gui-conversation-store';
 import { editFromHere,sendWithSnapshot } from './gui-edit-from-here-ipc';
 import { GuiPanelState,matchesGuiBinding } from './gui-panel-state';
 import { GuiRecoveryJournal } from './gui-recovery-journal';
@@ -51,9 +51,33 @@ export function busyGuiSessionCount(): number {
   return [...activeGuiSessions].filter(([key, entry]) => sessionBusy(key, entry)).length;
 }
 
-// Even an idle agent holds a stdio connection owned by this main process.
-export function hasConnectedGuiSessions(): boolean {
-  return activeGuiSessions.size > 0;
+/** Asks every window to save its open conversations and resolves once all have answered, or after `timeoutMs`.
+ *  A restart or quit right after a reply must not lose it: the renderer debounces its saves, and the next Aya resumes from what is on disk. */
+export function flushGuiConversationsForQuit(timeoutMs: number): Promise<void> {
+  const answered = askWindowsToSave(timeoutMs).then(conversationWritesSettled);
+  return Promise.race([answered, new Promise<void>(resolve => setTimeout(resolve, timeoutMs + 1_000))]);
+}
+
+function askWindowsToSave(timeoutMs: number): Promise<void> {
+  const windows = webContents.getAllWebContents().filter(contents => !contents.isDestroyed() && contents.getType() === "window");
+  if (!windows.length) return Promise.resolve();
+  const token = `${Date.now()}-${Math.random()}`;
+  return new Promise<void>(resolve => {
+    const waiting = new Set(windows.map(contents => contents.id));
+    let timer: NodeJS.Timeout | undefined;
+    const done = () => { clearTimeout(timer); ipcMain.removeListener("codex-gui:quit-flushed", answered); resolve(); };
+    const answered = (event: Electron.IpcMainEvent, answer: unknown) => {
+      if (answer !== token) return;
+      waiting.delete(event.sender.id);
+      if (!waiting.size) done();
+    };
+    ipcMain.on("codex-gui:quit-flushed", answered);
+    timer = setTimeout(done, timeoutMs);
+    for (const contents of windows) {
+      contents.once("destroyed", () => { waiting.delete(contents.id); if (!waiting.size) done(); });
+      contents.send("codex-gui:quit-flush", token);
+    }
+  });
 }
 
 export function isGuiSessionBusy(id: string): boolean {

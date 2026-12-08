@@ -48,6 +48,7 @@ test("registers exactly the env:* channels", () => {
     "env:dir-exists",
     "env:expand",
     "env:git",
+    "env:git-branches",
     "env:git-changed-files",
     "env:git-commit-files",
     "env:git-diff",

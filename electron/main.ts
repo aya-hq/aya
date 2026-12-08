@@ -1,5 +1,5 @@
 import { createBoardInputProtection } from "./board-notices";
-import { busyGuiSessionCount,hasConnectedGuiSessions,isGuiSessionBusy,prepareGuiRendererRecovery,registerCodexGuiIpc } from "./codex-gui-ipc";
+import { busyGuiSessionCount,flushGuiConversationsForQuit,isGuiSessionBusy,prepareGuiRendererRecovery,registerCodexGuiIpc } from "./codex-gui-ipc";
 import { registerFanOutIpc } from "./gui-fan-out";
 import { registerWidgetScheme } from './gui-artifact-documents';
 import { isUserOnlyHold } from "./pane-holds";
@@ -567,13 +567,15 @@ let appQuitting = false;
 let restartingAya = false;
 let reattachSavedTerminals = false;
 const AYA_RESTART_ARG = "--aya-restore-workspace";
-const GUI_SESSIONS_BLOCK_RESTART = "Aya can restart after its connected Conversation panes are closed.";
 // A round typing at quit holds the quit this long at most for its Enter, while the pty host is still connected.
 const TEAM_QUIT_SETTLE_MS = 2_000;
 let teamsAtQuit: TeamRunner | null = null;
 let teamsStopped = false;
 let quitConfirmed = false;
 let quitConfirmPending = false;
+/** Conversation panes save on a debounce; a quit first has them save, so the next Aya resumes every conversation. */
+let guiConversationsFlushedAt = 0;
+const GUI_QUIT_FLUSH_MS = 3_000;
 let ordinaryQuitAnnounced = false;
 let ordinaryQuitAnnouncementPending = false;
 let quitDiagnosticsFlushed = false;
@@ -635,16 +637,17 @@ const updates = createUpdates({
   askRestart,
   preparePlannedUpdate: async () => {
     if (restartingAya || appQuitting) return false;
-    if (hasConnectedGuiSessions()) return GUI_SESSIONS_BLOCK_RESTART;
+    // Conversation panes never hold a restart back: their conversations are saved and resume in the next Aya
+    // (Claude --resume, Codex thread/resume); a turn still running is asked about by the quit itself.
     if (!await plannedUpdate.prepare()) return false;
     // Let already-submitted project changes finish before the updater closes windows.
     await projectStateTransaction(async () => {});
-    if (!hasConnectedGuiSessions()) return true;
-    await plannedUpdate.abort();
-    return GUI_SESSIONS_BLOCK_RESTART;
+    // The installer closes the windows before before-quit runs, so conversations are saved here.
+    await flushGuiConversationsForQuit(GUI_QUIT_FLUSH_MS);
+    return true;
   },
   abortPlannedUpdate:()=>plannedUpdate.abort(),
-  canInstallOnQuit: async () => !hasConnectedGuiSessions() && await noTerminalHost() && !hasConnectedGuiSessions(),
+  canInstallOnQuit: async () => await noTerminalHost(),
 });
 
 async function restartAya(): Promise<void> {
@@ -654,7 +657,6 @@ async function restartAya(): Promise<void> {
     const parent = focusedAyaWindow();
     return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
   };
-  if (hasConnectedGuiSessions()) { await unavailable(GUI_SESSIONS_BLOCK_RESTART); return; }
   restartingAya = true;
   try {
     await projectStateTransaction(async () => {});
@@ -1405,6 +1407,13 @@ app.on("before-quit", (event) => {
           }
         });
     }
+    return;
+  }
+  // A quit that was later called off flushes again the next time.
+  if (Date.now() - guiConversationsFlushedAt > 10_000) {
+    guiConversationsFlushedAt = Date.now();
+    event.preventDefault();
+    void flushGuiConversationsForQuit(GUI_QUIT_FLUSH_MS).catch(() => {}).finally(() => { guiConversationsFlushedAt = Date.now(); app.quit(); });
     return;
   }
   if (agentStatusesPending() || debugLogsPending()) { event.preventDefault(); void Promise.all([flushAgentStatuses(), flushDebugLogs()]).finally(() => app.quit()); return; }

@@ -83,6 +83,8 @@ export type GuiPaneInvoke = <A extends GuiAction>(action: A, ...value: GuiArgs<A
 export interface GuiBridge {
   invoke<A extends GuiAction>(id: string, action: A, ...value: GuiArgs<A>): Promise<GuiResult<A>>;
   onEvent(id: string, callback: (value: GuiEvent) => void): () => void;
+  /** Runs `callback` when Aya is about to quit; the quit waits (bounded) for the promise, so the conversation is saved and resumes. */
+  onQuitFlush(callback: () => Promise<unknown>): () => void;
 }
 /** A request whose payload has the shape its action takes; main narrows `value` by `action`. */
 export type GuiRequest = { [A in GuiAction]: { action: A; value: Payload<A> } }[GuiAction];

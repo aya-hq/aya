@@ -648,6 +648,14 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     window.addEventListener('pagehide', flush);
     return () => { window.removeEventListener('pagehide', flush); cancelPersist(); };
   }, [api, terminal.id]);
+  // Aya is quitting or restarting: save now rather than after the debounce, so the next Aya resumes this conversation.
+  useEffect(() => api?.onQuitFlush?.(async () => {
+    flushTextDeltas.current();
+    // Let React render the flushed text so the snapshot effect picks it up.
+    await new Promise(resolve => setTimeout(resolve, 50));
+    cancelPersist();
+    if (pendingSnapshot.current) await persistLatest();
+  }), [api, persistLatest]);
   const scrollToLatest = useCallback(() => {
     const viewport = scrollViewport.current;
     if (viewport && follow.current) {

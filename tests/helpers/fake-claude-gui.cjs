@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 const readline = require('node:readline');
+// A test that needs to see how Aya started Claude (a --resume after a restart) names a file to log the arguments to.
+if (process.env.AYA_E2E_CLAUDE_ARGS_LOG) require('node:fs').appendFileSync(process.env.AYA_E2E_CLAUDE_ARGS_LOG, JSON.stringify(process.argv.slice(2)) + '\n');
 
 let busy = false;
 let lastArtifactId = '';

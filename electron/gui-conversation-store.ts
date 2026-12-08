@@ -159,6 +159,11 @@ export function saveConversation(id: string, value: ConversationSnapshot) {
   return write;
 }
 
+/** Resolves once no conversation write is in flight, including writes started while waiting. */
+export async function conversationWritesSettled(): Promise<void> {
+  while (writes.size) await Promise.allSettled([...writes.values()]);
+}
+
 function historyId(value: ConversationSnapshot) { return createHash('sha256').update(JSON.stringify([value.cwd, value.configDir || '', value.agent || 'codex', value.threadId])).digest('hex'); }
 export async function archiveConversation(value: ConversationSnapshot) {
   if (!value.threadId) return;
