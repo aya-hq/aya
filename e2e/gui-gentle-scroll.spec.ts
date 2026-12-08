@@ -48,6 +48,25 @@ for (const pixels of [1, 12, 40]) {
   });
 }
 
+test("scrolling back to the end hides Jump to latest, even a fraction of a pixel short or through a code block", async ({ window }) => {
+  const { gui, viewport } = await readyHistory(window);
+  const jump = gui.getByRole("button", { name: "Jump to latest" });
+  await wheel(window, viewport, -600);
+  await expect(jump).toBeVisible();
+  // Scrolling back down with a trackpad, whose momentum stops a pixel above where following left off.
+  await viewport.evaluate(node => {
+    node.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true }));
+    node.scrollTop = node.scrollHeight - node.clientHeight - 1;
+    node.dispatchEvent(new Event("scroll"));
+  });
+  await expect(jump).toHaveCount(0);
+  // Away again with the wheel, then back to the end without a downward wheel on the conversation itself.
+  await wheel(window, viewport, -600);
+  await expect(jump).toBeVisible();
+  await viewport.evaluate(node => { node.scrollTop = node.scrollHeight; node.dispatchEvent(new Event("scroll")); });
+  await expect(jump).toHaveCount(0);
+});
+
 async function readyHistory(window: Page) {
   await window.setViewportSize({ width: 1000, height: 650 });
   const gui = window.locator(".aya-conversation");

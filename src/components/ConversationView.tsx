@@ -14,7 +14,7 @@ import type { GuiProgress } from '../../shared/gui-progress';
 import { guiSupportedAgent } from '../agentPreset';
 import { appendMessageDeltas,createTextDeltaBuffer,scheduleConversationFrame } from '../conversation-deltas';
 import { conversationSaveDelay } from '../conversation-save-delay';
-import { movedUpFromFollowedPosition, wheelTargetsConversation } from '../conversation-scroll';
+import { followAfterScroll, movedUpFromFollowedPosition, wheelTargetsConversation } from '../conversation-scroll';
 import { approvalNoteTarget,approvalSummary,declinableApproval,isPermissionModeShortcut,nextShortcutPermissionMode,permissionModeChangeText } from '../gui-approval-modes';
 import { activityDuration,activityKind,activityPhases,phaseText,shortDuration,subagentLabel,subagentStates,type ActivityKind } from '../gui-activity';
 import { followUpHint,parseFollowUpPreference,pasteBecomesAttachment,recallStep,sendAction,sendLabel,sentPromptText,stashStep,withQuote,type FollowUpPreference,type Recall } from '../gui-composer';
@@ -1143,7 +1143,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           return;
         }
         if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) followHeld.current = false;
-      }} onScroll={e => { const node = e.currentTarget; const maximum = Math.max(0, node.scrollHeight - node.clientHeight); follow.current = !followHeld.current && maximum - node.scrollTop < 80 && !movedUpFromFollowedPosition(node.scrollTop, maximum, lastFollowTop.current); if (follow.current) lastFollowTop.current = node.scrollTop; setShowJump(!follow.current); }}><div ref={scrollContent} className="aya-gui-message-content">
+      }} onScroll={e => { const node = e.currentTarget; const next = followAfterScroll({ top: node.scrollTop, maximum: Math.max(0, node.scrollHeight - node.clientHeight), held: followHeld.current, lastFollowTop: lastFollowTop.current }); follow.current = next.follow; followHeld.current = next.held; lastFollowTop.current = next.lastFollowTop; setShowJump(!next.follow); }}><div ref={scrollContent} className="aya-gui-message-content">
       {!messages.length && loadFailed && <div className="aya-gui-welcome"><h1>This conversation's history didn't load.</h1><p>You can keep working in the terminal view.</p></div>}
       {!messages.length && !loadFailed && <div className="aya-gui-welcome"><h1>Your {agentLabel}, with room to show more.</h1><p>Ask a question, inspect your project, or request a table or image.</p><p>Artifacts stay one click away.</p></div>}
       {shownMessages.map((m, index) => (
