@@ -102,6 +102,18 @@ test('Claude: its own commands in the / menu run in the agent; @ picks a workspa
     await expect(commands.getByRole('option', { name: /^\/help/ })).toContainText('Aya');
     await expect(commands.getByRole('option', { name: /^\/fake-context/ })).toContainText('agent');
     await expect(commands.getByRole('option', { name: /__internal/ })).toHaveCount(0);
+    // Walking down past the last visible command scrolls the list, so the highlighted one stays in view.
+    await prompt.fill('/');
+    const visible = async () => commands.evaluate(list => {
+      const option = list.querySelector('[aria-selected="true"]') as HTMLElement, a = option.getBoundingClientRect(), b = list.getBoundingClientRect();
+      return a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+    });
+    const total = await commands.getByRole('option').count();
+    for (let i = 0; i < total - 1; i++) { await prompt.press('ArrowDown'); expect(await visible(), `option ${i + 1}`).toBe(true); }
+    expect(await commands.evaluate(list => list.scrollTop)).toBeGreaterThan(0);
+    // Wrapping to the first scrolls back up.
+    await prompt.press('ArrowDown');
+    expect(await visible()).toBe(true);
     await prompt.fill('/fake-c');
     await expect(commands.getByRole('option')).toHaveCount(1);
     await prompt.press('Tab');

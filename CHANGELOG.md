@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.25.2 - 2026-12-08
+
+- Conversation GUI: moving through the / command menu, the $ skills picker or the @ file menu with the arrow keys scrolls the list, so the highlighted entry stays in view past the last visible row (and when wrapping to the first).
+
 ## v0.25.1 - 2026-12-08
 
 - Project tree layout: the tree is a plain tree. Clicking a project (or Enter on it) only opens or closes it, the active project included; the terminal on screen stays. A terminal chosen elsewhere (a notification, search) still opens its project once so you can see it.

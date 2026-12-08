@@ -3,6 +3,7 @@ import type { GuiEvent } from '../../shared/codex-gui';
 import type { GuiPaneInvoke,GuiSkill } from '../../shared/gui-actions.cjs';
 import { assistSupported, contextMeterText, contextUsageFromParams, filterSkills, insertSkill, parseSuggestionsPreference, skillPickerKey, skillQueryAt, type GuiAssistAgent, type GuiContextUsage, type SkillQuery } from '../gui-composer-assist';
 import { GUI_PROMPT_SUGGESTIONS_STORAGE_KEY } from '../storage-keys';
+import { useActiveOptionInView } from './useActiveOptionInView';
 
 /** The suggested next prompt, the context meter and the skills picker of one conversation pane. */
 export function useComposerAssist({ agent, ready, prompt, setPrompt, composer, invoke, commands }: {
@@ -90,6 +91,7 @@ export function useComposerAssist({ agent, ready, prompt, setPrompt, composer, i
   const sigil = agent === 'claude' ? '/' : '$';
   const listboxId = useId(), optionId = (index: number) => `${listboxId}-option-${index}`;
   const activeIndex = Math.min(active, matches.length - 1);
+  useActiveOptionInView(query && matches.length ? optionId(activeIndex) : null);
   const menu = query && (matches.length || !query.query) ? <div className="aya-gui-skills" id={listboxId} role="listbox" aria-label="Skills">
     {matches.length ? matches.map((skill, index) => <button type="button" role="option" id={optionId(index)} aria-selected={index === activeIndex} key={skill.name} title={skill.description} onMouseDown={e => e.preventDefault()} onClick={() => pick(skill)}><b>{sigil}{skill.name}</b>{skill.argumentHint && <i> {skill.argumentHint}</i>}<small>{skill.description}</small></button>)
       : <small className="aya-gui-skills-empty">{skills.length ? 'No matching skill.' : 'No skills found for this agent.'}</small>}

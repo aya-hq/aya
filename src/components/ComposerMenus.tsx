@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import type { GuiEvent } from '../../shared/codex-gui';
 import type { GuiPaneInvoke, GuiSkill } from '../../shared/gui-actions.cjs';
 import { insertMention, mentionQueryAt, rankMentions } from '../gui-mentions';
+import { useActiveOptionInView } from './useActiveOptionInView';
 
 export type SlashSource = 'aya' | 'agent' | 'skill';
 export interface SlashEntry { name: string; description: string; argumentHint?: string; source: SlashSource }
@@ -94,6 +95,7 @@ export function useComposerMenus({ ready, prompt, setPrompt, composer, invoke, a
   };
 
   const listboxId = useId(), optionId = (i: number) => `${listboxId}-option-${i}`;
+  useActiveOptionInView(kind && count ? optionId(index) : null);
   const menu = kind === 'slash'
     ? <div className="aya-gui-skills aya-gui-command-menu" id={listboxId} role="listbox" aria-label="Commands">
         {slash.map((entry, i) => <button type="button" role="option" id={optionId(i)} aria-selected={i === index} key={entry.name} title={entry.description} onMouseDown={e => e.preventDefault()} onClick={() => pickSlash(entry)}>
