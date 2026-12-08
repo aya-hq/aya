@@ -14,19 +14,41 @@ export async function saveGuiArtifact(artifact: GuiArtifact, contents: WebConten
   return true;
 }
 
-/** Chromium copies the rendered image, including SVG, into the native clipboard. */
+const DATA_IMAGE = /^data:(image\/(png|jpeg|gif|webp|svg\+xml));base64,([A-Za-z0-9+/=]+)$/i;
+const EXTENSIONS: Record<string, string> = { png: 'png', jpeg: 'jpg', gif: 'gif', webp: 'webp', 'svg+xml': 'svg' };
+
+/** A picture shown in a conversation (a workspace file or an embedded image) as the file a Save dialog writes. */
+export function conversationImageFile(url: string, label: string): { name: string; extension: string; bytes: Buffer } | null {
+  const match = DATA_IMAGE.exec(url);
+  if (!match) return null;
+  const extension = EXTENSIONS[match[2].toLowerCase()];
+  const base = label.replace(/\.[a-z0-9]{2,5}$/i, '').replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'image';
+  return { name: `${base}.${extension}`, extension, bytes: Buffer.from(match[3], 'base64') };
+}
+
+async function saveConversationImage(file: { name: string; extension: string; bytes: Buffer }, contents: WebContents) {
+  const owner = BrowserWindow.fromWebContents(contents);
+  if (!owner) throw Error('Window is closed');
+  const result = await dialog.showSaveDialog(owner, { defaultPath: file.name, filters: [{ name: 'Image', extensions: [file.extension] }] });
+  if (result.canceled || !result.filePath) return false;
+  await writeFile(result.filePath, file.bytes);
+  return true;
+}
+
+/** Copy and Save for a picture: an artifact's, or one a conversation shows (an image Aya loaded as a data URL).
+ *  Chromium copies the rendered image, including SVG, into the native clipboard. */
 export function installArtifactImageMenu(contents: WebContents, findImage: (url: string) => GuiArtifact | undefined | Promise<GuiArtifact | undefined>) {
   contents.on('context-menu', (_event, params) => {
     void (async () => {
     if (params.mediaType !== 'image') return;
     const artifact = await findImage(params.srcURL);
+    const shown = artifact?.kind === 'image' ? null : conversationImageFile(params.srcURL, (params as { altText?: string }).altText || params.titleText || '');
     const owner = BrowserWindow.fromWebContents(contents);
-    if (artifact?.kind !== 'image' || !owner || contents.isDestroyed()) return;
+    if ((artifact?.kind !== 'image' && !shown) || !owner || contents.isDestroyed()) return;
+    const failed = (error: unknown) => { if (!owner.isDestroyed()) void dialog.showMessageBox(owner, { type: 'error', message: 'Could not save image', detail: error instanceof Error ? error.message : String(error) }); };
     Menu.buildFromTemplate([
       { label: 'Copy image', click: () => { if (!contents.isDestroyed()) contents.copyImageAt(params.x, params.y); } },
-      { label: 'Save image…', click: () => { void saveGuiArtifact(artifact, contents).catch(error => {
-        if (!owner.isDestroyed()) void dialog.showMessageBox(owner, { type: 'error', message: 'Could not save image', detail: error instanceof Error ? error.message : String(error) });
-      }); } },
+      { label: 'Save image…', click: () => { void (artifact?.kind === 'image' ? saveGuiArtifact(artifact, contents) : saveConversationImage(shown!, contents)).catch(failed); } },
     ]).popup({ window: owner });
     })().catch(error => console.warn('Artifact image menu failed', error));
   });
