@@ -11,13 +11,14 @@ interface Props {
   position: { x: number; y: number };
   children: ReactNode;
   terminalId: string;
-  canCloseOthers: boolean;
+  visibleTerminals: readonly TerminalState[];
   onCloseOthers: (id: string) => void;
   onClose: (id: string) => void;
   dismiss: () => void;
 }
 
-export function TerminalContextMenu({ position, children, terminalId, canCloseOthers, onCloseOthers, onClose, dismiss }: Props) {
+export function TerminalContextMenu({ position, children, terminalId, visibleTerminals, onCloseOthers, onClose, dismiss }: Props) {
+  const canCloseOthers = visibleTerminals.length > 1 && visibleTerminals.some(t => t.id === terminalId);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const menu = ref.current;

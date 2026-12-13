@@ -305,7 +305,7 @@ export function useTerminalActions({
 
   const closeOtherTerminals = useCallback((id: string) => {
     const keep = terminalsRef.current[id];
-    if (!keep) return;
+    if (!keep || keep.presetId === PRESET_ID_BOARD) return;
     const others = Object.values(terminalsRef.current).filter(t =>
       t.projectSlug === keep.projectSlug && t.id !== id && t.presetId !== PRESET_ID_BOARD);
     if (!others.length) return;

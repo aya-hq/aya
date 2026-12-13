@@ -591,7 +591,7 @@ function SidebarImpl({
         <TerminalContextMenu
           position={menu}
           terminalId={menu.terminalId}
-          canCloseOthers={visibleTerminals.length > 1}
+          visibleTerminals={visibleTerminals}
           onCloseOthers={onCloseOthers}
           onClose={onClose}
           dismiss={closeMenu}

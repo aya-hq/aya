@@ -270,9 +270,9 @@ function ProjectsLeftLayoutImpl({
     dropTarget: termDrop,
     itemHandlers: termDragHandlers,
   } = useDragReorder(stacked ? "y" : "x", visibleTerminals.map((t) => t.id), reorderVisibleTerminals);
-  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(
-    null,
-  );
+  const [menu, setMenu] = useState<{
+    x: number; y: number; id: string; onRename: (terminal: TerminalState) => void;
+  } | null>(null);
   const terminalMenuOpenerRef = useRef<HTMLElement | null>(null);
   const projectMenuRef = useRef<HTMLDivElement>(null);
   const projectMenuOpenerRef = useRef<HTMLElement | null>(null);
@@ -619,7 +619,7 @@ function ProjectsLeftLayoutImpl({
             e.preventDefault();
             terminalMenuOpenerRef.current = e.currentTarget;
             const rect = e.currentTarget.getBoundingClientRect();
-            setMenu({ x: rect.left, y: rect.bottom, id: t.id });
+            setMenu({ x: rect.left, y: rect.bottom, id: t.id, onRename: startTermRename });
             return;
           }
           handleRovingItemKeyDown(e, (target) => {
@@ -630,7 +630,7 @@ function ProjectsLeftLayoutImpl({
         onContextMenu={(e) => {
           e.preventDefault();
           terminalMenuOpenerRef.current = e.currentTarget;
-          setMenu({ x: e.clientX, y: e.clientY, id: t.id });
+          setMenu({ x: e.clientX, y: e.clientY, id: t.id, onRename: startTermRename });
         }}
         title={`${t.name} — ${terminalCwds[t.id] ?? t.cwd}${summary ? ` · ${summary}` : ""}`}
       >
@@ -853,10 +853,10 @@ function ProjectsLeftLayoutImpl({
                 onRenameTerminal={onRenameTerminal}
                 onRenameProject={onRenameProject}
                 onProjectMenu={openProjectContextMenu}
-                onTerminalMenu={(terminal, opener, x, y) => {
+                onTerminalMenu={(terminal, opener, x, y, onRename) => {
                   if (terminal.projectSlug !== activeProjectId) (onFocusTerminal ?? ((_slug: string, id: string) => onSelectTerminal(id)))(terminal.projectSlug, terminal.id);
                   terminalMenuOpenerRef.current = opener;
-                  setMenu({ x, y, id: terminal.id });
+                  setMenu({ x, y, id: terminal.id, onRename });
                 }}
                 onNewTerminal={(slug, anchor) => {
                   if (slug !== activeProjectId) onSelectProject(slug);
@@ -1073,7 +1073,7 @@ function ProjectsLeftLayoutImpl({
         <TerminalContextMenu
           position={menu}
           terminalId={menu.id}
-          canCloseOthers={visibleTerminals.length > 1}
+          visibleTerminals={visibleTerminals}
           onCloseOthers={onCloseOthers}
           onClose={onCloseTerminal}
           dismiss={closeTerminalMenu}
@@ -1088,7 +1088,7 @@ function ProjectsLeftLayoutImpl({
             }}
           />
           <TerminalSessionItems id={menu.id} terminals={terminals}
-            onRename={startTermRename} onRestart={onRestartTerminal} dismiss={closeTerminalMenu} />
+            onRename={menu.onRename} onRestart={onRestartTerminal} dismiss={closeTerminalMenu} />
           {/* Split actions are intentionally absent: this layout does not
               support split panes (see App's layoutMode gating). */}
           {onAssignTeamRole && (

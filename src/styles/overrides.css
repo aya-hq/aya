@@ -248,13 +248,17 @@
   cursor: pointer;
   font-family: inherit;
 }
-.aya-context-menu-item:hover {
+.aya-context-menu-item:disabled {
+  color: var(--fg-tertiary);
+  cursor: default;
+}
+.aya-context-menu-item:enabled:hover {
   background: var(--bg-tertiary);
 }
 .aya-context-menu-item--danger {
   color: var(--rich-red);
 }
-.aya-context-menu-item--danger:hover {
+.aya-context-menu-item--danger:enabled:hover {
   background: rgba(192, 28, 40, 0.12);
   color: var(--rich-red);
 }

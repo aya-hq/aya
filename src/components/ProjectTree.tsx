@@ -31,7 +31,7 @@ export function ProjectTree({
   onRenameTerminal: (id: string, name: string) => void;
   onRenameProject: (slug: string, name: string) => void;
   onProjectMenu: (slug: string, opener: HTMLElement, x: number, y: number) => void;
-  onTerminalMenu: (terminal: TerminalState, opener: HTMLElement, x: number, y: number) => void;
+  onTerminalMenu: (terminal: TerminalState, opener: HTMLElement, x: number, y: number, onRename: (t: TerminalState) => void) => void;
   onNewTerminal: (slug: string, anchor: HTMLElement) => void;
 }) {
   const [expanded, setExpanded] = useState<string[]>(() => { try { return parseExpanded(localStorage.getItem(PROJECT_TREE_EXPANDED_STORAGE_KEY)); } catch { return []; } });
@@ -51,6 +51,8 @@ export function ProjectTree({
   const branches = useCheckoutBranches(localCwds, true);
 
   const [renaming, setRenaming] = useState<{ kind: "project" | "terminal"; id: string; draft: string } | null>(null);
+  const startTerminalRename = (terminal: TerminalState) =>
+    setRenaming({ kind: "terminal", id: terminal.id, draft: terminal.name });
   const renameInput = useRef<HTMLInputElement>(null);
   useEffect(() => { renameInput.current?.select(); }, [renaming?.id]);
   const commitRename = () => {
@@ -97,7 +99,7 @@ export function ProjectTree({
               <button type="button" title={`New terminal in ${project.name}`} aria-label={`New terminal in ${project.name}`} onClick={e => { e.stopPropagation(); onNewTerminal(project.slug, e.currentTarget); }}><span aria-hidden="true">add</span></button>
               {project.remote
                 ? <button type="button" title={`Close project ${project.name}`} aria-label={`Close project ${project.name}`} onClick={e => { e.stopPropagation(); onCloseProject(project.slug); }}><span aria-hidden="true">close</span></button>
-                : <button type="button" title="More: rename, board, move to window, close project" aria-label={`More actions for ${project.name}`} onClick={e => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); onProjectMenu(project.slug, e.currentTarget, r.left, r.bottom + 4); }}><span aria-hidden="true">more_horiz</span></button>}
+                : <button type="button" title={`More actions for ${project.name}`} aria-label={`More actions for ${project.name}`} onClick={e => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); onProjectMenu(project.slug, e.currentTarget, r.left, r.bottom + 4); }}><span aria-hidden="true">more_horiz</span></button>}
             </span>
           </span>
         </div>
@@ -116,11 +118,11 @@ export function ProjectTree({
                 if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onFocusTerminal(project.slug, terminal.id); }
                 else if (e.key === "Delete") { e.preventDefault(); onCloseTerminal(terminal.id); }
               }}
-              onContextMenu={e => { e.preventDefault(); onTerminalMenu(terminal, e.currentTarget, e.clientX, e.clientY); }}>
+              onContextMenu={e => { e.preventDefault(); onTerminalMenu(terminal, e.currentTarget, e.clientX, e.clientY, startTerminalRename); }}>
               <span className="aya-tree-ticon" style={preset.color ? { color: preset.color } : undefined}>{preset.icon}</span>
               <span className="aya-tree-tmain">
                 {renaming?.kind === "terminal" && renaming.id === terminal.id ? renameField(`Rename terminal ${terminal.name}`)
-                  : <span className="aya-tree-tname" onDoubleClick={e => { e.stopPropagation(); setRenaming({ kind: "terminal", id: terminal.id, draft: terminal.name }); }}>{terminal.name}</span>}
+                  : <span className="aya-tree-tname" onDoubleClick={e => { e.stopPropagation(); startTerminalRename(terminal); }}>{terminal.name}</span>}
                 {(label || summary) && <span className="aya-tree-tsub">
                   {label && <span className={`aya-tree-branch${label.detached ? " aya-tree-branch--detached" : ""}`} title={label.title} data-testid="tree-branch">
                     <span aria-hidden="true" className="aya-tree-branch-glyph">{label.worktree ? "⑂" : "⎇"}</span>{label.text}
