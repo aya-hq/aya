@@ -75,8 +75,10 @@ test("a dead owner's survivor stays blocked on Cancel and explicit confirmed rec
     await expect.poll(() => existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).panes.some((p: { pid: number }) => p.pid === pane.pid) : false).toBe(false);
     await window.keyboard.press("Escape"); await expect(settings).not.toBeVisible();
     await terminal.click(); await window.keyboard.press("Shift+Enter");
-    await expect.poll(() => existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).panes[0]?.pid : undefined).not.toBe(pane.pid);
-    await expect.poll(() => existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).panes[0]?.pid : undefined).toBeGreaterThan(1);
+    // One poll for a new pane (the old not.toBe(pane.pid) also passed while the record had no pane), with room for
+    // a fresh host to start and spawn on a loaded CI runner: 10 s ran out there.
+    const newPanePid = () => { const pid = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).panes[0]?.pid : undefined; return typeof pid === "number" && pid > 1 && pid !== pane.pid ? pid : 0; };
+    await expect.poll(newPanePid, { timeout: 20000 }).toBeGreaterThan(1);
     expect(JSON.parse(readFileSync(file, "utf8")).pid).not.toBe(original!.pid);
   } finally {
     const pane = original?.panes[0];
