@@ -575,7 +575,9 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     }
     if (action === 'read-linked-file') return readWorkspaceFile(entry.cwd, value);
     if (action === 'image') return workspaceImage(entry.cwd, value, { allowTemporary: true });
-    if (action === 'command') return entry.session.command(value.name, value.argument);
+    // Like steer and interrupt: a command waits for a send still taking its snapshots, so it sees the turn that send
+    // starts (/chrome off during a turn is refused, not slipped in before the turn begins).
+    if (action === 'command') { await Promise.all(startingSends.get(key) ?? []); return entry.session.command(value.name, value.argument); }
     if (action === 'respond') {
       const note = value.value.note?.slice(0, 100000);
       return entry.session.respond(value.id, { ...value.value, ...(note === undefined ? {} : { note }) });

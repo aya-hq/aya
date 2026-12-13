@@ -162,6 +162,18 @@ test("a steer sent right after a send goes into the turn that send starts, not b
   await call(id, "interrupt");
 });
 
+test("a command sent right after a send sees the turn that send starts, not the idle session before it", async () => {
+  const id = "command-early";
+  await call(id, "connect", { cwd, configDir: undefined, agent: "codex", unsafeMode: false, permissionMode: undefined, promptSuggestions: false });
+  const sending = call(id, "send", { text: "wait", attachmentIds: [] });
+  // Before the fix /btw ran while the send was still taking its snapshots, took the idle path and answered from the
+  // previous turn instead of forking the running one.
+  const side = await answer(id, "command", { name: "btw", argument: "what are you doing?" });
+  assert.equal(side.result?.text, "A forked side answer");
+  await sending;
+  await call(id, "interrupt");
+});
+
 test("only an explicit restart can replace a running session and resumes the same thread", async () => {
   const id = "restart-running";
   const first = await call(id, "connect", { cwd, agent: "codex" });
