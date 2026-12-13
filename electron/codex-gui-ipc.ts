@@ -297,7 +297,11 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       if (action === 'reconnect') {
         const saved = snapshots.get(key);
         if (!saved) throw Error('Reload the conversation before reconnecting');
-        if (sessions.get(key)?.session.running) throw Error('Stop the current turn before reconnecting');
+        const current = sessions.get(key);
+        if (current && sessionBusy(key, current)) {
+          if (!value.stopCurrentTurn) throw Error('Stop the current turn before reconnecting');
+          await Promise.all(startingSends.get(key) ?? []);
+        }
         if (value.view) saved.view = withPanelArtifacts(key, value.view);
         panels.disconnect(key);
         params = { ...value, cwd: saved.cwd, configDir: saved.configDir, agent: normalizeGuiAgent(saved.agent) };

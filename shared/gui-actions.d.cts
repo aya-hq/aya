@@ -25,7 +25,7 @@ interface ArtifactRequest { id: string; revision?: number }
 export interface GuiActions {
   load: { value: GuiBinding; result: GuiView | null };
   connect: { value: GuiBinding & GuiSessionOptions; result: GuiConnection };
-  reconnect: { value: GuiSessionOptions & { view?: GuiView | null }; result: GuiConnection };
+  reconnect: { value: GuiSessionOptions & { stopCurrentTurn?: boolean; view?: GuiView | null }; result: GuiConnection };
   history: { value: { historyPage: true; query?: string; offset?: number; view?: GuiView }; result: { rows: GuiHistoryRow[]; hasMore: boolean } };
   'switch-conversation': { value: { conversationId?: string; view?: GuiView | null }; result: void };
   persist: { value: GuiView; result: { revision: number } };

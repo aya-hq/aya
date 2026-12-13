@@ -156,6 +156,17 @@ test("a steer sent right after a send goes into the turn that send starts, not b
   await call(id, "interrupt");
 });
 
+test("only an explicit restart can replace a running session and resumes the same thread", async () => {
+  const id = "restart-running";
+  const first = await call(id, "connect", { cwd, agent: "codex" });
+  await call(id, "send", { text: "wait", attachmentIds: [] });
+  assert.deepEqual(await answer(id, "reconnect", {}), { error: "Stop the current turn before reconnecting" });
+  assert.equal(isGuiSessionBusy(id), true);
+  const resumed = await call(id, "reconnect", { stopCurrentTurn: true, view: { messages: [{ type: "user", text: "wait" }] } });
+  assert.equal(resumed.threadId, first.threadId);
+  assert.equal(isGuiSessionBusy(id), false);
+});
+
 test("a connected pane switched to another conversation is closed; close and retain keep their answers", async () => {
   await call("switch", "connect", { cwd, agent: "codex" });
   assert.deepEqual(await answer("switch", "switch-conversation", { conversationId: undefined, view: { prompt: "draft" } }), { result: undefined });
@@ -176,6 +187,7 @@ test("a payload of the wrong shape is refused with a plain error before its acti
   const before = files();
   for (const [action, value] of [
     ["connect", undefined],
+    ["reconnect", { stopCurrentTurn: "true" }],
     ["load", { cwd: 1 }],
     ["history", { query: "x" }],
     ["persist", "view"],

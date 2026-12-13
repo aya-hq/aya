@@ -62,8 +62,9 @@
   line-height: 12px;
   text-align: center;
 }
-.aya-gui-body > main { min-height: 0; }
-.aya-gui-scroll-area { flex: 1; min-height: 0; position: relative; display: flex; }
+/* Keep new requests in view when they appear above the focused composer. */
+.aya-gui-body > main { min-height: 0; overflow-y: auto; overflow-anchor: none; container-type: size; }
+.aya-gui-scroll-area { flex: 1; min-height: 0; position: relative; display: flex; overflow: clip; }
 .aya-gui-messages {
   min-height: 0;
   min-width: 0;
@@ -95,6 +96,8 @@
 .aya-gui-compose-footer .aya-gui-icon-button { padding: 0; }
 .aya-gui-jump { bottom: 12px; white-space: nowrap; }
 
+/* Bound the command to its pane. The pane also scrolls if several requests or wrapped actions still exceed it. */
+.aya-gui-request > pre { max-height: 30cqh; overflow-wrap: anywhere; }
 .aya-gui-request-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .aya-gui-request-actions button { max-width: 100%; overflow-wrap: anywhere; text-align: left; }
 .aya-gui-request label > button { margin: 6px 8px 0 0; }
