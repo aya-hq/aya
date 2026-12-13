@@ -799,6 +799,15 @@
   padding: 20px;
   font-family: var(--font-sans);
 }
+.aya-modal--project {
+  width: min(620px, calc(100vw - 36px));
+}
+.aya-modal--project .aya-modal-input-row .aya-modal-btn { flex: none; }
+.aya-modal--project :is(.aya-modal-hint, .aya-modal-error) { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .aya-modal--project .aya-modal-input-row { flex-wrap: wrap; }
+  .aya-modal--project .aya-modal-input { flex-basis: 100%; }
+}
 .aya-worktree-dialog {
   width: min(480px, calc(100vw - 36px));
   max-height: min(780px, calc(100vh - 36px));

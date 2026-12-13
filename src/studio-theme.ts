@@ -1,5 +1,3 @@
-import { enumPreference } from "./preference-codecs";
-import { usePersistentPreference } from "./hooks/usePersistentPreference";
 import type { OmarchyPalette } from "./types";
 
 export const studioPresets = {
@@ -15,18 +13,6 @@ export const studioPresets = {
 } as const;
 export type StudioBase = keyof typeof studioPresets;
 export const studioBases = Object.keys(studioPresets) as StudioBase[];
-const basePreference = enumPreference(studioBases, "Paper");
-const accentPreference = {
-  fallback: "#286859",
-  parse: (value: string) => /^#[0-9a-f]{6}$/i.test(value) ? value : "#286859",
-  serialize: (value: string) => value,
-};
-export function useStudioAppearance() {
-  const [base, setBase] = usePersistentPreference("aya:studio-base", basePreference);
-  const [accent, setAccent] = usePersistentPreference("aya:studio-accent", accentPreference);
-  return { base, setBase, accent, setAccent };
-}
-export type StudioAppearance = ReturnType<typeof useStudioAppearance>;
 
 export function studioPalette(base: StudioBase, accent: string): OmarchyPalette {
   const { dark, background, foreground, muted } = studioPresets[base];

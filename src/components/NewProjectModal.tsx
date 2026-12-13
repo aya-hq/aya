@@ -6,6 +6,7 @@ import type {
 } from "../types";
 import { closeFromBackdropClick,markBackdropMouseDown } from "./modal-backdrop";
 import { useModalFocus } from './useModalFocus';
+import { githubProjectName } from "../../shared/github-project.cjs";
 import { RemoteConnections } from "./RemoteConnections";
 
 interface Props {
@@ -42,6 +43,7 @@ interface Props {
 
 type DirectoryStatus = "unknown" | "checking" | "exists" | "missing";
 const DIRECTORY_CHECK_DEBOUNCE_MS = 500;
+const URL_PREFIX = /^(?:[a-z][a-z\d+.-]*:\/\/|git@github\.com:)/i;
 // How many of a remote host's recent projects the modal offers.
 const REMOTE_RECENT_LIMIT = 6;
 
@@ -85,6 +87,12 @@ export function NewProjectModal({
   const [remoteVisible, setRemoteVisible] = useState(false);
   const [remoteConnected, setRemoteConnected] = useState(false);
   const [directory, setDirectory] = useState(defaultDirectory || "~/");
+  const [cloneParent, setCloneParent] = useState("~/Projects");
+  const [cloning, setCloning] = useState(false);
+  const canClone = !!window.aya.cloneGitHub && !!window.aya.cancelGitHubClone;
+  const isUrl = !lockDirectory && URL_PREFIX.test(directory.trim());
+  const repoName = isUrl && canClone ? githubProjectName(directory.trim()) : null;
+  const clonePath = repoName ? cloneParent.replace(/\/+$/, "") + "/" + repoName : "";
   const [sshTarget, setSshTarget] = useState("");
   const [remotePath, setRemotePath] = useState("");
   const [remoteNewFolder, setRemoteNewFolder] = useState("");
@@ -100,6 +108,12 @@ export function NewProjectModal({
   const [error, setError] = useState<string | null>(null);
   const [directoryStatus, setDirectoryStatus] =
     useState<DirectoryStatus>("unknown");
+  const cloneError = !isUrl ? null
+    : !canClone ? "Clone repositories in the desktop app."
+    : !repoName ? "Enter a GitHub repository URL such as https://github.com/owner/repo."
+    : directoryStatus === "exists" ? "Folder already exists. Use Browse to choose another parent folder."
+    : null;
+  const formError = remoteVisible || cloning ? error : cloneError ?? error;
   const directoryRef = useRef<HTMLInputElement>(null);
   const directoryCheckRef = useRef(0);
   const [directoryEdited, setDirectoryEdited] = useState(false);
@@ -111,7 +125,11 @@ export function NewProjectModal({
     applied: string;
   } | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  useModalFocus(dialogRef, onCancel, { blocked: submitting || remoteSetupBusy });
+  const cancel = () => {
+    if (cloning) void window.aya.cancelGitHubClone?.();
+    else onCancel();
+  };
+  useModalFocus(dialogRef, cancel, { blocked: (submitting && !cloning) || remoteSetupBusy });
 
   useEffect(() => {
     const input = directoryRef.current;
@@ -221,10 +239,10 @@ export function NewProjectModal({
 
   useEffect(() => {
     if (lockDirectory || !onDirectoryExists) return;
-    const current = directory.trim();
+    const current = isUrl ? clonePath : directory.trim();
     const token = directoryCheckRef.current + 1;
     directoryCheckRef.current = token;
-    if (!current) {
+    if (!current || cloning) {
       setDirectoryStatus("unknown");
       return;
     }
@@ -245,13 +263,17 @@ export function NewProjectModal({
         });
     }, DIRECTORY_CHECK_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [directory, lockDirectory, onDirectoryExists]);
+  }, [directory, isUrl, clonePath, cloning, lockDirectory, onDirectoryExists]);
 
   const pickDirectory = async () => {
     if (!onPickDirectory || submitting) return;
     const picked = await onPickDirectory();
     if (!picked) return;
-    setDirectoryAndMaybeName(picked);
+    if (isUrl) {
+      setCloneParent(picked);
+      setError(null);
+      if (picked !== cloneParent) setDirectoryStatus("unknown");
+    } else setDirectoryAndMaybeName(picked);
   };
 
   const completeDirectory = async () => {
@@ -263,6 +285,7 @@ export function NewProjectModal({
     const matches = isCycling
       ? previous.matches
       : await onCompletePath(source);
+    if (directoryRef.current?.value.trim() !== directory.trim()) return;
     if (matches.length === 0) {
       setError("No matching directories.");
       completionRef.current = null;
@@ -297,10 +320,20 @@ export function NewProjectModal({
       return;
     }
     const d = directory.trim();
-    if (!d) return;
+    if (!d || cloneError) return;
     setSubmitting(true);
     setError(null);
     try {
+      if (isUrl) {
+        if (!window.aya.cloneGitHub) return;
+        setCloning(true);
+        const cloned = await window.aya.cloneGitHub(d, cloneParent);
+        setCloning(false);
+        if (!cloned) { onCancel(); return; }
+        setDirectoryAndMaybeName(cloned);
+        await onSubmit(cloned);
+        return;
+      }
       let status = directoryStatus;
       if (onDirectoryExists) {
         const exists = await onDirectoryExists(d);
@@ -312,6 +345,7 @@ export function NewProjectModal({
       }
       await onSubmit(d);
     } catch (err) {
+      setCloning(false);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setSubmitting(false);
@@ -326,7 +360,7 @@ export function NewProjectModal({
         submitting || remoteSetupBusy ? undefined : (e) => closeFromBackdropClick(e, onCancel)
       }
     >
-      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} className="aya-modal" onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} className={canClone && !remoteVisible && !lockDirectory ? "aya-modal aya-modal--project" : "aya-modal"} onClick={(e) => e.stopPropagation()}>
         <div className="aya-modal-title">{title}</div>
         {hint && <div className="aya-modal-hint">{hint}</div>}
         {pathHint && (
@@ -335,10 +369,18 @@ export function NewProjectModal({
 
         {!remoteVisible && !lockDirectory && (
           <>
-            <label className="aya-modal-label">Directory</label>
+            <label className="aya-modal-label" htmlFor="project-directory">{canClone ? "Directory or GitHub URL" : "Directory"}</label>
             <div className="aya-modal-input-row">
               <input
+                id="project-directory"
                 ref={directoryRef}
+                onPaste={e => {
+                  const value = e.clipboardData.getData("text").trim();
+                  if (URL_PREFIX.test(value)) {
+                    e.preventDefault();
+                    setDirectoryAndMaybeName(value);
+                  }
+                }}
                 className="aya-modal-input"
                 value={directory}
                 onChange={(e) => setDirectoryAndMaybeName(e.target.value)}
@@ -348,7 +390,7 @@ export function NewProjectModal({
                   } else if (
                     e.key === "Tab" &&
                     !e.shiftKey &&
-                    onCompletePath &&
+                    !isUrl && onCompletePath &&
                     (directoryEdited || completionRef.current !== null) &&
                     noMatchSourceRef.current !== (directory.trim() || "~/")
                   ) {
@@ -382,6 +424,10 @@ export function NewProjectModal({
                 </button>
               )}
             </div>
+            {clonePath && <div role="status" className="aya-modal-hint aya-modal-hint--path">
+              {cloning ? "Cloning into" : "Clone into"} {clonePath}
+            </div>}
+            {cloning && <progress aria-label="Cloning repository" style={{ width: "100%" }} />}
           </>
         )}
 
@@ -582,12 +628,12 @@ export function NewProjectModal({
           </div>
         )}
 
-        {error && <div className="aya-modal-error">{error}</div>}
+        {formError && <div className="aya-modal-error" role="alert">{formError}</div>}
         <div className="aya-modal-actions">
           <button
             className="aya-modal-btn"
-            onClick={onCancel}
-            disabled={submitting || remoteSetupBusy}
+            onClick={cancel}
+            disabled={(submitting && !cloning) || remoteSetupBusy}
           >
             Cancel
           </button>
@@ -599,7 +645,7 @@ export function NewProjectModal({
               remoteSetupBusy ||
               (remoteVisible
                 ? !sshTarget.trim() || !remotePath.trim() || remoteLoading
-                : !directory.trim() ||
+                : !!cloneError || !directory.trim() ||
                   directoryStatus === "checking" ||
                   (directoryStatus === "missing" && !onCreateDirectory))
             }
@@ -608,6 +654,7 @@ export function NewProjectModal({
               ? submitting
                 ? "Adding..."
                 : "Open remote"
+              : isUrl ? (cloning ? "Cloning…" : "Clone & Open")
               : submitting
                 ? directoryStatus === "missing"
                   ? "Creating..."

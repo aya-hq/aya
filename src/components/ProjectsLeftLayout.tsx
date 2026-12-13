@@ -1,3 +1,4 @@
+import { TerminalContextMenu } from "./TerminalContextMenu";
 import type { RemoteProjectCreateResult } from "../types";
 import {
   RECENT_MENU_WIDTH_PX,
@@ -19,7 +20,8 @@ import {
 import { groupTerminalsByWorktree, worktreeName } from "../worktree";
 import type { SettingsTab } from "../settings-tabs";
 import { useDragReorder } from "../hooks/useDragReorder";
-import { handleMenuNavigation, handleRovingItemKeyDown, isContextMenuKey, moveItem } from "../keyboard-navigation";
+import { TerminalMoveItems } from "./TerminalMoveItems";
+import { handleRovingItemKeyDown, isContextMenuKey, moveItem } from "../keyboard-navigation";
 import { TerminalStatusDot } from "./TerminalStatusDot";
 import { GrokUsageChip, UsageChip } from "./UsageChip";
 import { LinuxWindowControls, MacWindowControls } from "./WindowControls";
@@ -80,6 +82,7 @@ interface Props {
   terminalSummaries?: Record<string, string>;
   onSelectTerminal: (id: string) => void;
   onCloseTerminal: (id: string) => void;
+  onCloseOthers: (id: string) => void;
   onRenameTerminal: (id: string, name: string) => void;
   onLaunchTerminal: (preset: Preset, cwd?: string) => void;
   updatePreparing?: boolean;
@@ -154,6 +157,7 @@ function ProjectsLeftLayoutImpl({
   terminalSummaries = {},
   onSelectTerminal,
   onCloseTerminal,
+  onCloseOthers,
   onRenameTerminal,
   onLaunchTerminal,
   updatePreparing = false,
@@ -276,7 +280,6 @@ function ProjectsLeftLayoutImpl({
   const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(
     null,
   );
-  const terminalMenuRef = useRef<HTMLDivElement>(null);
   const terminalMenuOpenerRef = useRef<HTMLElement | null>(null);
   const projectMenuRef = useRef<HTMLDivElement>(null);
   const projectMenuOpenerRef = useRef<HTMLElement | null>(null);
@@ -303,7 +306,7 @@ function ProjectsLeftLayoutImpl({
   useLayoutEffect(() => {
     if (!focusTerminalAfterMove || visibleTerminals.findIndex((terminal) => terminal.id === focusTerminalAfterMove.id) !== focusTerminalAfterMove.index) return;
     const id = focusTerminalAfterMove.id;
-    window.requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>('.aya-termtab-list [role="tab"][data-terminal-id]')]
+    window.requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>('.aya-termtab-list [role="tab"][data-terminal-id], .aya-tree [role="treeitem"][data-terminal-id]')]
       .find((item) => item.dataset.terminalId === id)?.focus());
     setFocusTerminalAfterMove(null);
   }, [focusTerminalAfterMove, visibleTerminals]);
@@ -313,7 +316,7 @@ function ProjectsLeftLayoutImpl({
     const opener = terminalMenuOpenerRef.current;
     const target = opener?.isConnected && opener.dataset.terminalId === id
       ? opener
-      : [...document.querySelectorAll<HTMLElement>('.aya-termtab-list [role="tab"][data-terminal-id]')]
+      : [...document.querySelectorAll<HTMLElement>('.aya-termtab-list [role="tab"][data-terminal-id], .aya-tree [role="treeitem"][data-terminal-id]')]
         .find((item) => item.dataset.terminalId === id);
     target?.focus();
     setRestoreTerminalFocusId(null);
@@ -361,9 +364,7 @@ function ProjectsLeftLayoutImpl({
   useLayoutEffect(() => {
     if (projectMenu) projectMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
   }, [projectMenu]);
-  useLayoutEffect(() => {
-    if (menu) terminalMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
-  }, [menu]);
+
 
   useEffect(() => {
     if (!projectMenu) return;
@@ -1084,34 +1085,24 @@ function ProjectsLeftLayoutImpl({
         );
       })()}
       {menu && (
-        <div
-          ref={terminalMenuRef}
-          role="menu"
-          className="aya-context-menu"
-          style={{
-            left: Math.max(8, Math.min(menu.x, window.innerWidth - 200 - 8)),
-            top: Math.max(8, Math.min(menu.y, window.innerHeight - 240 - 8)),
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-          onKeyDown={handleMenuNavigation}
+        <TerminalContextMenu
+          position={menu}
+          terminalId={menu.id}
+          canCloseOthers={visibleTerminals.length > 1}
+          onCloseOthers={onCloseOthers}
+          onClose={onCloseTerminal}
+          dismiss={closeTerminalMenu}
         >
-          {(() => {
-            const index = visibleTerminals.findIndex((terminal) => terminal.id === menu.id);
-            return <>
-              <button type="button" role="menuitem" tabIndex={-1} disabled={index <= 0} className="aya-context-menu-item" onClick={() => {
-                const id = menu.id;
-                setFocusTerminalAfterMove({ id, index: index - 1 });
-                reorderVisibleTerminals(moveItem(visibleTerminals.map((terminal) => terminal.id), index, -1));
-                closeTerminalMenu(false);
-              }}>Move left</button>
-              <button type="button" role="menuitem" tabIndex={-1} disabled={index < 0 || index >= visibleTerminals.length - 1} className="aya-context-menu-item" onClick={() => {
-                const id = menu.id;
-                setFocusTerminalAfterMove({ id, index: index + 1 });
-                reorderVisibleTerminals(moveItem(visibleTerminals.map((terminal) => terminal.id), index, 1));
-                closeTerminalMenu(false);
-              }}>Move right</button>
-            </>;
-          })()}
+          <TerminalMoveItems
+            ids={visibleTerminals.map(terminal => terminal.id)}
+            id={menu.id}
+            vertical={stacked}
+            onMove={(ids, index) => {
+              setFocusTerminalAfterMove({ id: menu.id, index });
+              reorderVisibleTerminals(ids);
+              closeTerminalMenu(false);
+            }}
+          />
           <button
             type="button"
             role="menuitem"
@@ -1154,19 +1145,7 @@ function ProjectsLeftLayoutImpl({
               onDone={() => closeTerminalMenu()}
             />
           )}
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className="aya-context-menu-item aya-context-menu-item--danger"
-            onClick={() => {
-              onCloseTerminal(menu.id);
-              closeTerminalMenu();
-            }}
-          >
-            Close terminal
-          </button>
-        </div>
+        </TerminalContextMenu>
       )}
     </>
   );

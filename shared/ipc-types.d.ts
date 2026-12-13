@@ -1169,6 +1169,8 @@ export interface AyaApi {
   getGitWorktreeStatus(directory: string): Promise<WorktreeStatus[]>;
   getGitHubLink(directory: string): Promise<GitHubLink | null>;
   githubCliAvailable(): Promise<boolean>;
+  cloneGitHub?(url: string, parent: string): Promise<string | null>;
+  cancelGitHubClone?(): Promise<void>;
   pickDirectory(): Promise<string | null>;
   pickSoundFile(): Promise<string | null>;
   dirExists(path: string): Promise<boolean>;

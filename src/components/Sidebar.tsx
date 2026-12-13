@@ -1,3 +1,4 @@
+import { TerminalContextMenu } from "./TerminalContextMenu";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   getPreset,
@@ -7,7 +8,8 @@ import {
   type Worktree,
 } from "../types";
 import { useDragReorder } from "../hooks/useDragReorder";
-import { handleMenuNavigation, handleRovingItemKeyDown, isContextMenuKey, moveItem } from "../keyboard-navigation";
+import { TerminalMoveItems } from "./TerminalMoveItems";
+import { handleRovingItemKeyDown, isContextMenuKey } from "../keyboard-navigation";
 import { paneRoles } from "../team-view";
 import { PRESET_ID_BOARD } from "../preset-ids";
 import { groupTerminalsByWorktree, worktreeName } from "../worktree";
@@ -33,6 +35,7 @@ interface Props {
   summaries?: Record<string, string>;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
+  onCloseOthers: (id: string) => void;
   onRename: (id: string, name: string) => void;
   /** Launch a preset. `cwd` targets a git worktree; omitted = the project dir. */
   onLaunch: (preset: Preset, cwd?: string) => void;
@@ -89,6 +92,7 @@ function SidebarImpl({
   summaries = {},
   onSelect,
   onClose,
+  onCloseOthers,
   onRename,
   onLaunch,
   updatePreparing = false,
@@ -146,7 +150,6 @@ function SidebarImpl({
       .find((row) => row.dataset.terminalId === id)?.focus();
     setRestoreMenuFocusId(null);
   }, [menu, restoreMenuFocusId, terminals]);
-  const menuRef = useRef<HTMLDivElement>(null);
   const menuOpenerRef = useRef<HTMLElement | null>(null);
   const closeMenu = useCallback((restoreFocus = true) => {
     const opener = menuOpenerRef.current;
@@ -156,7 +159,6 @@ function SidebarImpl({
 
   useLayoutEffect(() => {
     if (!menu) return;
-    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
     const close = () => closeMenu(false);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -602,16 +604,13 @@ function SidebarImpl({
         }}
       />
       {menu && (
-        <div
-          ref={menuRef}
-          role="menu"
-          className="aya-context-menu"
-          style={{
-            left: Math.max(8, Math.min(menu.x, window.innerWidth - 200 - 8)),
-            top: Math.max(8, Math.min(menu.y, window.innerHeight - 280 - 8)),
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-          onKeyDown={handleMenuNavigation}
+        <TerminalContextMenu
+          position={menu}
+          terminalId={menu.terminalId}
+          canCloseOthers={visibleTerminals.length > 1}
+          onCloseOthers={onCloseOthers}
+          onClose={onClose}
+          dismiss={closeMenu}
         >
           <button
             type="button"
@@ -656,25 +655,16 @@ function SidebarImpl({
           >
             Show in active pane
           </button>
-          {(() => {
-            const index = visibleTerminals.findIndex((terminal) => terminal.id === menu.terminalId);
-            return (
-              <>
-                <button type="button" role="menuitem" tabIndex={-1} disabled={index <= 0} className="aya-context-menu-item" onClick={() => {
-                  const id = menu.terminalId;
-                  setFocusTerminalAfterMove({ id, index: index - 1 });
-                  reorderVisibleTerminals(moveItem(visibleTerminals.map((terminal) => terminal.id), index, -1));
-                  closeMenu(false);
-                }}>Move up</button>
-                <button type="button" role="menuitem" tabIndex={-1} disabled={index < 0 || index >= visibleTerminals.length - 1} className="aya-context-menu-item" onClick={() => {
-                  const id = menu.terminalId;
-                  setFocusTerminalAfterMove({ id, index: index + 1 });
-                  reorderVisibleTerminals(moveItem(visibleTerminals.map((terminal) => terminal.id), index, 1));
-                  closeMenu(false);
-                }}>Move down</button>
-              </>
-            );
-          })()}
+          <TerminalMoveItems
+            ids={visibleTerminals.map(terminal => terminal.id)}
+            id={menu.terminalId}
+            vertical
+            onMove={(ids, index) => {
+              setFocusTerminalAfterMove({ id: menu.terminalId, index });
+              reorderVisibleTerminals(ids);
+              closeMenu(false);
+            }}
+          />
           {canSplitRight && (
             <button
               type="button"
@@ -726,19 +716,7 @@ function SidebarImpl({
               onDone={() => closeMenu()}
             />
           )}
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className="aya-context-menu-item aya-context-menu-item--danger"
-            onClick={() => {
-              onClose(menu.terminalId);
-              closeMenu();
-            }}
-          >
-            Close terminal
-          </button>
-        </div>
+        </TerminalContextMenu>
       )}
     </nav>
   );

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Right-click a terminal in any window layout to move it to the start or close the other terminals in its project. Closing others asks for confirmation before stopping their processes.
+- Paste a GitHub HTTPS repository URL into New project to clone and open it. Browse changes the parent directory. Aya creates a folder named after the repository and leaves existing folders untouched.
+
 ## v0.25.3 - 2026-12-09
 
 - Restart Aya and Restart to update no longer wait for Conversation panes to be closed. A conversation is saved on the way out, even right after a reply, and the next Aya resumes it in the same agent session (Claude `--resume`, Codex thread resume). A turn that is still running is still asked about before quitting.
