@@ -56,7 +56,12 @@ for (const [layout, split, row] of terminalLayouts) {
       await expect.poll(ids).toEqual(expected);
       if (layout !== "Projects on top") {
         await setWindowLayout(window, app, "Projects on top");
-        await expect(visiblePanes).toHaveCount(2);
+        await expect.poll(() => window.getByTestId("sidebar-terminal").evaluateAll(
+          rows => rows.map(row => row.getAttribute("data-terminal-id")),
+        )).toEqual(expected);
+        await expect.poll(() => visiblePanes.evaluateAll(
+          panes => panes.map(pane => pane.getAttribute("data-terminal-id")).sort(),
+        )).toEqual([seeded.tabIds.left, seeded.tabIds.right].sort());
       }
     });
   });

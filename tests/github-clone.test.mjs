@@ -35,23 +35,29 @@ test("clone refuses existing destinations, including empty folders and symlinks"
   await assert.rejects(cloneGitHub(url, parent, signal), /already exists/);
 });
 
-test("cancelling Git waits for exit, releases the reserved name and leaves the parent alone",
-  { skip: process.platform === "win32", timeout: 10000 }, async t => {
-    const parent = await fixture(t);
-    const ready = join(parent, "git.started");
-    const path = process.env.PATH;
-    t.after(() => { process.env.PATH = path; });
-    await writeFile(join(parent, "git"), '#!/bin/sh\necho started > "$0.started"\nexec sleep 30\n', { mode: 0o700 });
-    process.env.PATH = parent + ":" + path;
-    const controller = new AbortController();
-    const result = cloneGitHub(url, parent, controller.signal);
-    try {
-      for (let i = 0; i < 100; i++) {
-        if (await readFile(ready, "utf8").catch(() => null)) break;
-        await delay(20);
-      }
-    } finally { controller.abort(); }
-    assert.equal(await result, null);
-    assert.equal(await readFile(ready, "utf8"), "started\n");
-    await mkdir(join(parent, "aya"));
-  });
+for (const succeeds of [false, true]) {
+  test(succeeds ? "cancellation wins even when Git exits successfully" : "cancelling Git releases the reserved name",
+    { skip: process.platform === "win32", timeout: 10000 }, async t => {
+      const parent = await fixture(t);
+      const ready = join(parent, "git.started");
+      const path = process.env.PATH;
+      t.after(() => { process.env.PATH = path; });
+      const script = succeeds
+        ? 'echo complete > "$4/README"\ntrap "exit 0" TERM\necho started > "$0.started"\nwhile :; do sleep 1; done'
+        : 'echo started > "$0.started"\nexec sleep 30';
+      await writeFile(join(parent, "git"), `#!/bin/sh\n${script}\n`, { mode: 0o700 });
+      process.env.PATH = parent + ":" + path;
+      const controller = new AbortController();
+      const result = cloneGitHub(url, parent, controller.signal);
+      try {
+        for (let i = 0; i < 100; i++) {
+          if (await readFile(ready, "utf8").catch(() => null)) break;
+          await delay(20);
+        }
+      } finally { controller.abort(); }
+      assert.equal(await result, null);
+      assert.equal(await readFile(ready, "utf8"), "started\n");
+      if (succeeds) assert.equal(await readFile(join(parent, "aya", "README"), "utf8"), "complete\n");
+      else await mkdir(join(parent, "aya"));
+    });
+}

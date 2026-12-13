@@ -51,7 +51,7 @@ export async function cloneGitHub(url: string, parent: string, signal: AbortSign
   try {
     signal.throwIfAborted();
     await runClone(url, destination, signal);
-    return destination;
+    return signal.aborted ? null : destination;
   } catch (error) {
     // Git removes its partial checkout. Never recursively delete a folder the user may have written to.
     await rmdir(destination).catch(() => undefined);

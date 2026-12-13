@@ -26,6 +26,9 @@ export function groupTerminalsByWorktree(
     const match = roots.find(({ path }) => cwd === path || cwd.startsWith(path + "/"));
     (match?.group ?? fallback)?.terminals.push(terminal);
   }
+  // Keep the first terminal first on screen, preserving the other checkouts' order.
+  const first = groups.findIndex(group => group.terminals[0] === terminals[0]);
+  if (first > 0) groups.unshift(...groups.splice(first, 1));
   return groups;
 }
 

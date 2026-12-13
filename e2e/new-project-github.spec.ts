@@ -80,3 +80,21 @@ test.describe("GitHub clone errors", () => {
     await expect(window.locator(".aya-tab--active .aya-tab-name")).toHaveText(/custom/);
   });
 });
+
+test("keyboard users can cancel a pending clone without opening a project", async ({ app, window }) => {
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler("env:clone-github");
+    ipcMain.removeHandler("env:cancel-github-clone");
+    ipcMain.handle("env:clone-github", () => new Promise(resolve => {
+      ipcMain.handleOnce("env:cancel-github-clone", () => resolve(null));
+    }));
+  });
+  await window.getByRole("button", { name: "New project" }).click();
+  const dialog = window.locator(".aya-modal");
+  await dialog.locator(".aya-modal-input").first().fill("https://github.com/aya-fixture/orbit");
+  await dialog.getByRole("button", { name: "Clone & Open" }).click();
+  await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  await window.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(window.locator(".aya-topbar .aya-tab-name")).toHaveText(["e2e"]);
+});

@@ -125,6 +125,11 @@ export function NewProjectModal({
     applied: string;
   } | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (cloning) cancelRef.current?.focus();
+  }, [cloning]);
+
   const cancel = () => {
     if (cloning) void window.aya.cancelGitHubClone?.();
     else onCancel();
@@ -632,6 +637,7 @@ export function NewProjectModal({
         <div className="aya-modal-actions">
           <button
             className="aya-modal-btn"
+            ref={cancelRef}
             onClick={cancel}
             disabled={(submitting && !cloning) || remoteSetupBusy}
           >
