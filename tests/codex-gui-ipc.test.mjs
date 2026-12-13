@@ -174,6 +174,19 @@ test("a command sent right after a send sees the turn that send starts, not the 
   await call(id, "interrupt");
 });
 
+test("a restart right after a send: the turn that send starts never reaches the pane the restart ended", async () => {
+  const id = "restart-early";
+  await call(id, "connect", { cwd, configDir: undefined, agent: "codex", unsafeMode: false, permissionMode: undefined, promptSuggestions: false });
+  const from = events.length;
+  const sending = call(id, "send", { text: "wait", attachmentIds: [] });
+  // The pane has ended the session (Stop showed at once); the send is still taking its snapshots.
+  await call(id, "reconnect", { stopCurrentTurn: true, view: { messages: [{ type: "user", text: "wait" }] } });
+  await sending;
+  const seen = events.slice(from).filter((e) => e.id === id).map((e) => e.method);
+  assert.equal(seen.includes("turn/started"), false, `events after the restart began: ${seen.join(", ")}`);
+  await call(id, "close");
+});
+
 test("only an explicit restart can replace a running session and resumes the same thread", async () => {
   const id = "restart-running";
   const first = await call(id, "connect", { cwd, agent: "codex" });

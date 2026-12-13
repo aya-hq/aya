@@ -43,6 +43,9 @@ let activeGuiSessions = new Map<string, { session: GuiSessionInstance; cwd: stri
 /** Sends still on their way to the agent, by pane key, each settled once the agent has the message. The renderer shows the
  *  turn as running as soon as it sends, but the session only reports `running` once the snapshots are taken and the agent is called. */
 const startingSends = new Map<string, Set<Promise<void>>>();
+/** Sessions a restart is replacing: what they report while the restart waits for their sends (a turn starting) would
+ *  reach a pane that has already ended them, and nothing would end that turn again. */
+const replacedSessions = new WeakSet<GuiSessionInstance>();
 const sessionBusy = (key: string, entry: { session: GuiSessionInstance }) => entry.session.running || Boolean(startingSends.get(key)?.size);
 /** Panes whose Edit from here is under way: a send then would reach a Claude that is being restarted. */
 const editingPanels = new Set<string>();
@@ -300,6 +303,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
         const current = sessions.get(key);
         if (current && sessionBusy(key, current)) {
           if (!value.stopCurrentTurn) throw Error('Stop the current turn before reconnecting');
+          replacedSessions.add(current.session);
           await Promise.all(startingSends.get(key) ?? []);
         }
         if (value.view) saved.view = withPanelArtifacts(key, value.view);
@@ -329,7 +333,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       event.sender.send('codex-gui:event', id, { method: 'aya/sessionEpoch', params: {} });
       const journal = new GuiRecoveryJournal(); journals.set(key, journal);
       const session = createGuiSession(agent, function emitToPanel(rawPayload) {
-        if (panels.closing.has(key) || sessions.get(key)?.session !== session) return;
+        if (panels.closing.has(key) || sessions.get(key)?.session !== session || replacedSessions.has(session)) return;
         // The connected session retains the current list. A recovered view
         // reads it directly, so these snapshots need no transcript journal.
         if (rawPayload.method === 'aya/subagents') {
