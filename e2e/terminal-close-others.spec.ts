@@ -11,7 +11,9 @@ for (const [layout, split, row] of terminalLayouts) {
 
     test("Close Others keeps the clicked terminal, collapses panes and leaves other projects alone", async ({ window, app, seeded }, info) => {
       await setWindowLayout(window, app, layout);
-      const tabs = window.getByTestId(row);
+      const tabs = layout === "Project tree"
+        ? window.locator('[data-project-slug="e2e-proj"]').getByTestId(row)
+        : window.getByTestId(row);
       await expect(tabs).toHaveCount(2);
       if (split) {
         await fireShortcut(app, "split-pane-below");
@@ -33,6 +35,12 @@ for (const [layout, split, row] of terminalLayouts) {
       await expect(visiblePanes(window)).toHaveCount(split ? 3 : 1);
       expect((await dialogs.read())[0].message).toContain(messagePrefix);
 
+      if (layout === "Project tree") {
+        const other = window.locator('[data-project-slug="e2e-proj-2"]');
+        await other.getByTestId("tree-project").click();
+        await other.getByTestId(row).click();
+        await expect(other).toHaveAttribute("aria-selected", "true");
+      }
       await dialogs.respond("renderer.confirm", { messagePrefix, response: true });
       await keep.click({ button: "right" });
       await closeOthers.click();

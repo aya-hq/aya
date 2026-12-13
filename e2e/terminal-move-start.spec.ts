@@ -26,12 +26,20 @@ for (const [layout, split, row] of terminalLayouts) {
       const paneNames = () => visiblePanes.evaluateAll(items => items.map(item => item.getAttribute("data-terminal-name")).sort());
       await expect(visiblePanes).toHaveCount(split ? 2 : 1);
       const before = await paneNames();
-      await tabs.last().click({ button: "right" });
+      if (split) await tabs.last().press("Shift+F10");
+      else await tabs.last().click({ button: "right" });
       const move = window.getByRole("menuitem", { name: "Move to Start", exact: true });
       await expect(move).toBeEnabled();
       await expect.poll(() => move.evaluate(el => el.clientWidth < globalThis.innerWidth / 2)).toBe(true);
       await window.screenshot({ path: info.outputPath("move-menu.png"), scale: "css" });
-      await move.click();
+      if (split) {
+        const count = await window.getByRole("menuitem").count();
+        for (let i = 0; i < count && !await move.evaluate(el => el === document.activeElement); i++) {
+          await window.keyboard.press("ArrowDown");
+        }
+        await expect(move).toBeFocused();
+        await window.keyboard.press("Enter");
+      } else await move.click();
       await expect.poll(ids).toEqual(expected);
       await expect(tabs.nth(1)).toHaveAttribute(selected, "true");
       await expect(tabs.first()).toBeFocused();

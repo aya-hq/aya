@@ -24,7 +24,13 @@ for (const [layout, split] of terminalLayouts) {
       const input = dialog.locator(".aya-modal-input").first();
       await input.fill("aya-fixture/orbit");
       await expect(dialog.getByText("Clone & Open")).toHaveCount(0);
-      await input.fill(url);
+      await input.fill("~/");
+      await input.evaluate((field, value) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", value);
+        field.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
+      }, url);
+      await expect(input).toHaveValue(url);
       await expect(dialog).toContainText("Projects/orbit");
       for (const name of ["Browse", "Remote"]) {
         const button = dialog.getByRole("button", { name, exact: true });
