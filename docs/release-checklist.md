@@ -2,6 +2,7 @@
 
 ## Automated
 
+- Tag only a commit whose CI run on `main` is green (`gh run list --branch main --workflow build.yml --limit 3`). 0.24.0–0.25.3 were tagged while `main` was red.
 - `npm run typecheck`
 - `npm test`
 - `npm run build`
