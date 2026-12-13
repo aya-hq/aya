@@ -42,6 +42,7 @@ import { beginPaneModeSwitch,cancelPaneModeSwitch,paneModeFailed,paneModeReady,p
 import { ConversationMarkdown } from './ConversationMarkdown';
 import { ConversationTurnTimer } from './ConversationTurnTimer';
 import { ConversationSubagents } from './ConversationSubagents';
+import { ConversationQueue,type QuestionAnswer,type QueuedMessage } from './ConversationQueue';
 import { GuiDiffDialog,TurnChanges } from './GuiDiffDialog';
 import { EditFromHereBar,useEditFromHere } from './EditFromHere';
 import { editableMessageIds,editPlan,messagesBefore,recordClaudeHead,type EditInfo } from '../gui-edit-from-here';
@@ -118,8 +119,6 @@ const goalText = (value: unknown) => { const goal = obj(value); return [str(goal
 /** An agent's request waiting for an answer: one with the id the answer goes back with. */
 type PendingRequest = GuiEvent & { id: string | number };
 const isRequest = (event: GuiEvent): event is PendingRequest => event.id !== undefined;
-interface QuestionAnswer { messageId: string; answers: Record<string, string> }
-interface QueuedMessage { id: string; text: string; attachments: Attachment[]; questionAnswer?: QuestionAnswer }
 interface ModelOption { id: string; model: string; displayName: string; supportedReasoningEfforts: { reasoningEffort: string }[]; defaultReasoningEffort: string }
 type ContextComment = { id: string; file: string; hunk: string; line: string; newLine: number | null; oldLine: number | null; note: string; sentAt: string | null; checkout: string };
 /** `background`: a subagent that keeps running after its turn ends; only its own completion finishes it.
@@ -1178,7 +1177,31 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
           editing={edit.editing?.plan.messageId === m.id}
         />}</WindowedMessage>
       ))}
-      {shownActivities.length > 0 && <details className="aya-gui-activity"><summary aria-label="Tool activity"><span className="aya-gui-turn-dot" />{activitySummary}<small>Details</small></summary><div className="aya-gui-activity-list" role="region" aria-label="Tool activity details" tabIndex={0}>{shownActivities.map((a, index) => { const phase = activityPhaseList.find(p => p.index === index); const took = activityDuration(a); return <Fragment key={a.id}>{phase && <div className="aya-gui-activity-phase" role="presentation">{phaseText(phase)}</div>}<details><summary>{a.status === 'inProgress' ? '◌' : a.status === 'failed' || a.status === 'declined' ? '!' : a.status === 'interrupted' ? '■' : '✓'} {a.label}{took !== null && <small className="aya-gui-activity-time"> · {shortDuration(took)}</small>}{canStopSubagent(a) && <button type="button" className="aya-gui-activity-stop" aria-label={`Stop ${a.label}`} onClick={event => { event.preventDefault(); event.stopPropagation(); void invoke('stop-subagent', a.id).catch(fail); }}>Stop</button>}</summary>{a.files?.length && (busy || a.turnDiffId) ? <div className="aya-gui-activity-files">{a.files.map(f => <button type="button" key={f} title={`Open the diff of ${f}`} onClick={() => setDiffView({ source: a.turnDiffId ? `turn:${a.turnDiffId}` : 'current', file: f })}>Open diff <code>{repoRelativePath(f, { root: terminal.cwd, prefix: '', cwd: terminal.cwd })}</code></button>)}</div> : null}{a.output && <pre>{a.output}</pre>}</details></Fragment>; })}</div></details>}
+      {shownActivities.length > 0 && <details className="aya-gui-activity">
+        <summary aria-label="Tool activity"><span className="aya-gui-turn-dot" />{activitySummary}<small>Details</small></summary>
+        <div className="aya-gui-activity-list" role="region" aria-label="Tool activity details" tabIndex={0}>
+          {shownActivities.map((a, index) => {
+            const phase = activityPhaseList.find(p => p.index === index);
+            const took = activityDuration(a);
+            const mark = a.status === 'inProgress' ? '◌' : a.status === 'failed' || a.status === 'declined' ? '!' : a.status === 'interrupted' ? '■' : '✓';
+            return <Fragment key={a.id}>
+              {phase && <div className="aya-gui-activity-phase" role="presentation">{phaseText(phase)}</div>}
+              <details>
+                <summary>
+                  {mark} {a.label}{took !== null && <small className="aya-gui-activity-time"> · {shortDuration(took)}</small>}
+                  {canStopSubagent(a) && <button type="button" className="aya-gui-activity-stop" aria-label={`Stop ${a.label}`}
+                    onClick={event => { event.preventDefault(); event.stopPropagation(); void invoke('stop-subagent', a.id).catch(fail); }}>Stop</button>}
+                </summary>
+                {a.files?.length && (busy || a.turnDiffId) ? <div className="aya-gui-activity-files">{a.files.map(f =>
+                  <button type="button" key={f} title={`Open the diff of ${f}`} onClick={() => setDiffView({ source: a.turnDiffId ? `turn:${a.turnDiffId}` : 'current', file: f })}>
+                    Open diff <code>{repoRelativePath(f, { root: terminal.cwd, prefix: '', cwd: terminal.cwd })}</code>
+                  </button>)}</div> : null}
+                {a.output && <pre>{a.output}</pre>}
+              </details>
+            </Fragment>;
+          })}
+        </div>
+      </details>}
       {(messages.length > 0 || busy || turnOutcome) && <div className="aya-gui-turn-row"><div className="aya-gui-turn-status" role="status" aria-label="Turn status" data-working={(busy || backgroundAgents > 0) && requests.length === 0}>
         <span className="aya-gui-turn-dot" aria-hidden="true" />
         {!ready ? 'Disconnected' : requests.length ? 'Waiting for your response' : busy ? `${agentLabel} is working…` : backgroundAgents ? `${backgroundAgentsText(backgroundAgents)}…` : usageLimit ? limitStatusText(usageLimit) : turnOutcome === 'interrupted' ? 'Interrupted' : turnOutcome === 'failed' ? 'Turn failed' : turnOutcome === 'complete' ? 'Turn complete' : 'Ready'}
@@ -1193,19 +1216,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       {requests.map((request, index) => <GuiRequest key={request.id} request={request} agentLabel={agentLabel} codex={guiAgent === 'codex'} active={index === 0 && isActive && !historyOpen && !findOpen} promptEmpty={!prompt} respond={value => invoke('respond', { id: request.id, value }).catch(fail)} declineNote={request === noteTarget ? prompt.trim() : ''} declineWithNote={note => declineWithNote(request, note).catch(fail)} />)}
       {messages.filter(m => m.progress?.status === 'running').slice(-3).map(m => <TaskProgress key={m.id} progress={m.progress!} compact />)}
       {plan.length > 0 && <details className="aya-gui-plan"><summary>Plan <small>{plan.filter(p => p.status === 'completed').length}/{plan.length}</small></summary><ol>{plan.map((step, i) => <li key={i} data-state={step.status}>{step.status === 'completed' ? '✓' : step.status === 'inProgress' ? '◌' : '○'} {step.step}</li>)}</ol></details>}
-      {queue.length > 0 && <div className="aya-gui-queue">
-        <div><strong>{queueHeld ? 'Queue paused' : 'Up next'} <small>{queue.length}</small></strong>{queueHeld && <button type="button" disabled={busy || !!pendingQueuedId} onClick={() => setQueueHeld(false)}>Resume queue</button>}</div>
-        {queue.map((item, index) => <div className="aya-gui-queued" key={item.id}>
-          <textarea aria-label={`Queued message ${index + 1}`} value={item.text} disabled={!!pendingQueuedId} readOnly={!!item.questionAnswer} title={item.questionAnswer ? 'Remove this answer from the queue to edit it in the question.' : undefined} onChange={e => setQueue(old => old.map(q => q.id === item.id ? { ...q, text: e.target.value } : q))} />
-          <div>
-            {item.id === pendingQueuedId && <small role="status">Sending…</small>}
-            {item.attachments.length > 0 && <small title={item.attachments.some(needsReattachment) ? 'Remove this queued message and reattach its files before sending.' : undefined}>{item.attachments.map(a => needsReattachment(a) ? `${a.name} (reattach)` : a.name).join(', ')}{item.attachments.some(needsReattachment) && ' · Remove this message and add its files again.'}</small>}
-            {busy && capabilities.steer && !item.attachments.length && <button type="button" disabled={steerPending || !!pendingQueuedId || !item.text.trim()} title={steerPending ? 'Sending steer…' : 'Send into the running turn'} onClick={() => void steer(item.text, item.id, false, item.questionAnswer)}>{steerPending ? 'Sending…' : 'Steer ↗'}</button>}
-            {index > 0 && <button type="button" disabled={!!pendingQueuedId} aria-label={`Move queued message ${index + 1} up`} onClick={() => setQueue(old => { const next = [...old]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; return next; })}>↑</button>}
-            <button type="button" disabled={!!pendingQueuedId} aria-label={`Remove queued message ${index + 1}`} onClick={() => setQueue(old => old.filter(q => q.id !== item.id))}>×</button>
-          </div>
-        </div>)}
-      </div>}
+      <ConversationQueue queue={queue} setQueue={setQueue} held={queueHeld} onResume={() => setQueueHeld(false)} busy={busy} pendingId={pendingQueuedId}
+        canSteer={capabilities.steer} steerPending={steerPending} onSteer={item => void steer(item.text, item.id, false, item.questionAnswer)} needsReattachment={needsReattachment} />
       {suggestion && <div className="aya-widget-suggestion"><div><small>FROM ARTIFACT</small><p>{suggestion}</p></div><button type="button" onClick={() => { setPrompt(old => old ? `${old}\n\n${suggestion}` : suggestion); setSuggestion(''); composer.current?.focus(); }}>Add to message</button><button type="button" aria-label="Dismiss suggestion" onClick={() => setSuggestion('')}>×</button></div>}
       {error && <div role="alert" className="aya-gui-error"><span>{error}</span>{loadFailed && error.endsWith(USE_TERMINAL) && onSwitchToTerminal && <button type="button" className="aya-gui-error-action" onClick={() => void switchToTerminal().then(refusal => { if (refusal) setError(refusal); })}>Switch to terminal view</button>}<button type="button" aria-label="Dismiss error" title="Dismiss error" onClick={() => { setError(''); composer.current?.focus(); }}>×</button></div>}
       {menus.menu ?? assist.menu}
@@ -1284,7 +1296,27 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       <span className="aya-gui-context"><button type="button" className="aya-gui-context-button" disabled={loadFailed} aria-haspopup="menu" aria-expanded={contextMenu !== null} aria-label="@ Context" title="Add review comments or terminal output to the message" onClick={() => void openContextMenu()}><span aria-hidden="true">@</span><span className="aya-gui-context-label"> Context</span></button>{contextMenu && <div className="aya-gui-context-menu" role="menu" aria-label="Add context">{contextMenu.comments.length > 0 && <button type="button" role="menuitem" onClick={() => addContext(() => reviewCommentsBlock(contextMenu.comments, terminal.cwd))}>Review comments <small>{contextMenu.comments.length}</small></button>}<button type="button" role="menuitem" onClick={() => { setContextMenu(null); const input = composer.current; if (!input) return; const before = input.value.slice(0, input.selectionStart); insertText(input, `${before && !/\s$/.test(before) ? ' ' : ''}@`); }}>A workspace file <small>@</small></button>{contextMenu.terminals.map(t => <button type="button" role="menuitem" key={t.id} onClick={() => addContext(() => terminalExcerptBlock(t.name, terminalExcerpt(t.id, 60) ?? ''))}>Output of {t.name}</button>)}</div>}</span><ComposerOptions open={optionsOpen} onOpenChange={setOptionsOpen} summary={[modelName(selectedModel || model) || 'Settings', effort, planMode ? 'Plan' : '', permissionModeOptions.length ? guiPermissionModeLabel(permissionMode) : ''].filter(Boolean).join(' · ')} active={planMode || sessionUnsafe}>
       {models.length > 0 && <><label>Model<select aria-label="Model for next turn" title="Model · applies to the next turn" value={selectedModel || model} onChange={e => changeModel(e.target.value)}><option value={model}>{model}</option>{models.filter(m => m.model !== model).map(m => <option key={m.id} value={m.model}>{m.displayName}</option>)}</select></label>{(models.find(m => m.model === (selectedModel || model))?.supportedReasoningEfforts.length || 0) > 0 && <label>Reasoning<select aria-label="Reasoning effort" title="Reasoning effort · applies to the next turn" value={effort} onChange={e => changeEffort(e.target.value)}><option value="">Default effort</option>{models.find(m => m.model === (selectedModel || model))?.supportedReasoningEfforts.map(e => <option key={e.reasoningEffort} value={e.reasoningEffort}>{e.reasoningEffort}</option>)}</select></label>}</>}
 {permissionModeOptions.length > 0 && <label>Permissions<select aria-label="Permission mode" aria-keyshortcuts={window.aya?.platform === 'darwin' ? 'Meta+Shift+A' : 'Control+Shift+A'} title={`${permissionModeOptions.find(m => m.id === permissionMode)?.description || ''} ${window.aya?.platform === 'darwin' ? '⌘⇧A' : 'Ctrl+Shift+A'} cycles the modes other than Full access.`} value={permissionMode} onChange={e => void changePermissionMode(e.target.value as GuiPermissionMode)}>{permissionModeOptions.map(m => <option key={m.id} value={m.id} title={m.description}>{m.label}</option>)}</select></label>}
-<div className="aya-composer-options-toggles">{capabilities.plan && <button type="button" className="aya-gui-plan-toggle" aria-pressed={planMode} title="Plan mode: the agent proposes a plan instead of acting (/plan)" onClick={() => setPlanMode(value => !value)}>Plan{planMode ? ' on' : ''}</button>}{busy && capabilities.steer && <button type="button" className="aya-gui-followup" title="What Enter does while the agent works" aria-label={`Enter while working: ${followUp}. Click to switch.`} onClick={() => setFollowUp(followUp === 'steer' ? 'queue' : 'steer')}>Enter: {followUp}</button>}{assist.supported && <button type="button" className="aya-gui-suggest-toggle" aria-pressed={assist.suggestionsOn} title="Show the agent's predicted next message in the empty composer; Tab uses it" onClick={() => assist.setSuggestionsOn(!assist.suggestionsOn)}>Suggestions {assist.suggestionsOn ? 'on' : 'off'}</button>}{stash.length > 0 && <small className="aya-gui-stash" title="Cmd+S in an empty composer brings the latest one back">Stash {stash.length}</small>}</div><div className="aya-composer-options-fan-out"><button type="button" title="Start this message in a separate worktree for each of several agents" onClick={() => { setOptionsOpen(false); requestFanOut({ projectSlug: terminal.projectSlug, text: prompt, sourceTerminalId: terminal.id, attachments: attachments.map(({ id, name, image }) => ({ id, name, image })) }); }}>Send to several agents…</button>{fanOutRunForTerminal(terminal.id) && <button type="button" title="Show each agent's branch diff side by side" onClick={() => { setOptionsOpen(false); requestFanOutCompare(fanOutRunForTerminal(terminal.id)!.id); }}>Compare agents…</button>}</div><small className="aya-gui-enter-hint">{busy ? followUpHint(followUp, capabilities.steer) : 'Shift+Enter for a new line'}</small></ComposerOptions>{showStop(busy, backgroundAgents) && <button type="button" className="aya-gui-stop" onClick={() => { setQueueHeld(true); void invoke('interrupt').catch(fail); }}>Stop</button>}{busy && <>{capabilities.steer && prompt.trim() && !prompt.startsWith('/') && !attachments.length && <button type="button" className="aya-gui-steer-secondary" disabled={steerPending} title={steerPending ? "Sending steer…" : "Send into the running turn"} onClick={() => void steer(prompt)}>{steerPending ? "Sending…" : "Steer ↗"}</button>}</>}<button className="aya-gui-send" disabled={!ready || (!prompt.trim() && !attachments.length)}>{noteTarget ? 'Decline with note' : sendLabel(sendAction({ mustWait: busy || Boolean(sideQuestion) || queue.length > 0, busy, steerSupported: capabilities.steer, preference: followUp, opposite: false, hasAttachments: attachments.length > 0, isCommand: prompt.startsWith('/') && !isSkillInvocation(guiAgent, prompt, agentInvocables, availableCommands) }))}</button></div>
+
+        <div className="aya-composer-options-toggles">
+          {capabilities.plan && <button type="button" className="aya-gui-plan-toggle" aria-pressed={planMode}
+            title="Plan mode: the agent proposes a plan instead of acting (/plan)" onClick={() => setPlanMode(value => !value)}>Plan{planMode ? ' on' : ''}</button>}
+          {busy && capabilities.steer && <button type="button" className="aya-gui-followup" title="What Enter does while the agent works"
+            aria-label={`Enter while working: ${followUp}. Click to switch.`} onClick={() => setFollowUp(followUp === 'steer' ? 'queue' : 'steer')}>Enter: {followUp}</button>}
+          {assist.supported && <button type="button" className="aya-gui-suggest-toggle" aria-pressed={assist.suggestionsOn}
+            title="Show the agent's predicted next message in the empty composer; Tab uses it"
+            onClick={() => assist.setSuggestionsOn(!assist.suggestionsOn)}>Suggestions {assist.suggestionsOn ? 'on' : 'off'}</button>}
+          {stash.length > 0 && <small className="aya-gui-stash" title="Cmd+S in an empty composer brings the latest one back">Stash {stash.length}</small>}
+        </div>
+        <div className="aya-composer-options-fan-out">
+          <button type="button" title="Start this message in a separate worktree for each of several agents" onClick={() => {
+            setOptionsOpen(false);
+            requestFanOut({ projectSlug: terminal.projectSlug, text: prompt, sourceTerminalId: terminal.id, attachments: attachments.map(({ id, name, image }) => ({ id, name, image })) });
+          }}>Send to several agents…</button>
+          {fanOutRunForTerminal(terminal.id) && <button type="button" title="Show each agent's branch diff side by side"
+            onClick={() => { setOptionsOpen(false); requestFanOutCompare(fanOutRunForTerminal(terminal.id)!.id); }}>Compare agents…</button>}
+        </div>
+        <small className="aya-gui-enter-hint">{busy ? followUpHint(followUp, capabilities.steer) : 'Shift+Enter for a new line'}</small>
+      </ComposerOptions>{showStop(busy, backgroundAgents) && <button type="button" className="aya-gui-stop" onClick={() => { setQueueHeld(true); void invoke('interrupt').catch(fail); }}>Stop</button>}{busy && <>{capabilities.steer && prompt.trim() && !prompt.startsWith('/') && !attachments.length && <button type="button" className="aya-gui-steer-secondary" disabled={steerPending} title={steerPending ? "Sending steer…" : "Send into the running turn"} onClick={() => void steer(prompt)}>{steerPending ? "Sending…" : "Steer ↗"}</button>}</>}<button className="aya-gui-send" disabled={!ready || (!prompt.trim() && !attachments.length)}>{noteTarget ? 'Decline with note' : sendLabel(sendAction({ mustWait: busy || Boolean(sideQuestion) || queue.length > 0, busy, steerSupported: capabilities.steer, preference: followUp, opposite: false, hasAttachments: attachments.length > 0, isCommand: prompt.startsWith('/') && !isSkillInvocation(guiAgent, prompt, agentInvocables, availableCommands) }))}</button></div>
     </form></main>
     {drawer && <ArtifactPanel artifacts={artifacts} selected={selected} history={artifactHistory} seenRevisions={seenArtifactRevisions} visible={!hidden} onViewed={markArtifactViewed} onPreview={loadArtifactPreview} onLoad={loadArtifactContent} onSearch={searchArtifactContents} onSelect={setSelected} onSuggest={setSuggestion} onSave={(id, revision) => invoke('save-artifact', { id, revision })} onOpen={(id, revision) => invoke('open-artifact', { id, revision })} onBrowser={(id, revision) => invoke('open-artifact-browser', { id, revision })} />}
     </div>
