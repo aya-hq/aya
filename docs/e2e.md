@@ -17,6 +17,11 @@ npx playwright show-report              # open the HTML report
 `npm run test:e2e` runs `npm run build` first, so the specs always test the
 current renderer + main.
 
+The `shared-resources` project (specs that need the clipboard, display focus or
+the shared PTY host script) depends on `isolated`, so one failure in `isolated`
+reports the whole project as "did not run". To see its results anyway, run it on
+its own, as CI does: `npx playwright test --project=shared-resources --no-deps`.
+
 Once per Playwright version, `npx playwright install chromium`: every spec but
 `e2e/web-mode.spec.ts` drives Electron's own Chromium, and that one drives a
 real browser against Aya Web. Without it, it fails with "Executable doesn't
