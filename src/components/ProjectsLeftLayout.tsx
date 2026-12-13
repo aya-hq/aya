@@ -1,4 +1,5 @@
-import { TerminalContextMenu } from "./TerminalContextMenu";
+import { useTerminalOrder } from "../hooks/useTerminalOrder";
+import { TerminalContextMenu, TerminalSessionItems } from "./TerminalContextMenu";
 import type { RemoteProjectCreateResult } from "../types";
 import {
   RECENT_MENU_WIDTH_PX,
@@ -34,6 +35,8 @@ import { ProjectContextMenu } from "./ProjectContextMenu";
 import { ProjectTree } from "./ProjectTree";
 import { KanbanLauncher } from "./KanbanLauncher";
 import { WorktreeTerminalLauncher } from "./WorktreeTerminalLauncher";
+
+const TERMINAL_ROW = '.aya-termtab-list [role="tab"][data-terminal-id], .aya-tree [role="treeitem"][data-terminal-id]';
 
 // Project rail width bounds (px) for the drag-resize handle.
 const RAIL_MIN_WIDTH_PX = 160;
@@ -197,8 +200,7 @@ function ProjectsLeftLayoutImpl({
   const [focusedTerminalId, setFocusedTerminalId] = useState<string | null>(null);
   const pendingRovingProjectFocus = useRef<HTMLElement | null>(null);
   const pendingRovingTerminalFocus = useRef<HTMLElement | null>(null);
-  const visibleTerminals = terminals.filter((t) => t.presetId !== PRESET_ID_BOARD);
-  const boardTab = terminals.find((t) => t.presetId === PRESET_ID_BOARD);
+  const { visibleTerminals, boardTab, reorderVisibleTerminals } = useTerminalOrder(terminals, onReorderTerminals, TERMINAL_ROW);
   const activeProjectRemote = Boolean(projects.find((pr) => pr.slug === activeProjectId)?.remote);
   const rovingProjectSlug = projects.some((project) => project.slug === focusedProjectSlug)
     ? focusedProjectSlug
@@ -263,15 +265,6 @@ function ProjectsLeftLayoutImpl({
   useLayoutEffect(() => {
     if (renamingId) termInputRef.current?.select();
   }, [renamingId]);
-  const reorderVisibleTerminals = useCallback(
-    (orderedVisibleIds: string[]) => {
-      const boardIds = terminals
-        .filter((t) => t.presetId === PRESET_ID_BOARD)
-        .map((t) => t.id);
-      onReorderTerminals([...orderedVisibleIds, ...boardIds]);
-    },
-    [onReorderTerminals, terminals],
-  );
   const {
     dragId,
     dropTarget: termDrop,
@@ -292,7 +285,6 @@ function ProjectsLeftLayoutImpl({
     windows: Array<{ id: number; activeProject: string | null }>;
   } | null>(null);
   const [focusProjectAfterMove, setFocusProjectAfterMove] = useState<{ slug: string; index: number } | null>(null);
-  const [focusTerminalAfterMove, setFocusTerminalAfterMove] = useState<{ id: string; index: number } | null>(null);
   const [restoreTerminalFocusId, setRestoreTerminalFocusId] = useState<string | null>(null);
   const [restoreProjectFocusSlug, setRestoreProjectFocusSlug] = useState<string | null>(null);
 
@@ -304,19 +296,12 @@ function ProjectsLeftLayoutImpl({
     setFocusProjectAfterMove(null);
   }, [focusProjectAfterMove, projects]);
   useLayoutEffect(() => {
-    if (!focusTerminalAfterMove || visibleTerminals.findIndex((terminal) => terminal.id === focusTerminalAfterMove.id) !== focusTerminalAfterMove.index) return;
-    const id = focusTerminalAfterMove.id;
-    window.requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>('.aya-termtab-list [role="tab"][data-terminal-id], .aya-tree [role="treeitem"][data-terminal-id]')]
-      .find((item) => item.dataset.terminalId === id)?.focus());
-    setFocusTerminalAfterMove(null);
-  }, [focusTerminalAfterMove, visibleTerminals]);
-  useLayoutEffect(() => {
     if (menu || !restoreTerminalFocusId) return;
     const id = restoreTerminalFocusId;
     const opener = terminalMenuOpenerRef.current;
     const target = opener?.isConnected && opener.dataset.terminalId === id
       ? opener
-      : [...document.querySelectorAll<HTMLElement>('.aya-termtab-list [role="tab"][data-terminal-id], .aya-tree [role="treeitem"][data-terminal-id]')]
+      : [...document.querySelectorAll<HTMLElement>(TERMINAL_ROW)]
         .find((item) => item.dataset.terminalId === id);
     target?.focus();
     setRestoreTerminalFocusId(null);
@@ -1098,42 +1083,12 @@ function ProjectsLeftLayoutImpl({
             id={menu.id}
             vertical={stacked}
             onMove={(ids, index) => {
-              setFocusTerminalAfterMove({ id: menu.id, index });
-              reorderVisibleTerminals(ids);
+              reorderVisibleTerminals(ids, index);
               closeTerminalMenu(false);
             }}
           />
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className="aya-context-menu-item"
-            onClick={() => {
-              const terminal = terminals.find((t) => t.id === menu.id);
-              if (terminal) startTermRename(terminal);
-              // The rename input is the next focus target; restoring focus to
-              // the tab here would blur it and commit the unchanged name.
-              closeTerminalMenu(false);
-            }}
-          >
-            Rename terminal
-          </button>
-          {terminals.find((t) => t.id === menu.id)?.presetId !== PRESET_ID_BOARD && (
-            <button
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              className="aya-context-menu-item"
-              disabled={!!terminals.find(t=>t.id===menu.id)?.recoveryBlocked}
-              title={terminals.find(t=>t.id===menu.id)?.recoveryBlocked ? terminals.find(t=>t.id===menu.id)?.disconnectedReason ?? "Terminal host recovery is in progress" : undefined}
-              onClick={() => {
-                onRestartTerminal(menu.id);
-                closeTerminalMenu();
-              }}
-            >
-              Restart terminal{terminals.find(t=>t.id===menu.id)?.recoveryBlocked ? " - host recovering" : ""}
-            </button>
-          )}
+          <TerminalSessionItems id={menu.id} terminals={terminals}
+            onRename={startTermRename} onRestart={onRestartTerminal} dismiss={closeTerminalMenu} />
           {/* Split actions are intentionally absent: this layout does not
               support split panes (see App's layoutMode gating). */}
           {onAssignTeamRole && (

@@ -6,7 +6,7 @@ import type {
 } from "../types";
 import { closeFromBackdropClick,markBackdropMouseDown } from "./modal-backdrop";
 import { useModalFocus } from './useModalFocus';
-import { githubProjectName } from "../../shared/github-project.cjs";
+import { CLONE_FOLDER_EXISTS, githubProjectName } from "../../shared/github-project.cjs";
 import { RemoteConnections } from "./RemoteConnections";
 
 interface Props {
@@ -111,7 +111,7 @@ export function NewProjectModal({
   const cloneError = !isUrl ? null
     : !canClone ? "Clone repositories in the desktop app."
     : !repoName ? "Enter a GitHub repository URL such as https://github.com/owner/repo."
-    : directoryStatus === "exists" ? "Folder already exists. Use Browse to choose another parent folder."
+    : directoryStatus === "exists" ? CLONE_FOLDER_EXISTS
     : null;
   const formError = remoteVisible || cloning ? error : cloneError ?? error;
   const directoryRef = useRef<HTMLInputElement>(null);
@@ -130,11 +130,12 @@ export function NewProjectModal({
     if (cloning) cancelRef.current?.focus();
   }, [cloning]);
 
+  const cancelBlocked = (submitting && !cloning) || remoteSetupBusy;
   const cancel = () => {
     if (cloning) void window.aya.cancelGitHubClone?.();
     else onCancel();
   };
-  useModalFocus(dialogRef, cancel, { blocked: (submitting && !cloning) || remoteSetupBusy });
+  useModalFocus(dialogRef, cancel, { blocked: cancelBlocked });
 
   useEffect(() => {
     const input = directoryRef.current;
@@ -639,7 +640,7 @@ export function NewProjectModal({
             className="aya-modal-btn"
             ref={cancelRef}
             onClick={cancel}
-            disabled={(submitting && !cloning) || remoteSetupBusy}
+            disabled={cancelBlocked}
           >
             Cancel
           </button>

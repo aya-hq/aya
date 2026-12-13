@@ -1,12 +1,16 @@
 import { spawn } from "node:child_process";
-import { mkdir, rmdir } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, rename, rmdir } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { githubProjectName } from "../shared/github-project.cjs";
+import { CLONE_FOLDER_EXISTS, githubProjectName } from "../shared/github-project.cjs";
 import { expandPath } from "./config";
 
-function runClone(url: string, destination: string, signal: AbortSignal): Promise<void> {
+// Uncalibrated grace period for Git to clean up after SIGTERM.
+const CLONE_STOP_GRACE_MS = 1_500;
+
+function runClone(url: string, cwd: string, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn("git", ["clone", "--", url, destination], {
+    const child = spawn("git", ["clone", "--", url, "."], {
+      cwd,
       detached: process.platform !== "win32",
       stdio: "ignore",
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" },
@@ -21,7 +25,7 @@ function runClone(url: string, destination: string, signal: AbortSignal): Promis
     };
     const abort = () => {
       stop("SIGTERM");
-      timer = setTimeout(() => stop("SIGKILL"), 1500);
+      timer = setTimeout(() => stop("SIGKILL"), CLONE_STOP_GRACE_MS);
     };
     signal.addEventListener("abort", abort, { once: true });
     child.once("error", () => reject(new Error("Could not start Git. Check your Git installation.")));
@@ -45,17 +49,36 @@ export async function cloneGitHub(url: string, parent: string, signal: AbortSign
   try {
     await mkdir(destination);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error("Folder already exists. Use Browse to choose another parent folder.");
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error(CLONE_FOLDER_EXISTS);
     throw error;
   }
+  const reserved = await lstat(destination, { bigint: true });
+  const stillReserved = async () => {
+    const current = await lstat(destination, { bigint: true }).catch(() => null);
+    return current?.isDirectory() && current.dev === reserved.dev && current.ino === reserved.ino;
+  };
+  let staging: string | undefined;
   try {
+    // Git writes in a private sibling, never through the requested name.
+    // The checkout itself retains the normal permissions for a new project.
+    staging = await mkdtemp(join(root, ".aya-clone-"));
+    const checkout = join(staging, name);
+    await mkdir(checkout);
     signal.throwIfAborted();
-    await runClone(url, destination, signal);
+    await runClone(url, checkout, signal);
+    if (!await stillReserved()) throw new Error(`The project folder changed during cloning. Checkout kept at ${checkout}.`);
+    // POSIX rename refuses a nonempty directory or a substituted symlink.
+    await rename(checkout, destination);
     return signal.aborted ? null : destination;
   } catch (error) {
-    // Git removes its partial checkout. Never recursively delete a folder the user may have written to.
-    await rmdir(destination).catch(() => undefined);
+    if (await stillReserved()) await rmdir(destination).catch(() => undefined);
     if (signal.aborted) return null;
     throw error;
+  } finally {
+    // Only remove empty directories. A completed checkout may still be there.
+    if (staging) {
+      await rmdir(join(staging, name)).catch(() => undefined);
+      await rmdir(staging).catch(() => undefined);
+    }
   }
 }

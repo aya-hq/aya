@@ -85,3 +85,23 @@ test("renaming a terminal via the sidebar menu opens the inline editor and persi
     })
     .toBe("renamed from menu");
 });
+
+test("a renamed terminal keeps its identity after Move to Start and reload", async ({ window, seeded }) => {
+  const rows = window.getByTestId("sidebar-terminal");
+  const second = rows.nth(1);
+  await second.click({ button: "right" });
+  await window.getByRole("menuitem", { name: "Rename terminal" }).click();
+  const editor = window.locator(".aya-sidebar-rename");
+  await editor.fill("build logs");
+  await editor.press("Enter");
+  await expect(second).toContainText("build logs");
+  await second.click({ button: "right" });
+  await window.getByRole("menuitem", { name: "Move to Start" }).click();
+  await expect.poll(() => {
+    const file = join(seeded.ayaHome, "projects", "e2e-proj.json");
+    return JSON.parse(readFileSync(file, "utf8")).tabs[0];
+  }).toMatchObject({ id: seeded.tabIds.right, name: "build logs" });
+  await window.reload();
+  await expect(rows.first()).toHaveAttribute("data-terminal-id", seeded.tabIds.right);
+  await expect(rows.first()).toContainText("build logs");
+});

@@ -1,11 +1,12 @@
 import { enumPreference } from "../preference-codecs";
-import { studioBases } from "../studio-theme";
+import { studioBases, studioPresets } from "../studio-theme";
 import { usePersistentPreference } from "./usePersistentPreference";
 
 const basePreference = enumPreference(studioBases, "Paper");
+const defaultAccent = studioPresets[basePreference.fallback].accent;
 const accentPreference = {
-  fallback: "#286859",
-  parse: (value: string) => /^#[0-9a-f]{6}$/i.test(value) ? value : "#286859",
+  fallback: defaultAccent,
+  parse: (value: string) => /^#[0-9a-f]{6}$/i.test(value) ? value : defaultAccent,
   serialize: (value: string) => value,
 };
 export function useStudioAppearance() {

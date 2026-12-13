@@ -1,4 +1,5 @@
-import { TerminalContextMenu } from "./TerminalContextMenu";
+import { useTerminalOrder } from "../hooks/useTerminalOrder";
+import { TerminalContextMenu, TerminalSessionItems } from "./TerminalContextMenu";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   getPreset,
@@ -11,7 +12,6 @@ import { useDragReorder } from "../hooks/useDragReorder";
 import { TerminalMoveItems } from "./TerminalMoveItems";
 import { handleRovingItemKeyDown, isContextMenuKey } from "../keyboard-navigation";
 import { paneRoles } from "../team-view";
-import { PRESET_ID_BOARD } from "../preset-ids";
 import { groupTerminalsByWorktree, worktreeName } from "../worktree";
 import { TerminalStatusDot } from "./TerminalStatusDot";
 import { TeamRoleChip, TeamRoleMenuItems } from "./TeamRole";
@@ -19,6 +19,8 @@ import { WorktreeCreateDialog, WorktreeRemoveDialog } from "./WorktreeDialogs";
 import { KanbanLauncher } from "./KanbanLauncher";
 import { WorktreeTerminalLauncher } from "./WorktreeTerminalLauncher";
 import { requestFanOut } from "../gui-fan-out";
+
+const TERMINAL_ROW = ".aya-sidebar-row[data-terminal-id]";
 
 // Clamp bounds for drag-resizing the sidebar (px).
 const SIDEBAR_MIN_WIDTH_PX = 180;
@@ -132,21 +134,12 @@ function SidebarImpl({
   } | null>(null);
   const mobileLauncherRef = useRef<HTMLDivElement>(null);
   const [showMobileLauncher, setShowMobileLauncher] = useState(false);
-  const [focusTerminalAfterMove, setFocusTerminalAfterMove] = useState<{ id: string; index: number } | null>(null);
   const [restoreMenuFocusId, setRestoreMenuFocusId] = useState<string | null>(null);
-  const visibleTerminals = terminals.filter((t) => t.presetId !== PRESET_ID_BOARD);
-  const boardTab = terminals.find((t) => t.presetId === PRESET_ID_BOARD);
-  useLayoutEffect(() => {
-    if (!focusTerminalAfterMove || visibleTerminals.findIndex((terminal) => terminal.id === focusTerminalAfterMove.id) !== focusTerminalAfterMove.index) return;
-    const id = focusTerminalAfterMove.id;
-    window.requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>(".aya-sidebar-row[data-terminal-id]")]
-      .find((row) => row.dataset.terminalId === id)?.focus());
-    setFocusTerminalAfterMove(null);
-  }, [focusTerminalAfterMove, visibleTerminals]);
+  const { visibleTerminals, boardTab, reorderVisibleTerminals } = useTerminalOrder(terminals, onReorder, TERMINAL_ROW);
   useLayoutEffect(() => {
     if (menu || !restoreMenuFocusId) return;
     const id = restoreMenuFocusId;
-    [...document.querySelectorAll<HTMLElement>(".aya-sidebar-row[data-terminal-id]")]
+    [...document.querySelectorAll<HTMLElement>(TERMINAL_ROW)]
       .find((row) => row.dataset.terminalId === id)?.focus();
     setRestoreMenuFocusId(null);
   }, [menu, restoreMenuFocusId, terminals]);
@@ -236,15 +229,6 @@ function SidebarImpl({
   }, [createWorktreeTarget, projectDir, projectId]);
   const groups = showWorktrees ? groupTerminalsByWorktree(worktrees, visibleTerminals, terminalCwds) : null;
 
-  const reorderVisibleTerminals = useCallback(
-    (orderedVisibleIds: string[]) => {
-      const boardIds = terminals
-        .filter((t) => t.presetId === PRESET_ID_BOARD)
-        .map((t) => t.id);
-      onReorder([...orderedVisibleIds, ...boardIds]);
-    },
-    [onReorder, terminals],
-  );
 
   // Vertical drag-and-drop for reordering terminal rows.
   const { dragId, dropTarget, itemHandlers } = useDragReorder(
@@ -612,37 +596,8 @@ function SidebarImpl({
           onClose={onClose}
           dismiss={closeMenu}
         >
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className="aya-context-menu-item"
-            onClick={() => {
-              const terminal = terminals.find((t) => t.id === menu.terminalId);
-              if (terminal) startRename(terminal);
-              // The rename input is the next focus target; do not restore focus
-              // to the row while it is opening or its blur handler commits it.
-              closeMenu(false);
-            }}
-          >
-            Rename terminal
-          </button>
-          {terminals.find((t) => t.id === menu.terminalId)?.presetId !== PRESET_ID_BOARD && (
-            <button
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              className="aya-context-menu-item"
-              disabled={!!terminals.find(t=>t.id===menu.terminalId)?.recoveryBlocked}
-              title={terminals.find(t=>t.id===menu.terminalId)?.recoveryBlocked ? terminals.find(t=>t.id===menu.terminalId)?.disconnectedReason ?? "Terminal host recovery is in progress" : undefined}
-              onClick={() => {
-                onRestart(menu.terminalId);
-                closeMenu();
-              }}
-            >
-              Restart terminal{terminals.find(t=>t.id===menu.terminalId)?.recoveryBlocked ? " - host recovering" : ""}
-            </button>
-          )}
+          <TerminalSessionItems id={menu.terminalId} terminals={terminals}
+            onRename={startRename} onRestart={onRestart} dismiss={closeMenu} />
           <button
             type="button"
             role="menuitem"
@@ -660,8 +615,7 @@ function SidebarImpl({
             id={menu.terminalId}
             vertical
             onMove={(ids, index) => {
-              setFocusTerminalAfterMove({ id: menu.terminalId, index });
-              reorderVisibleTerminals(ids);
+              reorderVisibleTerminals(ids, index);
               closeMenu(false);
             }}
           />

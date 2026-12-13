@@ -86,14 +86,14 @@ export function registerEnvIpc(deps: EnvIpcDeps): void {
   const pendingPublishStatus = new Set<AbortController>();
   const clones = new Map<IpcMainInvokeEvent["sender"], { controller: AbortController; result: Promise<string | null> }>();
   let shuttingDown = false;
-  const abortPendingPublishStatus = async () => {
+  const abortPendingGitOperations = async () => {
     shuttingDown = true;
     for (const controller of pendingPublishStatus) controller.abort(new Error("Aya is quitting."));
     for (const { controller } of clones.values()) controller.abort();
     await Promise.allSettled([...clones.values()].map(({ result }) => result));
     await waitForGitStatusChildren();
   };
-  deps.onBeforeQuit?.(abortPendingPublishStatus, () => clones.size > 0 || hasPendingPublishChildren());
+  deps.onBeforeQuit?.(abortPendingGitOperations, () => clones.size > 0 || hasPendingPublishChildren());
   const publishStatus = deps.getPublishStatus ?? getPublishStatus;
   const pickPath = async (e: IpcMainInvokeEvent, options: OpenDialogOptions): Promise<string | null> => {
     const win = senderWindow(e);
