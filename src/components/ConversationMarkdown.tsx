@@ -7,7 +7,8 @@ import { WorkspaceImage } from './WorkspaceImage';
 import { ConversationCodeBlock } from './ConversationCodeBlock';
 import { ConversationDiagram } from './ConversationDiagram';
 import { isInlineImage } from '../conversation-images';
-const plugins = [remarkGfm];
+import { remarkBrowserCompletions } from '../conversation-directives';
+const plugins = [remarkGfm, remarkBrowserCompletions];
 function isSafeExternalHref(href: string | undefined): boolean {
   if (!href) return false;
   try {
@@ -20,6 +21,12 @@ function isSafeExternalHref(href: string | undefined): boolean {
 export const ConversationMarkdown = memo(function ConversationMarkdown({ text, loadImage }: { text: string; loadImage: (path: string) => Promise<unknown> }) {
   const openFile = useWorkspaceFileLink();
   const components = useMemo(() => ({
+    div: ({ className, children }: { className?: string; children?: ReactNode }) => className === 'aya-chat-browser-complete' ? (
+      <div className={className} role="note" aria-label="Browser task completed">
+        <span className="aya-gui-icon" aria-hidden="true">check_circle</span>
+        <div><span className="aya-chat-browser-complete-label">Browser · completed</span><strong>{children}</strong></div>
+      </div>
+    ) : <div className={className}>{children}</div>,
     img: ({ src, alt }: { src?: string; alt?: string }) => <WorkspaceImage path={src || ''} alt={alt || 'Image'} load={loadImage} />,
     pre: ({ children }: { children?: ReactNode }) => {
       if (!isValidElement<{ children?: ReactNode; className?: string }>(children)) return <pre>{children}</pre>;

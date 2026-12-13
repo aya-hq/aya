@@ -31,6 +31,8 @@ Responses stream as Markdown. A status beneath the latest response distinguishes
 
 Code fences with a language (`ts`, `python`, `sh`, etc.) render with syntax highlighting and a **Copy** button. Unknown languages and unlabelled fences remain plain, selectable code. Inline backtick code stays inline.
 
+Native `::browser-complete{title="…"}` messages render as browser-task completion cards directly in the conversation. Titles remain plain text; code examples and quoted markers remain literal. Unknown or incomplete markers stay visible as text.
+
 Images appear directly in messages with `![description](path)`; paths can be relative to the workspace, absolute inside it, or local `file:` URLs. PNG, JPEG, WebP, GIF and SVG are supported up to 8 MiB. Base64 image data URLs also work. Click an image to enlarge it; Escape closes the preview. Remote images are not fetched.
 
 Fenced `mermaid` blocks render diagrams and charts inline, including flowcharts, sequence diagrams, ER diagrams, pie charts and `xychart-beta` bar/line charts. **Show source** reveals the copyable definition. Invalid or incomplete diagrams show their source instead of breaking the message. Rendering is local and diagram links/scripts stay disabled. For example:
