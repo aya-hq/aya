@@ -1,10 +1,5 @@
 import type { DiffComment } from "./types";
 
-export type DiffCommentDraft = Omit<DiffComment, "sentAt" | "sentTo"> & {
-  sentAt?: null;
-  sentTo?: null;
-};
-
 export interface DiffAnchor {
   file: string;
   hunk: string;
