@@ -41,6 +41,8 @@ interface ProjectAttention {
 interface Props {
   projects: ProjectConfig[];
   closedProjects: ProjectConfig[];
+  /** Project slugs, most recently opened first. */
+  recentSlugs: string[];
   activeProjectId: string | null;
   homeDir: string;
   isDev: boolean;
@@ -89,6 +91,7 @@ interface Props {
 function TopBarImpl({
   projects,
   closedProjects,
+  recentSlugs,
   activeProjectId,
   homeDir,
   isDev,
@@ -537,6 +540,7 @@ function TopBarImpl({
         <RecentProjectsMenu
           closedProjects={closedProjects}
           openProjects={projects}
+          recentSlugs={recentSlugs}
           homeDir={homeDir}
           blockChrome={blockChrome}
           onOpenProject={onOpenProject}

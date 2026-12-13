@@ -188,7 +188,7 @@ test("recentMenuProjects includes both closed and already-open projects when fil
 
   assert.deepEqual(
     recentMenuProjects(closed, open, "", "/Users/me").map((p) => p.slug),
-    ["closed-a", "closed-b", "open-c", "open-d"],
+    ["closed-a", "open-c", "closed-b", "open-d"],
   );
   assert.deepEqual(
     recentMenuProjects(closed, open, "alpha", "/Users/me").map((p) => p.slug),
@@ -197,5 +197,44 @@ test("recentMenuProjects includes both closed and already-open projects when fil
   assert.deepEqual(
     recentMenuProjects(closed, open, "~/work", "/Users/me").map((p) => p.slug),
     ["open-d"],
+  );
+});
+
+const remote = (label) => ({ hostId: `h-${label}`, label, sshTarget: `me@${label}`, directory: `/srv/${label}` });
+
+test("recentMenuProjects puts the three most recently opened first, then local, then remote", () => {
+  const all = [
+    project("r-zed", { name: "Zed", remote: remote("box") }),
+    project("r-ant", { name: "Ant", remote: remote("box") }),
+    project("l-mango", { name: "Mango" }),
+    project("l-apple", { name: "Apple" }),
+    project("l-kiwi", { name: "Kiwi" }),
+    project("l-fig", { name: "Fig" }),
+  ];
+  const recent = ["r-zed", "l-kiwi", "l-fig", "l-mango"];
+  assert.deepEqual(
+    recentMenuProjects(all, [], "", "/Users/me", recent).map((p) => p.slug),
+    ["r-zed", "l-kiwi", "l-fig", "l-apple", "l-mango", "r-ant"],
+  );
+});
+
+test("recentMenuProjects ranks matches best first, local before remote", () => {
+  const all = [
+    project("r-api", { name: "api", remote: remote("prod") }),
+    project("l-myapi", { name: "my-api" }),
+    project("l-api", { name: "api" }),
+    project("l-apiserver", { name: "apiserver" }),
+    project("l-rapid", { name: "rapid" }),
+    project("l-aspire", { name: "a-spire-image" }),
+    project("l-other", { name: "other", directory: "/Users/me/api-stuff/other" }),
+  ];
+  assert.deepEqual(
+    recentMenuProjects(all, [], "api", "/Users/me", ["l-other"]).map((p) => p.slug),
+    ["l-api", "l-apiserver", "l-myapi", "l-rapid", "l-aspire", "l-other", "r-api"],
+  );
+  // A host matches its remote projects only.
+  assert.deepEqual(
+    recentMenuProjects(all, [], "prod", "/Users/me").map((p) => p.slug),
+    ["r-api"],
   );
 });

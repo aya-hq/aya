@@ -2,13 +2,14 @@ import type { RemoteCatalogHost } from "../../shared/ipc-types";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectConfig, RemoteProjectCreateResult } from "../types";
 import { compactDir } from "../project-path";
-import { recentMenuProjects } from "../project-reload";
+import { projectMatchScore, recentMenuProjects } from "../project-reload";
 
 /** The folder button and its dropdown of closed and open projects, with a filter. Shared by the top
  *  bar and both left-rail layouts, which style the button and the menu differently. */
 export function RecentProjectsMenu({
   closedProjects,
   openProjects = [],
+  recentSlugs = [],
   homeDir,
   blockChrome,
   onOpenProject,
@@ -18,6 +19,8 @@ export function RecentProjectsMenu({
 }: {
   closedProjects: ProjectConfig[];
   openProjects?: ProjectConfig[];
+  /** Project slugs, most recently opened first. */
+  recentSlugs?: string[];
   homeDir: string;
   blockChrome: boolean;
   onRemoteProject: (result: RemoteProjectCreateResult, target: string) => Promise<void>;
@@ -56,12 +59,12 @@ export function RecentProjectsMenu({
   const recentFilterRef = useRef<HTMLInputElement>(null);
 
   const recentProjects = useMemo(
-    () => recentMenuProjects(closedProjects, openProjects, "", homeDir),
-    [closedProjects, openProjects, homeDir],
+    () => recentMenuProjects(closedProjects, openProjects, "", homeDir, recentSlugs),
+    [closedProjects, openProjects, homeDir, recentSlugs],
   );
   const filteredRecentProjects = useMemo(
-    () => recentMenuProjects(closedProjects, openProjects, recentFilter, homeDir),
-    [closedProjects, openProjects, recentFilter, homeDir],
+    () => recentMenuProjects(closedProjects, openProjects, recentFilter, homeDir, recentSlugs),
+    [closedProjects, openProjects, recentFilter, homeDir, recentSlugs],
   );
 
   useEffect(() => {
@@ -100,11 +103,14 @@ export function RecentProjectsMenu({
   }, [showRecent, focusFilter]);
 
   const query = recentFilter.trim().toLowerCase();
-  const discovered = hosts.flatMap(host => host.projects.filter(project => {
-    const known = recentProjects.some(p => p.remote?.directory === project.directory &&
-      p.remote.hostId === host.hostId);
-    return !known && [project.name, project.directory, host.label, host.sshTarget].some(v => v.toLowerCase().includes(query));
-  }).map(project => ({ host, project })));
+  // Remote projects on saved hosts not yet in the list: by name, or best match first when filtering.
+  const discovered = hosts.flatMap(host => host.projects.filter(project =>
+    !recentProjects.some(p => p.remote?.directory === project.directory && p.remote.hostId === host.hostId),
+  ).map(project => ({
+    host, project,
+    score: query ? projectMatchScore(project.name, [project.directory, host.label, host.sshTarget], query) : 1,
+  }))).filter(d => d.score > 0)
+    .sort((a, b) => b.score - a.score || a.project.name.localeCompare(b.project.name));
   async function openRemote(host: RemoteCatalogHost, directory: string) {
     if (!host.hostId || opening) return;
     setOpening(true);

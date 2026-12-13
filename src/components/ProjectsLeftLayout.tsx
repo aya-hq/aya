@@ -53,6 +53,8 @@ interface Props {
   // Projects (left rail)
   projects: ProjectConfig[];
   closedProjects: ProjectConfig[];
+  /** Project slugs, most recently opened first. */
+  recentSlugs: string[];
   activeProjectId: string | null;
   homeDir: string;
   railWidth: number;
@@ -136,6 +138,7 @@ interface Props {
 function ProjectsLeftLayoutImpl({
   projects,
   closedProjects,
+  recentSlugs,
   activeProjectId,
   homeDir,
   railWidth,
@@ -821,6 +824,7 @@ function ProjectsLeftLayoutImpl({
             <RecentProjectsMenu
               closedProjects={closedProjects}
               openProjects={projects}
+              recentSlugs={recentSlugs}
               homeDir={homeDir}
               blockChrome={blockChrome}
               onOpenProject={onOpenProject}

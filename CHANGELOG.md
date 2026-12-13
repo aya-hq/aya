@@ -5,6 +5,7 @@
 - Right-click a terminal in any window layout to move it to the start or close the other terminals in its project. Closing others asks for confirmation before stopping their processes.
 - Paste a GitHub HTTPS repository URL into New project to clone and open it. Browse changes the parent directory. Aya creates a folder named after the repository and leaves existing folders untouched.
 - Render native browser-completion markers as completion cards in Conversation GUI, preserving literal code examples and surrounding Markdown.
+- The recent-projects menu lists the three most recently opened projects first, then local projects, then remote ones, each by name. Searching ranks the best matches first, with local projects before remote ones.
 
 ## v0.25.3 - 2026-12-09
 

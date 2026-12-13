@@ -1410,6 +1410,7 @@ export function App() {
               onAssignTeamRole={onAssignTeamRole}
               projects={projects}
               closedProjects={closedProjects}
+              recentSlugs={projectState.recent}
               activeProjectId={activeProjectId}
               homeDir={homeDir}
               isDev={window.aya.isDev}
@@ -1474,6 +1475,7 @@ export function App() {
               isMaximized={isMaximized}
               blockChrome={chromeBlocked}
               closedProjects={closedProjects}
+              recentSlugs={projectState.recent}
               onSelectProject={setActiveProjectId}
               onOpenProject={openProjectBySlug}
               onRemoteProject={onCreateRemoteProject}

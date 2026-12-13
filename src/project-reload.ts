@@ -99,22 +99,64 @@ export function withTabUpdatesFromDisk(
 
 /** Projects shown in the recent-projects dropdown: closed projects and already-open
  *  projects (selecting an open project switches to its tab), filtered by name or path. */
+/** How many of the most recently opened projects head the unfiltered menu. */
+export const RECENT_MENU_PINNED = 3;
+
+/** How well `text` matches `q` (both lower case): 0 is no match, higher is better. Whole text,
+ *  then its start, then a word's start, then anywhere, then the letters in order (a fuzzy match). */
+export function matchScore(text: string, q: string): number {
+  if (!q || !text) return 0;
+  if (text === q) return 6;
+  if (text.startsWith(q)) return 5;
+  const at = text.indexOf(q);
+  if (at > 0 && /[^a-z0-9]/.test(text[at - 1])) return 4;
+  if (at > 0) return 3;
+  let i = 0;
+  for (const ch of text) if (ch === q[i] && ++i === q.length) return 1;
+  return 0;
+}
+
+/** Best match of `q` over a project's name (weighted first) and its other text, 0 when none. */
+export function projectMatchScore(name: string, others: (string | undefined)[], q: string): number {
+  const nameScore = matchScore(name.toLowerCase(), q);
+  // Fuzzy matches only count on the name: on paths they match almost anything.
+  const otherScore = Math.max(0, ...others.map(v => {
+    const s = v ? matchScore(v.toLowerCase(), q) : 0;
+    return s > 1 ? s : 0;
+  }));
+  return nameScore > 0 ? nameScore * 10 : otherScore;
+}
+
+/** The recent-projects menu: without a filter, the three most recently opened projects, then the
+ *  other local ones, then the remote ones (each by name); with one, the matching projects, local
+ *  before remote, best match first. `recent` lists slugs, most recently opened first. */
 export function recentMenuProjects(
   closedProjects: ProjectConfig[],
   openProjects: ProjectConfig[],
   filter: string,
   homeDir: string,
+  recent: string[] = [],
 ): ProjectConfig[] {
   const all = [...closedProjects, ...openProjects];
+  const rank = new Map(recent.map((slug, i) => [slug, i]));
+  const recency = (p: ProjectConfig) => rank.get(p.slug) ?? Number.MAX_SAFE_INTEGER;
+  const byRecencyThenName = (a: ProjectConfig, b: ProjectConfig) =>
+    recency(a) - recency(b) || a.name.localeCompare(b.name);
   const q = filter.trim().toLowerCase();
-  if (q.length === 0) return all;
-  return all.filter((p) => {
-    const path = compactDir(p.directory, homeDir);
-    return (
-      [p.remote?.label, p.remote?.sshTarget, p.remote?.directory, p.remote ? "" : "Local"].some(value => value?.toLowerCase().includes(q)) ||
-      p.name.toLowerCase().includes(q) ||
-      path.toLowerCase().includes(q) ||
-      p.directory.toLowerCase().includes(q)
-    );
-  });
+  if (q.length === 0) {
+    const pinned = all.filter(p => rank.has(p.slug)).sort(byRecencyThenName).slice(0, RECENT_MENU_PINNED);
+    const rest = all.filter(p => !pinned.includes(p))
+      .sort((a, b) => Number(!!a.remote) - Number(!!b.remote) || a.name.localeCompare(b.name));
+    return [...pinned, ...rest];
+  }
+  const scored = all.map(p => ({
+    p,
+    score: projectMatchScore(p.name, [
+      compactDir(p.directory, homeDir), p.directory,
+      p.remote?.label, p.remote?.sshTarget, p.remote?.directory, p.remote ? undefined : "local",
+    ], q),
+  })).filter(x => x.score > 0);
+  scored.sort((a, b) => Number(!!a.p.remote) - Number(!!b.p.remote) || b.score - a.score ||
+    byRecencyThenName(a.p, b.p));
+  return scored.map(x => x.p);
 }
