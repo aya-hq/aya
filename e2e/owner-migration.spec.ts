@@ -65,7 +65,7 @@ for (const answer of [1, 0]) test(`incompatible owner ${answer ? "Cancel retains
   }
 });
 
-for (const action of ["restart", "close pane", "close project"]) test(`a real incompatible owner's refused ${action} keeps the pane and inventory visible`, async ({ seeded }) => {
+for (const action of ["restart", "close pane", "close project"]) test(`an incompatible owner's ${action} preserves the native inventory and reports the failure`, async ({ seeded }) => {
   const first = await launch(seeded, 1); await waitForShellReady(first.window);
   const file = join(seeded.ayaHome, "pty-owner/record.json");
   await expect.poll(() => JSON.parse(readFileSync(file, "utf8")).panes.length).toBe(2);
@@ -87,13 +87,19 @@ for (const action of ["restart", "close pane", "close project"]) test(`a real in
     await row.click({ button: "right" });
     await second.window.locator(".aya-context-menu-item", { hasText: action === "restart" ? "Restart terminal" : "Close terminal" }).click();
   }
-  await expect.poll(async () => (await rendererDialogs.read()).map((event) => event.message).join("\n")).toContain(`Aya did not ${action === "restart" ? "restart shell 1" : action === "close pane" ? "close shell 1" : "close e2e"}`);
-  const message = (await rendererDialogs.read()).at(-1)?.message ?? "";
-  expect(message).toContain(`Aya did not ${action === "restart" ? "restart shell 1" : action === "close pane" ? "close shell 1" : "close e2e"}`);
-  expect(message).toContain("The native owner cannot authenticate this Aya");
-  await expect(row).toBeVisible();
-  await expect(row.locator(".aya-sidebar-statusdot")).toHaveClass(/--error/);
-  await expect(second.window.getByTestId("xterm-host").first()).toContainText("disconnected");
+  if (action === "restart") {
+    await expect.poll(async () => (await rendererDialogs.read()).at(-1)?.message ?? "").toContain("Aya did not restart shell 1");
+    expect((await rendererDialogs.read()).at(-1)?.message).toContain("The native owner cannot authenticate this Aya");
+    await expect(row).toBeVisible();
+    await expect(row.locator(".aya-sidebar-statusdot")).toHaveClass(/--error/);
+    await expect(second.window.getByTestId("xterm-host").first()).toContainText("disconnected");
+  } else {
+    await expect(row).toHaveCount(0);
+    await second.window.getByTitle("Open attention center").click();
+    const title = action === "close pane" ? "shell 1 closed. Its process may still be running." : "e2e closed. Some terminals may still be running.";
+    const warning = second.window.locator(".aya-timeline-row--error").filter({ hasText: title });
+    await expect(warning).toContainText("The native owner cannot authenticate this Aya");
+  }
   expect(await second.app.evaluate(() => (globalThis as unknown as { ownerSpawnRequests: unknown[] }).ownerSpawnRequests)).toEqual([]);
   expect(questions(seeded.ayaHome)).toHaveLength(action === "restart" ? 2 : 1);
   expect(alive(original.pid)).toBe(true);

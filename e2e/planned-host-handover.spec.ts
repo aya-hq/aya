@@ -4,7 +4,7 @@ import {type ElectronApplication,type Page} from "@playwright/test";
 import {test,expect,expectHeadlessUiEvents,hostPidsForHome,closeAndWait,ciElectronFlags,launchE2eElectron,reapPtyHosts} from "./fixtures";
 import {appEnv,type SeededEnv} from "./helpers/seed";
 import {installFakeCodexGui} from "./helpers/codex-gui";
-import {waitForShellReady,visiblePane} from "./helpers/terminal";
+import {expectPtyLine, waitForShellReady,visiblePane} from "./helpers/terminal";
 const root=join(__dirname,'..'),hostScript=join(root,'dist-electron/pty-host.js'),built=readFileSync(hostScript);
 const rulesScript=join(root,'dist-electron/agent-screen-rules.js'),rulesBuilt=readFileSync(rulesScript),packageFile=join(root,'package.json'),packageBuilt=readFileSync(packageFile);
 test.use({seedOptions:{closedProjects:['Already closed']}});
@@ -216,7 +216,7 @@ test('the real Restart to update IPC announces handover and preserves a foregrou
  await expect.poll(()=>identities(seeded.ayaHome).length).toBe(before.length+1);
  const created=identities(seeded.ayaHome).find(pane=>!before.some(previous=>previous.id===pane.id))!;
  await second.window.evaluate(id=>window.aya.ptyWrite(id,"test -t 0 && test -t 1 && test -t 2 && printf '%s\\n' TTY_OK > /dev/tty\r"),created.id);
- await expect.poll(()=>second.window.evaluate(id=>window.aya.ptyBuffer(id),created.id)).toContain('\r\nTTY_OK\r\n');
+ await expectPtyLine(second.window, created.id, "TTY_OK");
  expect(identities(seeded.ayaHome).filter(pane=>pane.id!==created.id)).toEqual(before);
 });
 
@@ -251,7 +251,7 @@ test('Restart Aya defers a restart whose host credentials cannot be handed over'
  const diagnostic=join(seeded.ayaHome,'diagnostics.log');
  await expect.poll(()=>existsSync(diagnostic)?readFileSync(diagnostic,'utf8'):'').toContain('"ev":"aya-restart-deferred"');
  await first.window.evaluate(()=>window.aya.ptyWrite('tab-left',"printf 'STILL_CONNECTED\\n'\r"));
- await expect.poll(()=>first.window.evaluate(()=>window.aya.ptyBuffer('tab-left'))).toContain('\r\nSTILL_CONNECTED\r\n');
+ await expectPtyLine(first.window, 'tab-left', "STILL_CONNECTED");
  expect(identities(seeded.ayaHome)).toEqual(before);
 });
 

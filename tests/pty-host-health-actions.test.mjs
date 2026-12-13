@@ -312,9 +312,10 @@ for (const migration of ["legacy", "incompatible owner"]) for (const accepted of
   test(`${migration} asks before stopping processes even without a readable busy screen: ${accepted ? "confirm" : "Cancel"}`, async (t) => {
     const { actions, state, log } = setup(t);
     state.identity = migration === "legacy" ? OLD : EXPECTED;
-    state.owner = migration === "legacy" ? undefined : { pid: 99, incompatible: true, disconnected: ["pane"] };
+    state.owner = migration === "legacy" ? undefined : { pid: 99, instanceId: "previous-owner", incompatible: true, disconnected: ["pane"] };
     state.askAnswer = accepted;
-    await actions.handleStaleHost();
+    const replaced = await actions.handleStaleHost();
+    assert.equal(replaced, accepted && migration !== "legacy" ? "previous-owner" : undefined);
     const asks = operations(log).filter(([op]) => op === "ask-restart");
     assert.equal(asks.length, 1);
     assert.match(asks[0][2], migration === "legacy" ? /cannot be moved from the older host/ : /stops every terminal it owns/);

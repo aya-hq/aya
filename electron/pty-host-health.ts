@@ -197,7 +197,7 @@ export function createPtyHostHealth(deps: PtyHostHealthDeps) {
 
   /** On launch, reap a stale PTY host (#28) even with live terminals, asking first when that stops work in a pane
    *  (a no keeps it, with Restart Aya's red dot). Best-effort; a pre-#73 host may orphan a signal-ignoring child once. */
-  async function handleStaleHost(): Promise<void> {
+  async function handleStaleHost(): Promise<string | undefined> {
     try {
       let health = await hostHealth();
       // Missing authority after unannounced main loss is a disconnected UI
@@ -255,6 +255,7 @@ export function createPtyHostHealth(deps: PtyHostHealthDeps) {
       // caller applies the icon from the flag after installApplicationMenu.
       await hostHealth();
       if (!exited) showStaleHost(true);
+      else if (health.owner?.incompatible) return health.owner.instanceId;
     } catch {
       // best-effort; a host that can't be queried is handled on next use
     }
