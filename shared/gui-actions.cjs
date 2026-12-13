@@ -21,7 +21,7 @@ const response = shape({ decision: optional(v => string(v) || object(v)), answer
 const PAYLOADS = {
   load: shape(binding),
   connect: shape({ ...binding, ...session }),
-  reconnect: shape({ ...session, view: optional(nullable(object)) }),
+  reconnect: shape({ ...session, stopCurrentTurn: optional(boolean), view: optional(nullable(object)) }),
   history: shape({ historyPage: v => v === true, query: optional(string), offset: optional(number), view }),
   'switch-conversation': shape({ conversationId: optional(string), view: optional(nullable(object)) }),
   persist: object,

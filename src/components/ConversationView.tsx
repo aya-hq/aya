@@ -484,17 +484,24 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     persistInFlight.current = write;
     return write;
   }, [api, terminal.id]);
-  /** restart: stop the running agent process and resume this conversation in a new one (after changing skills or MCP servers). */
-  const reconnect = async (restart = false) => {
-    if (connecting || (ready && !restart) || busy) return;
-    setConnecting(true); setError(''); setQueueHeld(true);
-    // The old process's events are dropped, so no aya/disconnected will clear what it left waiting or running.
-    if (restart) { setReady(false); setRequests([]); setActivities(interruptActivities); }
+  // A deliberate restart drops the old process's events, including its disconnect.
+  const endSession = (interrupted: boolean) => {
+    setReady(false); setBusy(false); setRequests([]); setQueueHeld(true); setSideQuestion('');
+    if (interrupted) setTurnOutcome('interrupted');
+    setMessages(old => old.map(m => m.progress?.status === 'running' ? { ...m, progress: { ...m.progress, status: 'paused' } } : m));
+    setActivities(interruptActivities);
+  };
+  const reconnect = async () => {
+    if (connecting || switching) return;
+    if (busy && !window.confirm('Stop the current turn and restart the agent session? Your conversation will resume.')) return;
+    flushTextDeltas.current();
+    setConnecting(true); setError('');
+    if (ready) endSession(busy);
     cancelPersist();
     const revision = snapshotRevision.current;
     try {
-      const result = await invoke('reconnect', { view: pendingSnapshot.current, unsafeMode: preset.unsafeMode === true, permissionMode: permissionModeRef.current, promptSuggestions: assist.suggestionsOn });
-      if (restart) setMessages(old => [...old, { id: crypto.randomUUID(), type: 'settings', title: 'Agent session restarted', text: `${agentLabel} restarted and resumed this conversation with its current skills and MCP servers.` }]);
+      const result = await invoke('reconnect', { stopCurrentTurn: busy, view: pendingSnapshot.current, unsafeMode: preset.unsafeMode === true, permissionMode: permissionModeRef.current, promptSuggestions: assist.suggestionsOn });
+      if (ready) setMessages(old => [...old, { id: crypto.randomUUID(), type: 'settings', title: 'Agent session restarted', text: `${agentLabel} restarted and resumed this conversation with its current skills and MCP servers.` }]);
       setAvailableAttachmentIds(new Set(result.attachmentIds));
       setPermissionModeValue(sessionPermissionMode(result)); setModel(str(result.model)); setReady(true); setImportNotice(old => old === 'Interface recovered. Reconnect the agent to continue.' ? '' : old);
       if (revision === snapshotRevision.current) { setSaveStatus('saved'); setSaveError(''); }
@@ -555,7 +562,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       if (event.method === 'turn/started') { turnRevision.current++; turnExplanation.current = ''; setBusy(true); setTurnOutcome(null); setUsageLimit(null); }
       if (event.method === 'turn/completed' && str(obj(p.turn).ayaHead)) setMessages(old => recordClaudeHead(old, str(obj(p.turn).ayaHead)));
       if (event.method === 'turn/completed') { turnRevision.current++; setBusy(false); setRequests(old => old.filter(r => !!str(r.params.subagent))); const turn = obj(p.turn); setActivities(old => old.map(a => a.status === 'inProgress' && !a.background ? { ...a, status: turn.status === 'completed' ? 'completed' : turn.status === 'failed' || turn.error ? 'failed' : 'interrupted' } : a)); if (turn.status !== 'completed') setQueueHeld(true); setTurnOutcome(turn.status === 'interrupted' ? 'interrupted' : turn.status === 'failed' || turn.error ? 'failed' : 'complete'); const limit = turn.status === 'interrupted' ? null : turnUsageLimit(turn, codexLimits.current); setUsageLimit(limit); if (limit) setQueueHeld(true); else if (turn.error) fail(obj(turn.error).message); }
-      if (event.method === 'aya/disconnected') { setReady(false); setBusy(false); setRequests([]); setQueueHeld(true); setSideQuestion(''); setTurnOutcome('interrupted'); setMessages(old => old.map(m => m.progress?.status === 'running' ? { ...m, progress: { ...m.progress, status: 'paused' } } : m)); setActivities(interruptActivities); fail(p.message); }
+      if (event.method === 'aya/disconnected') { endSession(true); fail(p.message); }
       if ((event.method === 'error' && !isUsageLimitError(p)) || event.method === 'aya/notice') fail(p.message || obj(p.error).message);
       if (event.method === 'turn/plan/updated' && Array.isArray(p.plan)) setPlan(p.plan as { step: string; status: string }[]);
       if (event.method === 'item/started' || event.method === 'item/completed') {
@@ -807,7 +814,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     const revision = ['status', 'help', 'btw', 'chrome', 'usage'].includes(name) ? ++sideRevision.current : sideRevision.current;
     if (name === 'resume') { await openHistory(argument); return; }
     if (name === 'new' || name === 'clear') { await switchConversation(); return; }
-    if (name === 'restart') { if (busy) throw Error('Stop the current turn before restarting the agent session.'); await reconnect(true); return; }
+    if (name === 'restart') return reconnect();
     if (name === 'model') {
       if (argument) { const option = models.find(item => item.model === argument || item.displayName.toLowerCase() === argument.toLowerCase()); if (!option) throw Error('Unknown model. Choose an available model below the composer.'); changeModel(option.model); }
       setOptionsOpen(true); return;
@@ -1055,7 +1062,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       </span>
       {!ready && (restored || loadFailed) && <button type="button" disabled={connecting} onClick={() => restored ? void reconnect() : onRetryLoad()}>{connecting ? 'Connecting…' : 'Reconnect'}</button>}
       <ContextMeter usage={assist.usage} />
-      {ready && <button className="aya-gui-icon-button" disabled={busy || switching} aria-label="Restart agent session" title="Restart agent session: reload skills and MCP servers and resume this conversation (/restart)" onClick={() => void reconnect(true)}><span className="aya-gui-icon" aria-hidden="true">restart_alt</span></button>}
+      {ready && <button className="aya-gui-icon-button" type="button" disabled={connecting || switching} aria-label="Restart agent session" title="Restart agent session: reload skills and MCP servers and resume this conversation (/restart)" onClick={() => void reconnect()}><span className="aya-gui-icon" aria-hidden="true">restart_alt</span></button>}
       <button className="aya-gui-icon-button" disabled={!ready || switching} aria-label="Resume a saved conversation" title="Resume a saved conversation" onClick={() => void openHistory().catch(fail)}><span className="aya-gui-icon" aria-hidden="true">history</span></button>
       </>}
     >

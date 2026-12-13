@@ -24,3 +24,20 @@ export async function reloadInProjectsLeftLayout(window: Page) {
   await window.evaluate((k) => localStorage.setItem(k, "projects-left"), LAYOUT_MODE_STORAGE_KEY);
   await window.reload();
 }
+
+export const terminalLayouts = [
+  ["Projects on top", false, "sidebar-terminal"],
+  ["Projects on top", true, "sidebar-terminal"],
+  ["Projects on left", false, "termtab"],
+  ["Stacked", false, "termtab"],
+  ["Project tree", false, "tree-terminal"],
+] as const;
+
+export async function setWindowLayout(window: Page, app: ElectronApplication, layout: typeof terminalLayouts[number][0]) {
+
+  await fireShortcut(app, "open-settings");
+  const settings = window.locator(".aya-modal--settings");
+  await settings.getByRole("button", { name: layout, exact: true }).click();
+  await window.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+}

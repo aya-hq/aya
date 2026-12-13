@@ -514,7 +514,9 @@ export function useProjectActions({
       defaults: { directory: "~/" },
       lockDirectory: false,
       title: "Open project",
-      hint: "Type a project directory. Press Tab to complete paths.",
+      hint: window.aya.cloneGitHub
+        ? "Paste a GitHub URL or enter a directory. Press Tab to complete paths."
+        : "Type a project directory. Press Tab to complete paths.",
     });
   }, [setNewProjectModal]);
 

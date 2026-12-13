@@ -181,6 +181,7 @@ body {
      Attention status lives in the sidebar launcher, so it can never resize
      the terminal viewport. */
   grid-template-rows: 48px 1fr 26px;
+  grid-template-columns: minmax(0, 1fr);
   height: 100vh;
   background: var(--bg);
 }

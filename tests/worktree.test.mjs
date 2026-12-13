@@ -48,7 +48,7 @@ test("grouping follows the live cwd and matches the deepest whole worktree path"
     left: "/home/me/repo",
   });
   assert.deepEqual(groups.map(group => group.terminals.map(terminal => terminal.id)), [
-    ["left", "similar"], ["unreadable"], ["entered"],
+    ["entered"], ["left", "similar"], ["unreadable"],
   ]);
 });
 

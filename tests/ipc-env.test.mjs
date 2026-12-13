@@ -40,8 +40,10 @@ function setup(over = {}) {
 test("registers exactly the env:* channels", () => {
   const { handlers } = setup();
   assert.deepEqual([...handlers.keys()].sort(), [
+    "env:cancel-github-clone",
     "env:clipboard-read",
     "env:clipboard-write",
+    "env:clone-github",
     "env:complete-path",
     "env:create-dir",
     "env:cwd",

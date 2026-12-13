@@ -1,4 +1,13 @@
+import { stripVTControlCharacters } from "node:util";
 import { expect, type Locator, type Page } from "@playwright/test";
+
+/** Bash can disable bracketed paste and return the cursor before command output. */
+export async function expectPtyLine(window: Page, id: string, line: string) {
+  await expect.poll(async () => {
+    const buffer = await window.evaluate(id => window.aya.ptyBuffer(id), id);
+    return stripVTControlCharacters(buffer).split(/[\r\n]+/);
+  }).toContain(line);
+}
 
 /** Wait until the visible pane's shell has drawn something - its prompt - and is
  *  therefore reading input.

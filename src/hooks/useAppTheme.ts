@@ -1,4 +1,5 @@
-import { studioPalette, type StudioAppearance } from "../studio-theme";
+import type { StudioAppearance } from "./useStudioAppearance";
+import { studioPalette } from "../studio-theme";
 import type { AppThemePreference } from "../app-preferences";
 import {
   useCallback,

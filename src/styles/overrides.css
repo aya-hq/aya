@@ -248,13 +248,17 @@
   cursor: pointer;
   font-family: inherit;
 }
-.aya-context-menu-item:hover {
+.aya-context-menu-item:disabled {
+  color: var(--fg-tertiary);
+  cursor: default;
+}
+.aya-context-menu-item:enabled:hover {
   background: var(--bg-tertiary);
 }
 .aya-context-menu-item--danger {
   color: var(--rich-red);
 }
-.aya-context-menu-item--danger:hover {
+.aya-context-menu-item--danger:enabled:hover {
   background: rgba(192, 28, 40, 0.12);
   color: var(--rich-red);
 }
@@ -798,6 +802,15 @@
   box-shadow: var(--shadow-card);
   padding: 20px;
   font-family: var(--font-sans);
+}
+.aya-modal--project {
+  width: min(620px, calc(100vw - 36px));
+}
+.aya-modal--project .aya-modal-input-row .aya-modal-btn { flex: none; }
+.aya-modal--project :is(.aya-modal-hint, .aya-modal-error) { overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .aya-modal--project .aya-modal-input-row { flex-wrap: wrap; }
+  .aya-modal--project .aya-modal-input { flex-basis: 100%; }
 }
 .aya-worktree-dialog {
   width: min(480px, calc(100vw - 36px));

@@ -1,5 +1,5 @@
 import "./styles/studio.css";
-import { useStudioAppearance } from "./studio-theme";
+import { useStudioAppearance } from "./hooks/useStudioAppearance";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sharingPaneIds } from "./agentPreset";
 import { projectBaseCwd } from "./worktree";
@@ -646,6 +646,7 @@ export function App() {
   const {
     launchTerminal,
     closeTerminal,
+    closeOtherTerminals,
     restartPtyHost,
     renameTerminal,
     restartTerminal,
@@ -1365,6 +1366,7 @@ export function App() {
             splitAssignments={splitAssignments}
             onSelect={selectTerminalFromSidebar}
             onClose={closeTerminal}
+            onCloseOthers={closeOtherTerminals}
             onRename={renameTerminal}
             onLaunch={launchTerminal}
             updatePreparing={updatePreparing}
@@ -1450,6 +1452,7 @@ export function App() {
               terminalSummaries={localSummariesEnabled ? terminalSummaries : EMPTY_SUMMARIES}
               onSelectTerminal={selectTerminalFromSidebar}
               onCloseTerminal={closeTerminal}
+              onCloseOthers={closeOtherTerminals}
               onRenameTerminal={renameTerminal}
               onLaunchTerminal={launchTerminal}
             updatePreparing={updatePreparing}

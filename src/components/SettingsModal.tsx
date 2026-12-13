@@ -1,4 +1,4 @@
-import type { StudioAppearance } from "../studio-theme";
+import type { StudioAppearance } from "../hooks/useStudioAppearance";
 import type { AppThemePreference } from "../app-preferences";
 import { useModalFocus } from './useModalFocus';
 import { useCallback, useEffect, useRef, useState } from "react";

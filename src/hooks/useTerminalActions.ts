@@ -39,7 +39,7 @@ interface TerminalActionsOptions {
   setSingleViewByProject: Dispatch<SetStateAction<Record<string, string | null>>>;
   setCloseFocusHold: Dispatch<SetStateAction<{ slug: string; terminalId: string } | null>>;
   appendProjectEvent: (event: Omit<ProjectEvent, "id" | "createdAt"> & { createdAt?: number }) => void;
-  persistProject: (slug: string, nextTerminals: Record<string, TerminalState>) => Promise<void>;
+  persistProject: (slug: string, nextTerminals: Record<string, TerminalState>, options?: { collapseSplit: boolean }) => Promise<void>;
 }
 
 export function useTerminalActions({
@@ -244,70 +244,76 @@ export function useTerminalActions({
     [appendProjectEvent, effectiveCwd, projectsRef, presetsRef, terminalsRef, setTerminals, setAllProjects, setProjects],
   );
 
-  const closeTerminal = useCallback(
-    async (id: string) => {
-      const t = terminalsRef.current[id];
-      if (!t) return;
-      const releaseAttachClose = cancelPendingTerminalAttach(id);
-      const stopping = t.presetId === PRESET_ID_BOARD ? Promise.resolve(null) : stopTerminalForClose(id);
-      // A closed tab plays no team role; a restart keeps it (same tab).
-      void window.aya.teamReleasePane(t.projectSlug, id).catch(() => {});
-      if (typeof window.aya.releaseBoardPane === "function") {
-        void window.aya.releaseBoardPane({ projectSlug: t.projectSlug, paneId: id }).catch(() => {});
-      }
-      // Drop the confirmed-session marker so the id doesn't linger (and can't be
-      // mistaken for a re-mount if the id were ever reused).
-      releaseSpawn(id);
-      delete lastActivityRef.current[id];
-      // Drop the restart-trigger counter too - entries are tiny, but a
-      // long-lived session cycling many tabs would otherwise retain one per
-      // closed id forever (#94).
-      setRestartTriggers((prev) => {
-        if (!(id in prev)) return prev;
-        const next = { ...prev };
-        delete next[id];
-        return next;
-      });
-      // Advance the refs now instead of waiting for the re-render. Closes can
-      // arrive back-to-back - two quick Cmd+W, a script driving the control
-      // socket - and the next one resolves "the active tab" through these refs.
-      // While they still named the tab we just closed, that second close looked
-      // up a terminal that was already gone and silently did nothing.
-      const nextTerminals = { ...terminalsRef.current };
-      delete nextTerminals[id];
-      terminalsRef.current = nextTerminals;
-      if (activeTabByProjectRef.current[t.projectSlug] === id) {
-        const nextActive = nextActiveTerminalId(nextTerminals, t.projectSlug);
-        activeTabByProjectRef.current = {
-          ...activeTabByProjectRef.current,
-          [t.projectSlug]: nextActive,
-        };
-        if (nextActive && activeProjectIdRef.current === t.projectSlug) {
-          setCloseFocusHold({ slug: t.projectSlug, terminalId: nextActive });
+  // Share the PTY and claim lifecycle between single and bulk closes. The
+  // project snapshot is persisted once, even when many sessions are stopped.
+  const closeTabs = useCallback(
+    async (slug: string, tabs: TerminalState[], keepId?: string) => {
+      const ids = new Set(tabs.map(t => t.id));
+      const stopping = tabs.map(async t => {
+        const { id } = t;
+        const releaseAttachClose = cancelPendingTerminalAttach(id);
+        const stopped = t.presetId === PRESET_ID_BOARD ? Promise.resolve(null) : stopTerminalForClose(id);
+        void window.aya.teamReleasePane(slug, id).catch(() => {});
+        if (typeof window.aya.releaseBoardPane === "function") {
+          void window.aya.releaseBoardPane({ projectSlug: slug, paneId: id }).catch(() => {});
         }
-        setActiveTabByProject((p) =>
-          p[t.projectSlug] === id ? { ...p, [t.projectSlug]: nextActive } : p,
-        );
-      }
-      setTerminals((prev) => {
+        releaseSpawn(id);
+        delete lastActivityRef.current[id];
+        const unconfirmed = await stopped.finally(releaseAttachClose);
+        appendProjectEvent({
+          projectSlug: slug,
+          terminalId: id,
+          level: unconfirmed === null ? "info" : "error",
+          title: unconfirmed === null ? `${t.name} closed` : `${t.name} closed. Its process may still be running.`,
+          ...(unconfirmed === null ? {} : { detail: unconfirmed }),
+        });
+      });
+      setRestartTriggers(prev => {
         const next = { ...prev };
-        delete next[id];
+        for (const id of ids) delete next[id];
         return next;
       });
-      const saving = persistProject(t.projectSlug, nextTerminals).catch(error => console.error("Could not save terminal changes", error));
-      const unconfirmed = await stopping;
-      releaseAttachClose();
-      appendProjectEvent({
-        projectSlug: t.projectSlug,
-        terminalId: t.id,
-        level: unconfirmed === null ? "info" : "error",
-        title: unconfirmed === null ? `${t.name} closed` : `${t.name} closed. Its process may still be running.`,
-        ...(unconfirmed === null ? {} : { detail: unconfirmed }),
-      });
-      await saving;
+      // Advance the refs before awaiting so back-to-back Cmd+W sees the survivor.
+      const removeClosed = (prev: Record<string, TerminalState>) => {
+        const next = { ...prev };
+        for (const id of ids) delete next[id];
+        return next;
+      };
+      const nextTerminals = removeClosed(terminalsRef.current);
+      terminalsRef.current = nextTerminals;
+      if (keepId || ids.has(activeTabByProjectRef.current[slug] ?? "")) {
+        const nextActive = keepId ?? nextActiveTerminalId(nextTerminals, slug);
+        activeTabByProjectRef.current = { ...activeTabByProjectRef.current, [slug]: nextActive };
+        if (nextActive && activeProjectIdRef.current === slug) {
+          setCloseFocusHold({ slug, terminalId: nextActive });
+        }
+        setActiveTabByProject(p => keepId || ids.has(p[slug] ?? "") ? { ...p, [slug]: nextActive } : p);
+      }
+      if (keepId) setSingleViewByProject(p => ({ ...p, [slug]: null }));
+      setTerminals(removeClosed);
+      const saving = persistProject(slug, nextTerminals, { collapseSplit: !!keepId })
+        .catch(error => console.error("Could not save terminal changes", error));
+      await Promise.all([...stopping, saving]);
     },
-    [appendProjectEvent, persistProject, terminalsRef, activeTabByProjectRef, activeProjectIdRef, setCloseFocusHold, setActiveTabByProject, setTerminals, lastActivityRef],
+    [appendProjectEvent, persistProject, terminalsRef, activeTabByProjectRef, activeProjectIdRef, setCloseFocusHold, setActiveTabByProject, setSingleViewByProject, setTerminals, lastActivityRef],
   );
+
+  const closeTerminal = useCallback(async (id: string) => {
+    const tab = terminalsRef.current[id];
+    if (tab) await closeTabs(tab.projectSlug, [tab]);
+  }, [closeTabs, terminalsRef]);
+
+  const closeOtherTerminals = useCallback((id: string) => {
+    const keep = terminalsRef.current[id];
+    if (!keep || keep.presetId === PRESET_ID_BOARD) return;
+    const others = Object.values(terminalsRef.current).filter(t =>
+      t.projectSlug === keep.projectSlug && t.id !== id && t.presetId !== PRESET_ID_BOARD);
+    if (!others.length) return;
+    const count = others.length;
+    if (window.confirm(`Close ${count} other terminal${count === 1 ? "" : "s"} in this project and keep “${keep.name}”? Running processes in the other terminals will stop.`)) {
+      void closeTabs(keep.projectSlug, others, id);
+    }
+  }, [closeTabs, terminalsRef]);
 
   // Drop a terminal's agent status overlay once the user attends to it (#34,
   // Part 1). The overlay is an attention signal for terminals you are NOT
@@ -594,6 +600,7 @@ export function useTerminalActions({
   return {
     launchTerminal,
     closeTerminal,
+    closeOtherTerminals,
     restartPtyHost,
     renameTerminal,
     restartTerminal,

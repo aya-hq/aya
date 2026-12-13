@@ -126,6 +126,7 @@ import { listPresets,type AgentKind } from "./presets";
 import { migrateInterfaceTwinPresets } from "./preset-mode-migration";
 import { createPtyDataCoalescer } from "./pty-event-coalescer";
 import { PtyHostClient,waitForExit } from "./pty-host-client";
+import { ownerRecordFromEarlierBoot, readOwnerRecord } from "./pty-owner-registry";
 import { createPtyHostHealth,probeSocketPid } from "./pty-host-health";
 import { liveHostRecordsAsync,reapStaleHostRecords } from "./pty-host-registry";
 import { PTY_HOST_SCRIPT_NAME } from "./pty-host-staleness";
@@ -418,7 +419,7 @@ const windows = createAyaWindows({
     else win.close();
   },
   onWindowClosed: (webContentsId) => forgetRemoteOutputSink(webContentsId),
-  quitting: () => appQuitting,
+  quitting: () => appQuitting || flushingForQuit,
 });
 const { ayaWindows, focusedAyaWindow, eachAyaWindow, createWindow, openNewWindow, createWindowOnce, windowForOpen, isAyaFullScreen, setAyaFullScreen, toggleAyaFullScreen } = windows;
 const { windowSlices, projectStateForWindow } = windowProjects;
@@ -566,6 +567,7 @@ let legacySweepTimer: NodeJS.Timeout | null = null;
 let appQuitting = false;
 let restartingAya = false;
 let reattachSavedTerminals = false;
+const restartOnRestore = new Set<string>();
 const AYA_RESTART_ARG = "--aya-restore-workspace";
 // A round typing at quit holds the quit this long at most for its Enter, while the pty host is still connected.
 const TEAM_QUIT_SETTLE_MS = 2_000;
@@ -574,6 +576,7 @@ let teamsStopped = false;
 let quitConfirmed = false;
 let quitConfirmPending = false;
 /** Conversation panes save on a debounce; a quit first has them save, so the next Aya resumes every conversation. */
+let flushingForQuit = false;
 let guiConversationsFlushedAt = 0;
 const GUI_QUIT_FLUSH_MS = 3_000;
 let ordinaryQuitAnnounced = false;
@@ -770,10 +773,10 @@ function registerIpc(): TeamRunner {
       // Old hosts cannot detach PTYs from SSH. Preserve the previous behavior,
       // but tell the user that closing this terminal will end the session.
     }
-    // On a return to a saved workspace, a missing PTY remains stopped.
+    // Only panes known to have been running before reboot or owner replacement may start again.
     // Explicit New Terminal and Restart requests don't carry attachIfReused.
-    const request = reattachSavedTerminals && spawn.attachIfReused ? { ...spawn, attachOnly: true } : spawn;
-    await ptyHost.spawn(request);
+    const attachOnly = reattachSavedTerminals && spawn.attachIfReused && !restartOnRestore.delete(spawn.ptyId);
+    await ptyHost.spawn(attachOnly ? { ...spawn, attachOnly: true } : spawn);
     void cliAdoption
       .launched({
         terminalId: spawn.ptyId,
@@ -1149,6 +1152,10 @@ app.whenReady().then(async () => {
   // createWindow so a recorded stale host is dead before anything can connect
   // to it; the common-path cost is one `ps -p` fork for the kept host (the
   // system-wide snapshot only runs when a kill actually happens).
+  // The host discards the previous boot's record on its first connection.
+  let previousOwner;
+  try { previousOwner = readOwnerRecord(); }
+  catch { /* Without a verified inventory, only attach to existing sessions. */ }
   let announcedTicket:Awaited<ReturnType<typeof findAuthTransferTicket>>=null;
   try{
     announcedTicket=await findAuthTransferTicket(AYA_HOME);
@@ -1201,9 +1208,15 @@ app.whenReady().then(async () => {
   // socket (2026-10-13) is exactly the one this must catch before the first pane starts another.
   // An authenticated handover keeps the original host and its processes even
   // when the app binary changed between quit and launch.
+  let replacedOwnerId;
   if(keepPlannedHost||keepReplacedBuildHost)keepStaleHost();
   else if (plannedResume === "restored" || ptyHost.hasCompletedOrdinaryQuitHandover) await hostHealth().catch(() => {});
-  else await handleStaleHost();
+  else replacedOwnerId = await handleStaleHost();
+  if (previousOwner && (ownerRecordFromEarlierBoot(previousOwner) || previousOwner.instanceId === replacedOwnerId)) {
+    for (const pane of previousOwner.panes) {
+      if (!pane.exited && !pane.acknowledged) restartOnRestore.add(pane.id);
+    }
+  }
 
   const savedState = await loadWindowState();
   // A prior desktop has saved geometry or pane selections. With a fresh
@@ -1409,11 +1422,16 @@ app.on("before-quit", (event) => {
     }
     return;
   }
+  if (flushingForQuit) { event.preventDefault(); return; }
   // A quit that was later called off flushes again the next time.
   if (Date.now() - guiConversationsFlushedAt > 10_000) {
-    guiConversationsFlushedAt = Date.now();
+    flushingForQuit = true;
     event.preventDefault();
-    void flushGuiConversationsForQuit(GUI_QUIT_FLUSH_MS).catch(() => {}).finally(() => { guiConversationsFlushedAt = Date.now(); app.quit(); });
+    void flushGuiConversationsForQuit(GUI_QUIT_FLUSH_MS).catch(() => {}).finally(() => {
+      flushingForQuit = false;
+      guiConversationsFlushedAt = Date.now();
+      app.quit();
+    });
     return;
   }
   if (agentStatusesPending() || debugLogsPending()) { event.preventDefault(); void Promise.all([flushAgentStatuses(), flushDebugLogs()]).finally(() => app.quit()); return; }

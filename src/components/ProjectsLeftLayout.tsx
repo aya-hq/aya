@@ -1,3 +1,5 @@
+import { useTerminalOrder } from "../hooks/useTerminalOrder";
+import { TerminalContextMenu, TerminalSessionItems } from "./TerminalContextMenu";
 import type { RemoteProjectCreateResult } from "../types";
 import {
   RECENT_MENU_WIDTH_PX,
@@ -19,7 +21,8 @@ import {
 import { groupTerminalsByWorktree, worktreeName } from "../worktree";
 import type { SettingsTab } from "../settings-tabs";
 import { useDragReorder } from "../hooks/useDragReorder";
-import { handleMenuNavigation, handleRovingItemKeyDown, isContextMenuKey, moveItem } from "../keyboard-navigation";
+import { TerminalMoveItems } from "./TerminalMoveItems";
+import { handleRovingItemKeyDown, isContextMenuKey, moveItem } from "../keyboard-navigation";
 import { TerminalStatusDot } from "./TerminalStatusDot";
 import { GrokUsageChip, UsageChip } from "./UsageChip";
 import { LinuxWindowControls, MacWindowControls } from "./WindowControls";
@@ -32,6 +35,8 @@ import { ProjectContextMenu } from "./ProjectContextMenu";
 import { ProjectTree } from "./ProjectTree";
 import { KanbanLauncher } from "./KanbanLauncher";
 import { WorktreeTerminalLauncher } from "./WorktreeTerminalLauncher";
+
+const TERMINAL_ROW = '.aya-termtab-list [role="tab"][data-terminal-id], .aya-tree [role="treeitem"][data-terminal-id]';
 
 // Project rail width bounds (px) for the drag-resize handle.
 const RAIL_MIN_WIDTH_PX = 160;
@@ -80,6 +85,7 @@ interface Props {
   terminalSummaries?: Record<string, string>;
   onSelectTerminal: (id: string) => void;
   onCloseTerminal: (id: string) => void;
+  onCloseOthers: (id: string) => void;
   onRenameTerminal: (id: string, name: string) => void;
   onLaunchTerminal: (preset: Preset, cwd?: string) => void;
   updatePreparing?: boolean;
@@ -154,6 +160,7 @@ function ProjectsLeftLayoutImpl({
   terminalSummaries = {},
   onSelectTerminal,
   onCloseTerminal,
+  onCloseOthers,
   onRenameTerminal,
   onLaunchTerminal,
   updatePreparing = false,
@@ -193,8 +200,7 @@ function ProjectsLeftLayoutImpl({
   const [focusedTerminalId, setFocusedTerminalId] = useState<string | null>(null);
   const pendingRovingProjectFocus = useRef<HTMLElement | null>(null);
   const pendingRovingTerminalFocus = useRef<HTMLElement | null>(null);
-  const visibleTerminals = terminals.filter((t) => t.presetId !== PRESET_ID_BOARD);
-  const boardTab = terminals.find((t) => t.presetId === PRESET_ID_BOARD);
+  const { visibleTerminals, boardTab, reorderVisibleTerminals } = useTerminalOrder(terminals, onReorderTerminals, TERMINAL_ROW);
   const activeProjectRemote = Boolean(projects.find((pr) => pr.slug === activeProjectId)?.remote);
   const rovingProjectSlug = projects.some((project) => project.slug === focusedProjectSlug)
     ? focusedProjectSlug
@@ -259,24 +265,14 @@ function ProjectsLeftLayoutImpl({
   useLayoutEffect(() => {
     if (renamingId) termInputRef.current?.select();
   }, [renamingId]);
-  const reorderVisibleTerminals = useCallback(
-    (orderedVisibleIds: string[]) => {
-      const boardIds = terminals
-        .filter((t) => t.presetId === PRESET_ID_BOARD)
-        .map((t) => t.id);
-      onReorderTerminals([...orderedVisibleIds, ...boardIds]);
-    },
-    [onReorderTerminals, terminals],
-  );
   const {
     dragId,
     dropTarget: termDrop,
     itemHandlers: termDragHandlers,
   } = useDragReorder(stacked ? "y" : "x", visibleTerminals.map((t) => t.id), reorderVisibleTerminals);
-  const [menu, setMenu] = useState<{ x: number; y: number; id: string } | null>(
-    null,
-  );
-  const terminalMenuRef = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<{
+    x: number; y: number; id: string; onRename: (terminal: TerminalState) => void;
+  } | null>(null);
   const terminalMenuOpenerRef = useRef<HTMLElement | null>(null);
   const projectMenuRef = useRef<HTMLDivElement>(null);
   const projectMenuOpenerRef = useRef<HTMLElement | null>(null);
@@ -289,7 +285,6 @@ function ProjectsLeftLayoutImpl({
     windows: Array<{ id: number; activeProject: string | null }>;
   } | null>(null);
   const [focusProjectAfterMove, setFocusProjectAfterMove] = useState<{ slug: string; index: number } | null>(null);
-  const [focusTerminalAfterMove, setFocusTerminalAfterMove] = useState<{ id: string; index: number } | null>(null);
   const [restoreTerminalFocusId, setRestoreTerminalFocusId] = useState<string | null>(null);
   const [restoreProjectFocusSlug, setRestoreProjectFocusSlug] = useState<string | null>(null);
 
@@ -301,19 +296,12 @@ function ProjectsLeftLayoutImpl({
     setFocusProjectAfterMove(null);
   }, [focusProjectAfterMove, projects]);
   useLayoutEffect(() => {
-    if (!focusTerminalAfterMove || visibleTerminals.findIndex((terminal) => terminal.id === focusTerminalAfterMove.id) !== focusTerminalAfterMove.index) return;
-    const id = focusTerminalAfterMove.id;
-    window.requestAnimationFrame(() => [...document.querySelectorAll<HTMLElement>('.aya-termtab-list [role="tab"][data-terminal-id]')]
-      .find((item) => item.dataset.terminalId === id)?.focus());
-    setFocusTerminalAfterMove(null);
-  }, [focusTerminalAfterMove, visibleTerminals]);
-  useLayoutEffect(() => {
     if (menu || !restoreTerminalFocusId) return;
     const id = restoreTerminalFocusId;
     const opener = terminalMenuOpenerRef.current;
     const target = opener?.isConnected && opener.dataset.terminalId === id
       ? opener
-      : [...document.querySelectorAll<HTMLElement>('.aya-termtab-list [role="tab"][data-terminal-id]')]
+      : [...document.querySelectorAll<HTMLElement>(TERMINAL_ROW)]
         .find((item) => item.dataset.terminalId === id);
     target?.focus();
     setRestoreTerminalFocusId(null);
@@ -361,9 +349,7 @@ function ProjectsLeftLayoutImpl({
   useLayoutEffect(() => {
     if (projectMenu) projectMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
   }, [projectMenu]);
-  useLayoutEffect(() => {
-    if (menu) terminalMenuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
-  }, [menu]);
+
 
   useEffect(() => {
     if (!projectMenu) return;
@@ -633,7 +619,7 @@ function ProjectsLeftLayoutImpl({
             e.preventDefault();
             terminalMenuOpenerRef.current = e.currentTarget;
             const rect = e.currentTarget.getBoundingClientRect();
-            setMenu({ x: rect.left, y: rect.bottom, id: t.id });
+            setMenu({ x: rect.left, y: rect.bottom, id: t.id, onRename: startTermRename });
             return;
           }
           handleRovingItemKeyDown(e, (target) => {
@@ -644,7 +630,7 @@ function ProjectsLeftLayoutImpl({
         onContextMenu={(e) => {
           e.preventDefault();
           terminalMenuOpenerRef.current = e.currentTarget;
-          setMenu({ x: e.clientX, y: e.clientY, id: t.id });
+          setMenu({ x: e.clientX, y: e.clientY, id: t.id, onRename: startTermRename });
         }}
         title={`${t.name} — ${terminalCwds[t.id] ?? t.cwd}${summary ? ` · ${summary}` : ""}`}
       >
@@ -867,10 +853,10 @@ function ProjectsLeftLayoutImpl({
                 onRenameTerminal={onRenameTerminal}
                 onRenameProject={onRenameProject}
                 onProjectMenu={openProjectContextMenu}
-                onTerminalMenu={(terminal, opener, x, y) => {
+                onTerminalMenu={(terminal, opener, x, y, onRename) => {
                   if (terminal.projectSlug !== activeProjectId) (onFocusTerminal ?? ((_slug: string, id: string) => onSelectTerminal(id)))(terminal.projectSlug, terminal.id);
                   terminalMenuOpenerRef.current = opener;
-                  setMenu({ x, y, id: terminal.id });
+                  setMenu({ x, y, id: terminal.id, onRename });
                 }}
                 onNewTerminal={(slug, anchor) => {
                   if (slug !== activeProjectId) onSelectProject(slug);
@@ -1084,65 +1070,25 @@ function ProjectsLeftLayoutImpl({
         );
       })()}
       {menu && (
-        <div
-          ref={terminalMenuRef}
-          role="menu"
-          className="aya-context-menu"
-          style={{
-            left: Math.max(8, Math.min(menu.x, window.innerWidth - 200 - 8)),
-            top: Math.max(8, Math.min(menu.y, window.innerHeight - 240 - 8)),
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-          onKeyDown={handleMenuNavigation}
+        <TerminalContextMenu
+          position={menu}
+          terminalId={menu.id}
+          visibleTerminals={visibleTerminals}
+          onCloseOthers={onCloseOthers}
+          onClose={onCloseTerminal}
+          dismiss={closeTerminalMenu}
         >
-          {(() => {
-            const index = visibleTerminals.findIndex((terminal) => terminal.id === menu.id);
-            return <>
-              <button type="button" role="menuitem" tabIndex={-1} disabled={index <= 0} className="aya-context-menu-item" onClick={() => {
-                const id = menu.id;
-                setFocusTerminalAfterMove({ id, index: index - 1 });
-                reorderVisibleTerminals(moveItem(visibleTerminals.map((terminal) => terminal.id), index, -1));
-                closeTerminalMenu(false);
-              }}>Move left</button>
-              <button type="button" role="menuitem" tabIndex={-1} disabled={index < 0 || index >= visibleTerminals.length - 1} className="aya-context-menu-item" onClick={() => {
-                const id = menu.id;
-                setFocusTerminalAfterMove({ id, index: index + 1 });
-                reorderVisibleTerminals(moveItem(visibleTerminals.map((terminal) => terminal.id), index, 1));
-                closeTerminalMenu(false);
-              }}>Move right</button>
-            </>;
-          })()}
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className="aya-context-menu-item"
-            onClick={() => {
-              const terminal = terminals.find((t) => t.id === menu.id);
-              if (terminal) startTermRename(terminal);
-              // The rename input is the next focus target; restoring focus to
-              // the tab here would blur it and commit the unchanged name.
+          <TerminalMoveItems
+            ids={visibleTerminals.map(terminal => terminal.id)}
+            id={menu.id}
+            vertical={stacked}
+            onMove={(ids, index) => {
+              reorderVisibleTerminals(ids, index);
               closeTerminalMenu(false);
             }}
-          >
-            Rename terminal
-          </button>
-          {terminals.find((t) => t.id === menu.id)?.presetId !== PRESET_ID_BOARD && (
-            <button
-              type="button"
-              role="menuitem"
-              tabIndex={-1}
-              className="aya-context-menu-item"
-              disabled={!!terminals.find(t=>t.id===menu.id)?.recoveryBlocked}
-              title={terminals.find(t=>t.id===menu.id)?.recoveryBlocked ? terminals.find(t=>t.id===menu.id)?.disconnectedReason ?? "Terminal host recovery is in progress" : undefined}
-              onClick={() => {
-                onRestartTerminal(menu.id);
-                closeTerminalMenu();
-              }}
-            >
-              Restart terminal{terminals.find(t=>t.id===menu.id)?.recoveryBlocked ? " - host recovering" : ""}
-            </button>
-          )}
+          />
+          <TerminalSessionItems id={menu.id} terminals={terminals}
+            onRename={menu.onRename} onRestart={onRestartTerminal} dismiss={closeTerminalMenu} />
           {/* Split actions are intentionally absent: this layout does not
               support split panes (see App's layoutMode gating). */}
           {onAssignTeamRole && (
@@ -1154,19 +1100,7 @@ function ProjectsLeftLayoutImpl({
               onDone={() => closeTerminalMenu()}
             />
           )}
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            className="aya-context-menu-item aya-context-menu-item--danger"
-            onClick={() => {
-              onCloseTerminal(menu.id);
-              closeTerminalMenu();
-            }}
-          >
-            Close terminal
-          </button>
-        </div>
+        </TerminalContextMenu>
       )}
     </>
   );

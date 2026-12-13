@@ -288,6 +288,11 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       write({ id: 'approve', method: 'item/commandExecution/requestApproval', params: { command: 'echo hello', reason: 'Test approval', availableDecisions: ['accept', 'cancel'] } });
       setTimeout(() => process.exit(0), 1000);
     }
+    else if (prompt === 'long-approval' || prompt === 'long-reason') {
+      const field = prompt === 'long-approval' ? 'command' : 'reason';
+      const lines = Array.from({ length: 100 }, (_, i) => `echo step-${i + 1}`).join('\n');
+      write({ id: 'approve', method: 'item/commandExecution/requestApproval', params: { [field]: lines } });
+    }
     else if (prompt === 'approval') write({ id: 'approve', method: 'item/commandExecution/requestApproval', params: { command: 'echo hello', reason: 'Test approval' } });
     else if (prompt === 'file-approval') {
       // As Codex 0.172 asks: the request names only the file change item, which was announced just before.

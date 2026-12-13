@@ -6,6 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { appendFileSync } from "node:fs";
 import type { BrowserWindow, Clipboard, Dialog, IpcMain, IpcMainInvokeEvent, OpenDialogOptions, Shell } from "electron";
+import { cloneGitHub } from "../github-clone";
 import { expandPath } from "../config";
 import {
   createWorktree,
@@ -83,13 +84,16 @@ export function registerEnvIpc(deps: EnvIpcDeps): void {
   const activeGitDirectories = new WeakMap<object, string>();
   const publishStatusBySender = new WeakMap<object, Map<string, AbortController>>();
   const pendingPublishStatus = new Set<AbortController>();
+  const clones = new Map<IpcMainInvokeEvent["sender"], { controller: AbortController; result: Promise<string | null> }>();
   let shuttingDown = false;
-  const abortPendingPublishStatus = async () => {
+  const abortPendingGitOperations = async () => {
     shuttingDown = true;
     for (const controller of pendingPublishStatus) controller.abort(new Error("Aya is quitting."));
+    for (const { controller } of clones.values()) controller.abort();
+    await Promise.allSettled([...clones.values()].map(({ result }) => result));
     await waitForGitStatusChildren();
   };
-  deps.onBeforeQuit?.(abortPendingPublishStatus, hasPendingPublishChildren);
+  deps.onBeforeQuit?.(abortPendingGitOperations, () => clones.size > 0 || hasPendingPublishChildren());
   const publishStatus = deps.getPublishStatus ?? getPublishStatus;
   const pickPath = async (e: IpcMainInvokeEvent, options: OpenDialogOptions): Promise<string | null> => {
     const win = senderWindow(e);
@@ -98,6 +102,23 @@ export function registerEnvIpc(deps: EnvIpcDeps): void {
     return result.filePaths[0];
   };
 
+  ipcMain.handle("env:clone-github", async (event, url: unknown, parent: unknown) => {
+    const { sender } = event;
+    if (shuttingDown || !senderWindow(event)) throw new Error("This window is no longer available.");
+    if (clones.has(sender)) throw new Error("A clone is already running.");
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const result = cloneGitHub(requireString(url, "repository"), requireString(parent, "parent"), controller.signal);
+    clones.set(sender, { controller, result });
+    sender.once("destroyed", abort);
+    try {
+      return await result;
+    } finally {
+      sender.removeListener("destroyed", abort);
+      clones.delete(sender);
+    }
+  });
+  ipcMain.handle("env:cancel-github-clone", event => clones.get(event.sender)?.controller.abort());
   ipcMain.handle("env:cwd", async () => process.cwd());
   ipcMain.handle("env:home", async () => os.homedir());
   ipcMain.handle("env:expand", async (_e, p: unknown) =>

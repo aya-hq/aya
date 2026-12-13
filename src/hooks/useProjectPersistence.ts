@@ -322,14 +322,14 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
   }, []);
 
   const persistProject = useCallback(
-    (slug: string, nextTerminals: Record<string, TerminalState>): Promise<void> => {
+    (slug: string, nextTerminals: Record<string, TerminalState>, options?: { collapseSplit: boolean }): Promise<void> => {
       const { projectsRef, setAllProjects, setProjects } = initial.current;
       const project = projectsRef.current.find((p) => p.slug === slug);
       if (!project) return Promise.resolve();
       const tabs: WorkingTab[] = Object.values(nextTerminals)
         .filter((t) => t.projectSlug === slug)
         .map((t) => tabFromTerminal(t, projectBaseCwd(project)));
-      const tree = projectSplitTree(project);
+      const tree = options?.collapseSplit ? undefined : projectSplitTree(project);
       const splitTree = tree
         ? compactTree(
             normalizeTreeForTabs(

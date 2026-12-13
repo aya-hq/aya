@@ -22,6 +22,9 @@ for (const layout of ["classic", "stacked"]) {
     await expect(project.locator(first)).toBeVisible();
     await expect(second).toBeVisible();
     await expect.poll(() => window.evaluate(id => window.aya.ptyCwd(id), seeded.tabIds.left)).toBe(seeded.projectDir);
+    await second.click({ button: "right" });
+    await window.getByRole("menuitem", { name: "Move to Start" }).click();
+    await expect(window.locator(rowType).first()).toHaveAttribute("data-terminal-id", seeded.tabIds.right);
     await second.click();
 
     const subdirectory = join(seeded.worktreeDir!, "nested");

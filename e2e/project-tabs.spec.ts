@@ -3,7 +3,7 @@ import { renameInline } from "./helpers/rename";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fireShortcut } from "./helpers/shortcut";
-import { waitForShellReady } from "./helpers/terminal";
+import { expectPtyLine, waitForShellReady } from "./helpers/terminal";
 
 // Project tabs in the classic TopBar: inline rename (double-click) and close.
 // Terminal rename was covered; project rename/close were not.
@@ -79,6 +79,6 @@ test("a terminal closes and a new shell has a TTY while the old kill is unanswer
   const id = (await tabs()).find(id => id !== "tab-right")!;
   await expect.poll(() => window.evaluate(id => window.aya.ptyBuffer(id), id)).not.toBe("");
   await window.evaluate(id => window.aya.ptyWrite(id, "test -t 0 && printf 'FRESH_TTY\\n' > /dev/tty\r"), id);
-  await expect.poll(() => window.evaluate(id => window.aya.ptyBuffer(id), id)).toContain("\r\nFRESH_TTY\r\n");
+  await expectPtyLine(window, id, "FRESH_TTY");
   await expect.poll(() => JSON.parse(readFileSync(join(seeded.ayaHome, "projects", "e2e-proj.json"), "utf8")).tabs.map((tab: {id:string}) => tab.id)).toEqual(["tab-right", id]);
 });

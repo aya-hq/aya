@@ -1,4 +1,5 @@
-import { studioBases, studioPresets, type StudioAppearance } from "../../studio-theme";
+import type { StudioAppearance } from "../../hooks/useStudioAppearance";
+import { studioBases, studioPresets } from "../../studio-theme";
 import type { AppThemePreference } from "../../app-preferences";
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction, type RefObject } from "react";
 import { PRESET_ID_SHELL } from "../../preset-ids";
