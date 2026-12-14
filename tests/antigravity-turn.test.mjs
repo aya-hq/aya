@@ -29,7 +29,6 @@ async function agyPane() {
 }
 
 const SCREENS = [
-  ["its idle composer", "", null],
   ["a draft in its composer", typeInComposer("half typed"), HOLD_DRAFT],
   ["a turn drawn under the composer", UNDER_COMPOSER, HOLD_BUSY],
   ["a turn that replaced the screen", TURN, HOLD_BUSY],

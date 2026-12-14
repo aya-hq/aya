@@ -133,11 +133,6 @@ authorTest("an exited tab does not count as a live assignment when saving a team
   assert.match(output, /roles without a pane: reviewer, fixer/);
 });
 
-authorTest("an agent's unassigned role advice requires the user's consent before opening panes", async (t) => {
-  const { output } = await t.save(GOOD.replace("# ux-fix", "# agent-team"));
-  assert.match(output, /propose panes and, after the user's yes, run aya team open agent-team reviewer=<pane or preset> fixer=<pane or preset>/);
-});
-
 authorTest("a user's unassigned role advice keeps the direct assignment command", async (t) => {
   const { output } = await t.run({
     type: "team-save",

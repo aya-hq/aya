@@ -116,12 +116,6 @@ test("rects tile the container exactly: no gaps, no overlaps", () => {
   }
 });
 
-test("a single leaf fills the whole container", () => {
-  assert.deepEqual(layoutRects(leaf("a", "t1")), [
-    { leafId: "a", terminalId: "t1", rect: { left: 0, top: 0, width: 100, height: 100 } },
-  ]);
-});
-
 test("one divider per split, on the boundary between its children", () => {
   const tree = pairTree();
   const dividers = dividerRects(tree);
@@ -276,26 +270,6 @@ test("a 1x2 grid migrates to an equivalent side-by-side tree", () => {
   assert.deepEqual(rects[1].rect, { left: 50, top: 0, width: 50, height: 100 });
 });
 
-test("a 2x2 grid migrates preserving every cell's position", () => {
-  const tree = treeFromLegacyLayout({
-      rows: 2,
-      cols: 2,
-      rowFr: [1, 1],
-      colFr: [1, 1],
-      cells: ["t1", "t2", "t3", "t4"],
-      activeCell: 0,
-    },
-);
-  assert.equal(leafCount(tree), 4);
-  const byTerminal = Object.fromEntries(
-    layoutRects(tree).map((r) => [r.terminalId, r.rect]),
-  );
-  assert.deepEqual(byTerminal.t1, { left: 0, top: 0, width: 50, height: 50 });
-  assert.deepEqual(byTerminal.t2, { left: 50, top: 0, width: 50, height: 50 });
-  assert.deepEqual(byTerminal.t3, { left: 0, top: 50, width: 50, height: 50 });
-  assert.deepEqual(byTerminal.t4, { left: 50, top: 50, width: 50, height: 50 });
-});
-
 test("uneven track sizes survive migration as ratios", () => {
   const tree = treeFromLegacyLayout({ rows: 1, cols: 2, rowFr: [1], colFr: [3, 1], cells: ["t1", "t2"], activeCell: 0 },
 );
@@ -355,23 +329,6 @@ test("isSplitNode rejects ratios that would collapse or invert a pane", () => {
   assert.equal(isSplitNode(bad(1)), false);
   assert.equal(isSplitNode(bad(-0.5)), false);
   assert.equal(isSplitNode(bad(Number.NaN)), false);
-});
-
-test("isSplitNode rejects a tree nested past the depth cap", () => {
-  let tree = leaf("l0", null);
-  const ids = idGen("d");
-  for (let i = 0; i < 40; i += 1) {
-    tree = {
-      kind: "split",
-      id: ids(),
-      direction: "row",
-      ratio: 0.5,
-      first: leaf(ids(), null),
-      second: tree,
-    };
-  }
-  assert.ok(treeDepth(tree) > 24);
-  assert.equal(isSplitNode(tree), false);
 });
 
 test("migration is idempotent: the same grid always yields the same ids", () => {

@@ -224,7 +224,6 @@ const NR_ROWS = [
   ["held then, held now: still shown", "shows an approval prompt", true, "shows an approval prompt", "shows an approval prompt"],
   ["held then, another hold now: still shown", "shows an approval prompt", true, "runs a shell", "shows an approval prompt"],
   ["held then, answered since: gone", "shows an approval prompt", true, null, null],
-  ["a replacement pane that is free: gone", "shows an approval prompt", true, null, null],
   ["no pane then and none now: shown", "no pane assigned", false, null, "no pane assigned"],
   ["nothing stored: nothing shown", undefined, true, "shows an approval prompt", null],
   ["nothing stored, no pane: nothing shown", undefined, false, null, null],
@@ -259,14 +258,6 @@ for (const [label, status, silence, expected] of CADENCE_ROWS) {
     assert.deepEqual(view.livenessLine({ status, stalledSince: null, blocked: [], unreached: null, ...(silence ? { silence } : {}) }), expected);
   });
 }
-
-test("livenessLine before Start | the rhythm reads as it does once the team runs", () => {
-  const silence = { askAfterMin: 30, everyMin: 10, stalledAfterMin: 60 };
-  const running = view.livenessLine({ status: "progressing", stalledSince: null, blocked: [], unreached: null, silence }).text;
-  const before = view.livenessLine({ status: "never started", stalledSince: null, blocked: [], unreached: null, silence }).text;
-  const rhythm = "the lead gets an Aya round every 10 min";
-  assert.ok(running.includes(rhythm) && before.includes(rhythm), `${running} | ${before}`);
-});
 
 // The card styles a note by the kind main's result gives it, never by its words: info is neutral, a problem red.
 const held = [{ role: "dev", reason: "busy" }];

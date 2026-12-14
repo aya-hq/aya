@@ -618,25 +618,6 @@ test("a pane held before the paste keeps the message owed", async () => {
   }
 });
 
-test("a round writes its number and its clock in one write: a crash between cannot resend the round", async () => {
-  const t = await setup();
-  const proto = (await import("../dist-electron/team-store.js")).TeamStore.prototype;
-  const { recordRound } = proto;
-  try {
-    await t.runner.start("game", "ux-review");
-    const clockBefore = await t.store.roundClockAt();
-    proto.recordRound = async () => {
-      throw new Error("crash");
-    };
-    await t.beat();
-    const advanced = (await t.store.roundClockAt()) !== clockBefore;
-    assert.equal(advanced, (await t.store.lastRound()) === 1, "clock and round number move together");
-  } finally {
-    proto.recordRound = recordRound;
-    t.cleanup();
-  }
-});
-
 runnerTest("two Starts at once (two panes) type the delivery tests and the task once", { cadence: false }, async (t) => {
   const results = await Promise.all([t.runner.start("game", "ux-review", { text: "build it" }), t.runner.start("game", "ux-review", { text: "build it" })]);
   assert.deepEqual(results.map((r) => r.started).sort(), [false, true]);

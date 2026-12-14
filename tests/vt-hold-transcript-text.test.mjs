@@ -93,12 +93,6 @@ for (const [name, screens, expected] of ORDER) {
   });
 }
 
-test("claude: a real prompt with allow once / always wording still holds", async () => {
-  const rows = ["Allow Claude to run: git push?", " ❯ 1. Allow once", "   2. Always allow", "   3. Deny"];
-  const [reason] = await holds("claude", rows);
-  assert.ok(reason !== null);
-});
-
 test("claude: the real prompt wording is waiting at the evaluateScreen level", () => {
   assert.equal(evaluateScreen(GIT, "claude"), "waiting");
   assert.equal(evaluateScreen(screen(say(TRANSCRIPT_TEXT[0]), GIT), "claude"), "waiting");

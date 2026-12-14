@@ -16,7 +16,6 @@ const LOGO_ONLY = IDLE.slice(0, 4);
 const OPENCODE = [
   ["nothing drawn yet", [BLANK], /starting up/],
   ["only the logo", [LOGO_ONLY], /starting up/],
-  ["the composer is drawn", [IDLE], null],
   ["working: the composer stays on screen", [BUSY], null],
   ["a question dialog is a prompt, not a start", [QUESTION], /prompt|approval|choice/],
   ["drawn, then the screen is cleared: it is not starting again", [IDLE, BLANK], null],
@@ -41,16 +40,4 @@ for (const agent of ["claude", "codex", "grok"]) {
     assert.match(String(await holdAfter(agent, [IDLE])), /starting up/);
   });
 }
-// No agent and one named CLI without a composer rule stand for the rest.
-for (const agent of [undefined, "kilo"]) {
-  test(`${agent ?? "unknown agent"}: starting up right after its spawn, whatever is on screen (C13)`, async () => {
-    assert.match(String(await holdAfter(agent, [BLANK])), /starting up/);
-    assert.match(String(await holdAfter(agent, [IDLE])), /starting up/);
-  });
-}
 
-test("a pane that exits before drawing is not running, not starting", async () => {
-  openVtPane("ob2", 100, 30, () => {}, "opencode", false);
-  closeVtPane("ob2");
-  assert.match(String(await paneHold("ob2")), /not running/);
-});

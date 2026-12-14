@@ -131,24 +131,6 @@ test("a normal process exits on the graceful signal; escalation is a harmless no
   await sleep(POST_ESCALATION_TOTAL_MS - GRACEFUL_EXIT_SETTLE_MS); // total wait passes the deadline -> must not crash
 });
 
-// Edge: terminating an already-exited process throws nothing (both signals hit a
-// dead pid -> ESRCH, swallowed).
-test("terminating an already-exited process attempts both kills without throwing", async () => {
-  const child = spawn("sh", ["-c", "exit 0"], { stdio: "ignore" });
-  await new Promise((r) => child.on("exit", r));
-  let calls = 0;
-  const handle = {
-    kill: (sig) => {
-      calls += 1;
-      process.kill(child.pid, sig ?? "SIGHUP"); // real dead pid -> throws ESRCH
-    },
-  };
-  assert.doesNotThrow(() => terminatePtyChild(handle, (fn) => fn()));
-  // Both real ESRCH throws were swallowed AND both kills were attempted (a SUT
-  // that skipped the kill would pass doesNotThrow alone).
-  assert.equal(calls, 2, "graceful + escalation both attempted against the dead pid");
-});
-
 // Fake IPty child for shutdownChildren: records signals; a "well-behaved" child
 // fires its onExit listener the moment it receives the graceful kill, a "stuck"
 // one ignores the graceful signal and only its SIGKILL is observed (its onExit

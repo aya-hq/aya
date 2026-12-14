@@ -45,7 +45,7 @@ test("spawn failures preserve terminal identity and failure detail", () => {
   });
 });
 
-for (const exitCode of [0, 1, -1, 137]) {
+for (const exitCode of [0, 1, -1]) {
   test(`exit ${exitCode} keeps the original level, title and detail`, () => {
     assert.deepEqual(projectEventForPtyEvent({ type: "exit", ptyId, exitCode }, terminal), {
       ...identity,

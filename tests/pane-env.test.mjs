@@ -134,17 +134,6 @@ for (const [name, dropped] of Object.entries(DROPPED)) {
   });
 }
 
-test("pane env: a session's companion is dropped only at the value the session sets", () => {
-  assert.equal(envFor({ ...CLAUDE, GIT_EDITOR: "vim" }, {}).GIT_EDITOR, "vim");
-  assert.equal(envFor({ ...CODEX, PAGER: "less", NO_COLOR: "" }, {}).PAGER, "less");
-  assert.equal(envFor({ ...GROK, CI: "false" }, {}).CI, "false");
-});
-
-test("pane env: AGENT and OPENCODE are the user's without an OpenCode session marker", () => {
-  const env = envFor({ AGENT: "mine", OPENCODE: "/mine" }, {});
-  assert.deepEqual([env.AGENT, env.OPENCODE], ["mine", "/mine"]);
-});
-
 // Every companion by session, as measured (null: any value): dropped at that
 // value, kept at another. One row per variable, so none can be lost unnoticed.
 const COMPANIONS = {

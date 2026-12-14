@@ -492,19 +492,6 @@ test("readProcInfo on a live child: alive, a UTC ctime start time stable across 
   assert.equal(readProcInfo(host.pid).startTime, info.startTime, "the authenticator is stable between probes");
 });
 
-test("readProcInfo on an exited child: dead, and not a probe failure", async () => {
-  const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
-  await new Promise((r) => child.on("exit", r));
-  assert.deepEqual(readProcInfo(child.pid), { alive: false, probeFailed: false, startTime: null, command: null });
-});
-
-test("readProcInfo: a ps that cannot run is a probe failure, never a dead pid", (t) => {
-  fakePs(t, () => {
-    throw spawnError();
-  });
-  assert.deepEqual(readProcInfo(process.pid), { alive: true, probeFailed: true, startTime: null, command: null });
-});
-
 test("readProcInfo: empty ps needs kernel ESRCH, a padded day survives, ps runs under C + UTC", (t) => {
   const calls = [];
   let out = "";

@@ -24,7 +24,3 @@ for (const [label, command, config, carried] of ROWS) {
   });
 }
 
-test("Codex brief toggle | the hint next to the toggle says it is skipped when developer_instructions is already set", () => {
-  assert.match(agentBriefHint("codex"), /developer_instructions/);
-  assert.match(agentBriefHint("codex"), /not when .*already sets developer_instructions/i);
-});

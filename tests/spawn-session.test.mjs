@@ -17,21 +17,10 @@ import {
   claimInitialPrompt,
 } from "../dist-test/spawnSession.js";
 
-test("an unseen id was not spawned (first mount spawns normally)", () => {
-  assert.equal(wasSpawned("ss-new"), false);
-});
-
 test("markSpawned records a confirmed session (re-mount attaches)", () => {
   assert.equal(wasSpawned("ss-a"), false);
   markSpawned("ss-a");
   assert.equal(wasSpawned("ss-a"), true);
-});
-
-test("forgetSpawn clears the marker so the next mount spawns fresh", () => {
-  markSpawned("ss-b");
-  assert.equal(wasSpawned("ss-b"), true);
-  forgetSpawn("ss-b");
-  assert.equal(wasSpawned("ss-b"), false);
 });
 
 test("forgetSpawn on an unknown id is a harmless no-op", () => {

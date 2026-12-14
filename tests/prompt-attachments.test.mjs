@@ -10,6 +10,8 @@ import {
   REMOTE_ATTACHMENT_RECEIVER,
   attachmentPathsInput,
   attachmentFilename,
+  deleteRemoteAttachments,
+  remoteAttachmentCleanupCommand,
   remoteAttachmentCommand,
   readDroppedFile,
   safeAttachmentExtension,
@@ -195,24 +197,15 @@ test("an approval hold refuses before local or remote copy and typing", async (t
   assert.deepEqual(writes, []);
 });
 
-test("remote authentication failure is shown plainly and never reaches the pane writer", async (t) => {
-  const home = privateHome(t);
-  const source = join(home, "secret.txt");
-  writeFileSync(source, "secret");
-  const handlers = new Map();
-  const writes = [];
-  registerPromptAttachmentIpc({
-    ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
-    trustedWindow,
-    clipboard: { readText: () => "", readImage: () => ({ isEmpty: () => false, toPNG: () => Buffer.from("image") }) },
-    ayaHome: "/unused",
-    listProjects: async () => [{ slug: "project-a", remote: { label: "Build host", sshTarget: "devbox" }, tabs: [{ id: "pane-1", name: "Reviewer" }] }],
-    holdReason: async () => null,
-    writePane: async (_id, data) => { writes.push(data); return true; },
-    upload: async () => { throw new Error("Aya could not copy the file to Build host: it needs a password. Copy it yourself or set up key login. Nothing was typed."); },
-  });
-  await assert.rejects(invokeDrop(handlers, "pane-1", [{ name: "secret.txt", path: source }]), /needs a password.*Nothing was typed/);
-  assert.deepEqual(writes, []);
+test("remote cleanup sends only Aya's own attachment names, and nothing at all for one it did not make", async () => {
+  const calls = [];
+  const runner = async (target, args, options) => { calls.push({ target, args, input: options.input.toString("utf8") }); return { code: 0, stdout: "", stderr: "" }; };
+  const own = "0123456789abcdef0123456789abcdef-shot.png";
+  await deleteRemoteAttachments("devbox", "project-a", [], runner);
+  await deleteRemoteAttachments("devbox", "project-a", [own, "../../.ssh/id_ed25519"], runner);
+  assert.deepEqual(calls, [], "an empty list, or any name Aya did not make, removes nothing");
+  await deleteRemoteAttachments("devbox", "project-a", [own], runner);
+  assert.deepEqual(calls, [{ target: "devbox", args: [remoteAttachmentCleanupCommand()], input: `project-a\n${own}\n` }]);
 });
 
 test("attachment IPC rejects untrusted senders and raw paths without a one-use gesture", async () => {

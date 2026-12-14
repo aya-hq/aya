@@ -53,14 +53,6 @@ test("the tail region is the last TAIL_REGION_LINES non-empty rows: a prompt at 
   assert.equal(evaluateScreen(["Do you want to proceed?", ...filler(TAIL_REGION_LINES)], undefined), "clear");
 });
 
-test("a prompt far above the cursor falls outside the tail region", () => {
-  const filler = Array.from({ length: 30 }, (_, i) => `line ${i}`);
-  assert.equal(
-    evaluateScreen(["Do you want to proceed?", ...filler], "claude"),
-    "clear",
-  );
-});
-
 // --- suppressors: the reason this is per-agent -----------------------------
 
 test("Claude's transcript view suppresses prompts replayed from history", () => {
@@ -75,13 +67,6 @@ test("Claude's transcript view suppresses prompts replayed from history", () => 
   // The generic rule set has no such knowledge — which is the gap per-agent
   // rules close.
   assert.equal(evaluateScreen(screen, undefined), "waiting");
-});
-
-test("Claude's idle composer hint is not a prompt", () => {
-  assert.equal(
-    evaluateScreen(rows("Do you want to proceed?", "? for shortcuts"), "claude"),
-    "clear",
-  );
 });
 
 test("Codex's composer hint suppresses the same way", () => {

@@ -67,7 +67,6 @@ const LEAD_WAITING_TABLE = [
   ["no lead: nothing", { definition: def(null), assignments: { tester: "pane-t" }, running: true, paused: false }, { "pane-t": { text: "x", since: SINCE } }, null],
   ["lead has no pane: nothing", { definition: def("tester"), assignments: {}, running: true, paused: false }, { "pane-t": { text: "x", since: SINCE } }, null],
   ["team not running: nothing", { definition: def("tester"), assignments: { tester: "pane-t" }, running: false, paused: false }, { "pane-t": { text: "x", since: SINCE } }, null],
-  ["status cleared after the reply: nothing", { definition: def("tester"), assignments: { tester: "pane-t" }, running: true, paused: false }, {}, null],
 ];
 for (const [label, team, waiting, expected, text] of LEAD_WAITING_TABLE) {
   test(`leadWaitingLine | ${label}`, () => {

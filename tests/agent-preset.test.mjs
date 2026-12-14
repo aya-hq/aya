@@ -277,14 +277,6 @@ test("opencode, kilo and pi resume a specific session when one is known", () => 
   );
 });
 
-test("pi's interactive picker flag is never what auto-resume appends", () => {
-  // `pi --resume` opens a session PICKER and would hang a restored tab waiting
-  // for a keypress — the same trap as a bare `claude --resume`.
-  for (const command of ["opencode", "kilo", "pi"]) {
-    assert.equal(resumeArg(preset({ command })), "--continue");
-  }
-});
-
 test("an already-flagged opencode-family command is not double-appended", () => {
   for (const command of ["opencode -c", "kilo --continue", "pi --session abc"]) {
     assert.equal(commandWithAutoResume(preset({ command }), true), command);

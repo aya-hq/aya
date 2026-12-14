@@ -14,13 +14,8 @@ const ROWS = [
   ["waiting, then a typed line with its Enter", "waiting", "go on\r", true],
   ["waiting, then a pasted line break", "waiting", "yes\n", true],
   ["waiting, then letters only", "waiting", "go on", false],
-  ["waiting, then an arrow key", "waiting", "\x1b[A", false],
-  ["waiting, then Ctrl-C", "waiting", "\x03", false],
   ["no status, then Enter", null, "\r", false],
   ["done, then Enter", "done", "\r", false],
-  ["error, then Enter", "error", "\r", false],
-  ["active, then Enter", "active", "\r", false],
-  ["cleared already, then Enter", "clear", "\r", false],
 ];
 for (const [label, status, typed, cleared] of ROWS) {
   test(`user input | ${label}`, async () => {

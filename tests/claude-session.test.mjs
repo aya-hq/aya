@@ -112,6 +112,7 @@ test("a restore resuming a conversation Claude no longer has starts a new one un
     assert.equal(await withLiveClaudeResume(`claude --model opus --resume=${id}`, dir, "/p"), `claude --model opus --session-id ${id}`);
     mkdirSync(join(dir, "projects", "-p"), { recursive: true });
     writeFileSync(join(dir, "projects", "-p", `${id}.jsonl`), "{}\n");
+    assert.equal(await withLiveClaudeResume("claude --resume 9d68f35b-86f8-4c2a-96e8-7576d2db1a51", dir, "/p"), "claude --session-id 9d68f35b-86f8-4c2a-96e8-7576d2db1a51", "another conversation's transcript is not this one's");
     assert.equal(await withLiveClaudeResume(`claude --resume ${id}`, dir, "/p"), `claude --resume ${id}`);
     assert.equal(await withLiveClaudeResume("claude --continue", dir, "/p"), "claude --continue");
     assert.equal(await withLiveClaudeResume("claude", dir, "/p"), "claude");

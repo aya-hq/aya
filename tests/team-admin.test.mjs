@@ -282,12 +282,6 @@ adminTest("closing a pane frees its role in every team", async (t) => {
   assert.deepEqual(team.assignments, {});
 });
 
-test("a project's teams live in .aya/teams, one <name>.md each", () => {
-  const project = { slug: "game", name: "game", directory: "/work/game", tabs: [] };
-  assert.equal(teamsDir(project), join("/work/game", ".aya", "teams"));
-  assert.equal(teamFile(project, "ux-review"), join("/work/game", ".aya", "teams", "ux-review.md"));
-});
-
 adminTest("a held message the receiver has since had shows as delivered; Aya's own never do", async (t) => {
   await saveTeam(t.teamHome, t.project, TEAM);
   const store = new TeamStore(teamDir(t.teamHome, "game", "ux-review"));

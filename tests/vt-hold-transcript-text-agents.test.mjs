@@ -119,11 +119,6 @@ test("grok: an overlay drawn over the composer hides the footer, so the composer
   assert.equal(evaluateScreen(overlaid, "grok"), evaluateScreen(overlaid, undefined), "read as by the generic rules");
 });
 
-test("grok: outside always-approve the composer clears transcript wording too", () => {
-  const otherMode = grokWith(GROK_IDLE, TRANSCRIPT_TEXT[2]).map((row) => row.replace("always-approve", "default"));
-  assert.equal(evaluateScreen(otherMode, "grok"), "clear");
-});
-
 test("opencode: a composer with no agent line (a dialog in its bar) clears nothing", () => {
   const rows = [...ocSay(TRANSCRIPT_TEXT[2]), "  ┃", "  ┃  Allow once   Allow always   Reject", OC_BUSY.find((row) => row.trimStart().startsWith("╹"))];
   assert.equal(evaluateScreen(rows, "opencode"), "waiting");

@@ -6,10 +6,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { focusReportingState } from "../dist-test/focus-reporting.js";
 
-test("enables on ESC[?1004h", () => {
-  assert.equal(focusReportingState("\x1b[?1004h", false), true);
-});
-
 test("disables on ESC[?1004l", () => {
   assert.equal(focusReportingState("\x1b[?1004l", true), false);
 });

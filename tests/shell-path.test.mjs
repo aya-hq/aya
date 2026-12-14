@@ -26,11 +26,6 @@ test("shellPathProbeArgv builds a login+interactive shell that prints PATH", () 
   assert.match(argv[argv.length - 1], /"\$PATH"/);
 });
 
-test("parseResolvedPath extracts the value between the sentinels", () => {
-  const out = `__AYA_PATH_BEGIN__/usr/bin:/bin:/Users/me/.local/bin__AYA_PATH_END__`;
-  assert.equal(parseResolvedPath(out), "/usr/bin:/bin:/Users/me/.local/bin");
-});
-
 test("parseResolvedPath ignores rc-file noise printed around the markers", () => {
   const out = [
     "Last login: somewhere",

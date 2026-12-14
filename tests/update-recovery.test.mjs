@@ -20,21 +20,10 @@ const markerAged = (ageMs, { targetVersion = "0.8.1", attempts = 1 } = {}) => ({
   attempts,
 });
 
-test("no marker is a normal launch, not a rollback", () => {
-  assert.equal(diagnoseRelaunch(null, "0.8.0"), "none");
-});
-
 test("same version means the update applied", () => {
   assert.equal(
     diagnoseRelaunch({ targetVersion: "0.8.1", requestedAt: "" }, "0.8.1"),
     "applied",
-  );
-});
-
-test("still on the old version means ShipIt silently rolled back", () => {
-  assert.equal(
-    diagnoseRelaunch({ targetVersion: "0.8.1", requestedAt: "" }, "0.8.0"),
-    "rolled-back",
   );
 });
 

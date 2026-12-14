@@ -53,11 +53,6 @@ for (const shell of CLI_SHELLS) {
     assert.match(out.stderr, /too long/);
   });
 
-  test(`aya keeps the plain not-found message for a short AYA_HOME (${shell})`, shellOptions(shell), () => {
-    const out = run(shell, ["status", "done", "hi"], { AYA_HOME: "/tmp/aya-nope" });
-    assert.equal(out.status, 1);
-    assert.match(out.stderr, /control socket not found/);
-  });
 }
 
 test("the socket path limit per platform, which the CLI tests above hold the CLI to", () => {

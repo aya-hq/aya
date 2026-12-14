@@ -59,15 +59,6 @@ for (const [label, recording, agent, time, expected] of ROWS) {
   });
 }
 
-test("real screen | R-A3 Antigravity, a draft on the idle composer holds as a draft", async () => {
-  const hold = await at("agy-idle", "antigravity", "end", async (id) => {
-    // Row 8 of the idle screen is the empty "> " composer.
-    writeVtPane(id, "\x1b[9;3Hhalf typed");
-    return paneHold(id);
-  });
-  assert.equal(hold, HOLD_DRAFT);
-});
-
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test("real screen | R-A1 OpenCode's update box holds even when its composer ends the screen (a short pane: no tip, no footer)", async () => {

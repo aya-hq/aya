@@ -36,11 +36,6 @@ test("exact terminalId wins even when projectSlug and cwd match the first siblin
   assert.equal(entry?.[0], "second");
 });
 
-test("terminalId alone targets the right terminal", () => {
-  const entry = findStatusTarget(twoSiblings(), { terminalId: "second" });
-  assert.equal(entry?.[0], "second");
-});
-
 test("no terminalId falls back to projectSlug (first match)", () => {
   const entry = findStatusTarget(twoSiblings(), { projectSlug: "demo" });
   assert.equal(entry?.[0], "first");

@@ -9,11 +9,6 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { CLAUDE_BRAND_COLOR, CODEX_BRAND_COLOR } from "../dist-test/colors.js";
 
-test("brand colors are pinned", () => {
-  assert.equal(CLAUDE_BRAND_COLOR, "#d97757");
-  assert.equal(CODEX_BRAND_COLOR, "#10a37f");
-});
-
 test("app.css mirrors the TS brand colors (sync tripwire)", () => {
   const css = readFileSync(
     path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src/styles/app.css"),

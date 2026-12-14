@@ -71,7 +71,6 @@ the default account started from a `claude_chris` session inherits that config d
 
 ## Specs
 
-- `smoke.spec.ts` - app boots, hydrates the seeded split, renders two panes.
 - `focus.spec.ts` - clicking a split pane activates it and moves keyboard focus
   into its terminal in a single click (guards the focus-switch / click-twice
   class of bug).

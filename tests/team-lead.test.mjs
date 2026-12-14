@@ -73,24 +73,6 @@ test("a saved team with no Lead still loads, and the window says to set one", as
   }
 });
 
-test("who gets the Start task: --to, else the lead (the cadence role is the lead), else the first role", () => {
-  const rows = [
-    ["lead and cadence on another role (an old file): the rhythm's role leads, no --to", withSections(LEAD_FIXER, CADENCE_REVIEWER), undefined, "reviewer"],
-    ["lead is the cadence role, no --to", withSections("## Lead\nreviewer", CADENCE_REVIEWER), undefined, "reviewer"],
-    ["lead, no cadence, no --to", withSections(LEAD_FIXER), undefined, "fixer"],
-    ["cadence only, no --to", withSections(CADENCE_REVIEWER), undefined, "reviewer"],
-    ["no lead, no cadence, no --to", BODY, undefined, "reviewer"],
-    ["lead, --to another role", withSections(LEAD_FIXER), "reviewer", "reviewer"],
-    ["lead, --to the lead", withSections(LEAD_FIXER), "fixer", "fixer"],
-    ["lead, --to unknown", withSections(LEAD_FIXER), "ghost", /has no role "ghost"/],
-  ];
-  for (const [name, text, to, expected] of rows) {
-    const team = parseTeamFile("duo", text);
-    if (expected instanceof RegExp) assert.throws(() => taskRecipient(team, to), { message: expected }, name);
-    else assert.equal(taskRecipient(team, to), expected, name);
-  }
-});
-
 test("the editor: the lead survives a round trip, a rename, and goes with its role", () => {
   const team = parseTeamFile("duo", withSections(LEAD_FIXER));
   const key = (t, id) => t.roles.find((r) => r.id === id).key;

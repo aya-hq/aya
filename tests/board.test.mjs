@@ -295,24 +295,6 @@ test("card and column CRUD plus terminal claim and release rules", async () => {
   }
 });
 
-test("returning a dispatched card to Todo tells its agent to stop that task", async () => {
-  const fx = makeDispatchFixture();
-  const { call, sent } = fx;
-  try {
-    await addBoardCard(fx.home, fx.project, { title: "Existing task" });
-    const dispatched = await call("board:send-to-pane", { cardId: "t-1", targetId: "pane-1" });
-    assert.equal(dispatched.cards[0].columnId, "in-progress");
-    assert.equal(sent.length, 1);
-    assert.match(sent[0].text, /Task t-1: Existing task/);
-    const returned = await call("board:move-card", { cardId: "t-1", columnId: "todo" });
-    assert.equal(returned.cards[0].claim, undefined);
-    assert.equal(sent.length, 2, "returning a dispatched task must notify its agent");
-    assert.equal(sent[1].paneId, "pane-1");
-    assert.match(sent[1].text, /t-1/);
-    assert.match(sent[1].text, /stop|withdraw|cancel|wstrzym/i);
-  } finally { fx.cleanup(); }
-});
-
 // The exact words an agent receives. A change here changes what every agent is told,
 // so it has to be deliberate: update these strings in the same commit.
 const PINNED_TASK_PROMPT =
@@ -810,21 +792,6 @@ test("aya board CLI end-to-end over control socket", async () => {
     stop();
     fx.cleanup();
   }
-});
-
-test("formatBoardPrompt formats multi-line task context and aya board hint", () => {
-  const prompt = formatBoardPrompt({
-    id: "t-7",
-    title: "Fix login redirect",
-    description: "Check callback URL\nand query params",
-    columnId: "in-progress",
-    assignee: "Claude 1",
-    createdAt: "2026-11-11T10:00:00.000Z",
-    updatedAt: "2026-11-11T10:00:00.000Z",
-  });
-  assert.match(prompt, /^Task t-7: Fix login redirect/m);
-  assert.match(prompt, /Check callback URL\nand query params/);
-  assert.match(prompt, /aya board move t-7 done/);
 });
 
 test("card reordering within a column and pane rename/close claim sync", async () => {

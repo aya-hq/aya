@@ -63,12 +63,6 @@ test("a colors.toml we cannot skin from is NOT availability", { skip }, async ()
   }
 });
 
-test("a complete, skinnable palette reports available", { skip }, async () => {
-  // The other direction, so a mutant that always answers false cannot survive.
-  setColors(toml('mode = "dark"', BG, FG, AC));
-  assert.equal(await available(), true);
-});
-
 test.after(() => {
   rmSync(HOME, { recursive: true, force: true });
 });

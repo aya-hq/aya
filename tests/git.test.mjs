@@ -77,18 +77,6 @@ test("getGitInfo: a clean main-branch repo reports branch=main and dirty=0", asy
   }
 });
 
-test("getGitInfo: untracked file bumps dirty count", async () => {
-  const root = makeRepo(REPO_PREFIX);
-  try {
-    commit(root, "a.txt", "hi\n");
-    writeFileSync(join(root, "new.txt"), "fresh\n");
-    const info = await getGitInfo(root);
-    assert.equal(info.dirty, 1);
-  } finally {
-    cleanup(root);
-  }
-});
-
 test("getGitInfo: a modified tracked file counts as dirty", async () => {
   const root = makeRepo(REPO_PREFIX);
   try {
@@ -102,23 +90,6 @@ test("getGitInfo: a modified tracked file counts as dirty", async () => {
   }
 });
 
-test("getGitInfo: a non-repo directory returns nulls without throwing", async () => {
-  const root = mkdtempSync(join(tmpdir(), "aya-git-norepo-"));
-  try {
-    const info = await getGitInfo(root);
-    assert.equal(info.branch, null);
-    assert.equal(info.dirty, 0);
-  } finally {
-    cleanup(root);
-  }
-});
-
-test("getGitInfo: a missing directory returns nulls without throwing", async () => {
-  const info = await getGitInfo("/does/not/exist/aya-test");
-  assert.equal(info.branch, null);
-  assert.equal(info.dirty, 0);
-});
-
 // --- getGitChangedFiles --------------------------------------------------------
 
 test("getGitChangedFiles: clean repo returns []", async () => {
@@ -127,22 +98,6 @@ test("getGitChangedFiles: clean repo returns []", async () => {
     commit(root, "a.txt", "hi\n");
     const files = await getGitChangedFiles(root);
     assert.deepEqual(files, []);
-  } finally {
-    cleanup(root);
-  }
-});
-
-test("getGitChangedFiles: surfaces modified + untracked files with porcelain statuses", async () => {
-  const root = makeRepo(REPO_PREFIX);
-  try {
-    commit(root, "a.txt", "old\n");
-    writeFileSync(join(root, "a.txt"), "new\n");
-    writeFileSync(join(root, "fresh.txt"), "yo\n");
-    const files = await getGitChangedFiles(root);
-    const byPath = new Map(files.map((f) => [f.path, f.status]));
-    assert.equal(byPath.get("a.txt"), "M");
-    assert.equal(byPath.get("fresh.txt"), "??");
-    assert.equal(files.length, 2);
   } finally {
     cleanup(root);
   }

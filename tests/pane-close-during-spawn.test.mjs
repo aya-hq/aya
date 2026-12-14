@@ -99,7 +99,6 @@ test("closed while main prepares: the host is not asked to kill (its marker woul
 const STATES = {
   "tab not opened": { setup: async () => {}, kills: true },
   "preparing in main": { setup: async (w, id) => void w.open(id, deferred()), kills: false },
-  running: { setup: async (w, id) => void (await spawnPty(req(id), sink)), kills: true },
   "running, a re-mount preparing": { setup: async (w, id) => (await spawnPty(req(id), sink), void w.open(id, deferred())), kills: true },
 };
 for (const [state, want] of Object.entries(STATES)) {

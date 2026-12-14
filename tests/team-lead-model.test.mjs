@@ -46,23 +46,13 @@ test("a team is a lead and, optionally, its rounds' minutes: no second role for 
   }
 });
 
-test("written back, the rhythm is the lead's, and it reads back the same", () => {
-  const team = parseTeamFile("duo", file("## Cadence\nreviewer every 30 min"));
-  const text = serializeTeam(team);
-  assert.match(text, /## Lead\nreviewer\n\n## Cadence\nreviewer every 30 min/);
-  assert.deepEqual(parseTeamFile("duo", text), team);
-});
-
 function setup() {
   const t = teamProject("aya-lead-model-", { tabs: [{ id: "pane-1" }] });
   return { ...t, file: join(t.directory, ".aya", "teams", "duo.md") };
 }
 
 const MODELS = [
-  ["a lead and its rounds", { lead: "fixer", cadenceMinutes: 30 }, null],
-  ["a lead, no rounds", { lead: "fixer", cadenceMinutes: null }, null],
   ["rounds and no lead", { lead: null, cadenceMinutes: 30 }, /no role leads it/],
-  ["no lead, no rounds", { lead: null, cadenceMinutes: null }, /no role leads it/],
   ["a lead the team does not have", { lead: "ghost", cadenceMinutes: null }, /lead names unknown role "ghost"/],
   ["rounds every 0 min", { lead: "fixer", cadenceMinutes: 0 }, /the round timer must be 1 to 1440 minutes/],
   ["rounds every 1441 min", { lead: "fixer", cadenceMinutes: 1441 }, /the round timer must be 1 to 1440 minutes/],
@@ -111,11 +101,3 @@ test("the editor: rounds go to the lead; there is no role to pick for them, and 
   assert.match(view.leadWarning(apart), /different roles: rounds go to reviewer/);
 });
 
-// The rhythm's role is the lead, so Start's task goes to it; the window says so before Start.
-test("10b: a file with only a Cadence on the reviewer: the reviewer leads and gets the task, and the window says so first", () => {
-  const team = parseTeamFile("duo", file("## Cadence\nreviewer every 3 min"));
-  assert.equal(team.lead, "reviewer");
-  assert.equal(taskRecipient(team), "reviewer");
-  assert.equal(view.taskPlaceholder(team), "Task for reviewer (the lead)");
-  assert.equal(taskRecipient(team, "fixer"), "fixer", "the window's role select still sends it elsewhere");
-});

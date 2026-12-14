@@ -961,7 +961,8 @@ for (const [label, [command, config, reach]] of Object.entries(LAUNCHES)) {
   }
 
   // A blocked launch mode's request never arrives (connect EPERM in the CLI); Aya answers every one that does.
-  launchTest(`aya team whoami | ${label}`, "running", command, config, async (w) => {
+  // whoami takes one path per reach, so the three TEAM_CELLS launches (one of each) stand for the rest.
+  if (TEAM_CELLS.has(label)) launchTest(`aya team whoami | ${label}`, "running", command, config, async (w) => {
     assert.match((await handleTeamRequest({ type: "team-whoami" }, "pane-i", w.deps)).output, /^team +ux-review\nyou +implementer\n/);
     assert.equal(w.block === null, !held);
   });

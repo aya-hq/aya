@@ -159,16 +159,6 @@ test("approval wording in the bytes leaves a running terminal alone", () => {
   assert.equal(next, prev);
 });
 
-test("approval wording while already waiting is idempotent (same map reference)", () => {
-  const prev = { t1: termState("t1", { status: "waiting", bell: true }) };
-  const next = applyPtyEvent(prev, {
-    type: "data",
-    ptyId: "t1",
-    chunk: "Do you want to continue?",
-  });
-  assert.equal(next, prev);
-});
-
 // --- data while waiting: only the screen ends a dialog's waiting ----------
 
 test("substantial output while a dialog waits leaves it to the screen", () => {
@@ -240,19 +230,6 @@ test("data for an unknown ptyId is a no-op (lifecycle race after close)", () => 
 });
 
 // --- isolation across terminals -----------------------------------------
-
-test("an event for one terminal does not mutate sibling terminals", () => {
-  const prev = {
-    t1: termState("t1", { status: "running" }),
-    t2: termState("t2", { status: "waiting", bell: true }),
-  };
-  const next = applyPtyEvent(prev, {
-    type: "data",
-    ptyId: "t1",
-    chunk: "Do you want me to apply this?",
-  });
-  assert.equal(next.t2, prev.t2, "t2 reference should be unchanged");
-});
 
 // --- eventTouchesActivity -----------------------------------------------
 

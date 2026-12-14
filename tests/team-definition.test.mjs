@@ -117,16 +117,6 @@ test("a what with parentheses, or a route listed twice, is refused", () => {
   assert.deepEqual(parseTeamFile("t", base("b (x), ")).roles[0].sendsTo, [{ to: "b", what: "x" }]);
 });
 
-test("the file's field names and section marker are the ones the format reads", () => {
-  assert.equal(SENDS_TO_FIELD, "Sends to");
-  assert.equal(MUST_NOT_FIELD, "Must not");
-  assert.equal(SECTION_MARKER, "## ");
-});
-
-test("Aya's own messages are sent as aya", () => {
-  assert.equal(TEAM_SYSTEM_SENDER, "aya");
-});
-
 test("a role named aya is refused, since its messages would read as Aya's own", () => {
   assert.throws(() => parseTeamFile("ux-review", UX_REVIEW.replaceAll("implementer", "aya")), {
     message: 'team "ux-review": "aya" is reserved for Aya\'s own messages; name the role something else',

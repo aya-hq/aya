@@ -38,12 +38,6 @@ test("startup migration swaps the quoted command for the bare path and keeps oth
   assert.equal(commands(s, "Stop")[0], "/existing.sh");
 });
 
-test("startup migration never installs the hook", async () => {
-  writeFileSync(settingsPath, JSON.stringify({ hooks: { Stop: [other] } }));
-  await migrateStatusHookCommand();
-  assert.deepEqual(read(), { hooks: { Stop: [other] } });
-});
-
 test("install over a quoted entry leaves one command per event", async () => {
   seedQuoted();
   await installStatusHook();

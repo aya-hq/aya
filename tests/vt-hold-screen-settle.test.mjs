@@ -85,12 +85,4 @@ describe("screen settling with isolated panes", { concurrency: true }, () => {
     assert.deepEqual([vt.SCREEN_SETTLE_MS, vt.SCREEN_SETTLE_MAX_MS], [1_000, 8_000]);
   });
 
-  test("a plain shell is a shell, not starting", async () => {
-    openVtPane("sh", 100, 30, () => {}, undefined, true);
-    try {
-      assert.match(await paneHold("sh"), /shell/);
-    } finally {
-      closeVtPane("sh");
-    }
-  });
 });

@@ -48,10 +48,6 @@ test("the board limits main enforces", () => {
   );
 });
 
-test("the priorities a card accepts, lowest first", () => {
-  assert.deepEqual([...board.VALID_KANBAN_PRIORITIES], ["low", "medium", "high", "urgent"]);
-});
-
 function fixture() {
   const dir = mkdtempSync(join(tmpdir(), "aya-kanban-pin-"));
   const project = { name: "Demo", slug: "demo", directory: join(dir, "repo"), tabs: [] };

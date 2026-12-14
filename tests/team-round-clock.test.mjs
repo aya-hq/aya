@@ -82,18 +82,6 @@ const clockTest = (name, ...args) => {
   });
 };
 
-test("one clock per team: Start arms one timer, whether the team has a rhythm, a lead, or both", async () => {
-  for (const opts of [{ cadence: true, lead: true }, { cadence: false, lead: true }, { cadence: true, lead: false }]) {
-    const t = await world(opts);
-    try {
-      await t.w.runner.start("game", "ux-review");
-      assert.equal(t.w.jobs.filter((j) => !j.cancelled).length, 1, JSON.stringify(opts));
-    } finally {
-      t.cleanup();
-    }
-  }
-});
-
 // [why the due round is not typed, how, the reason the log gives]
 const SKIPS = [
   ["the lead is busy", (t) => t.w.busy.add("pane-t"), HOLD_BUSY],

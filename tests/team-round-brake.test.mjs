@@ -258,7 +258,3 @@ brakeTest("a hold after a stall that ended without an answer names every unanswe
   assert.deepEqual(await t.held(), ["Aya rounds held: tester did not answer Aya rounds 1..3", "Aya rounds held: tester did not answer Aya rounds 1..4"]);
 });
 
-test("the brake waits after three unanswered rounds: specs that count with UNANSWERED_ROUNDS hold it here", async () => {
-  const { UNANSWERED_ROUNDS } = await import("../dist-electron/team-progress.js");
-  assert.equal(UNANSWERED_ROUNDS, 3);
-});

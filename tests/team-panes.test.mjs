@@ -432,17 +432,6 @@ const REACHING = {
 };
 
 test("a new pane is asked how it was launched only once the host has recorded it", async (s) => {
-  await s.test("the record arrives after the pane opened: no false 'no record', the note is kept", async () => {
-    let asked = 0;
-    const t = setup({ launchOf: () => (++asked > 3 ? REACHING : null) });
-    try {
-      const result = await t.open(picks("tester=claude"));
-      assert.equal(result.panes[0].cantReach, null);
-      assert.equal(result.panes[0].note, NETWORK_NOTE);
-    } finally {
-      t.cleanup();
-    }
-  });
   await s.test("a pane that never gets a record is reported once the start window ends, not waited on forever", async () => {
     let over = false;
     const t = setup({ launchOf: () => (over ? REACHING : null) });
@@ -1164,7 +1153,8 @@ test("who gets the task: --to, else the cadence role, else the first role; an un
 test("aya team start with a task: team state x task x a role held; the task goes only to a started team", async (s) => {
   const readiness = { "every role ready": READINESS["every role ready"], "a role held": READINESS["a role held"] };
   for (const [teamState, state] of Object.entries(TEAM_STATES)) {
-    for (const task of [undefined, "fix the login"]) {
+    // A start without a task: the matrix above ("aya team start ...") asserts its exact output.
+    for (const task of ["fix the login"]) {
       for (const [ready, options] of Object.entries(readiness)) {
         await s.test(`${teamState}, ${task ? "a task" : "no task"}, ${ready}`, async () => {
           const t = setup({ state, ...options });

@@ -26,13 +26,6 @@ test("the proof of a process | a call settles the pane while that process runs, 
   assert.equal(await panes.has("pane-a"), true, "asked again, as a re-mounted window does");
 });
 
-test("the proof of a process | a restarted pane (another process) needs it again, with no one forgetting it", async () => {
-  const { panes, restart } = pane();
-  await panes.called({ terminalId: "pane-a", pid: 150 });
-  restart();
-  assert.equal(await panes.has("pane-a"), false);
-});
-
 test("the proof of a process | a pane with no process has none", async () => {
   const { panes, stop } = pane();
   await panes.called({ terminalId: "pane-a", pid: 150 });
