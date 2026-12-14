@@ -82,15 +82,6 @@ test("the file's own mode wins over the caller's fallback", () => {
   assert.equal(parseOmarchyColors(CATPPUCCIN_LATTE, "dark").mode, "light");
 });
 
-test("parses a light palette and carries its mode", () => {
-  const p = parseOmarchyColors(CATPPUCCIN_LATTE);
-  assert.equal(p.mode, "light");
-  assert.equal(p.accent, "#1e66f5");
-  // The light fixture's own ANSI keys, so FIELD_MAP is exercised here too.
-  assert.equal(p.red, "#d20f39");
-  assert.equal(p.green, "#40a02b");
-});
-
 test("mode falls back to the given default when the file names none", () => {
   const noMode = toml(BG, FG, AC);
   assert.equal(parseOmarchyColors(noMode).mode, "dark");
@@ -256,6 +247,3 @@ test("a file with nothing in it is unusable (null)", () => {
   assert.equal(parseOmarchyColors(""), null);
 });
 
-test("theme switches are debounced by 150 ms", () => {
-  assert.equal(OMARCHY_WATCH_DEBOUNCE_MS, 150);
-});

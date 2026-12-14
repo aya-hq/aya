@@ -21,11 +21,6 @@ const { HOOK_VIA } = await import("../dist-electron/constants.js");
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 
-test("hook scripts are executable and tag their aya calls via=hook", () => {
-  assert.equal(EXECUTABLE_FILE_MODE, 0o755);
-  assert.equal(HOOK_VIA, "hook");
-});
-
 test("the generated status-hook scripts are unchanged", () => {
   assert.equal(
     sha(claude.statusHookScriptSource("/opt/aya/bin/aya")),

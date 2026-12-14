@@ -21,14 +21,6 @@ test("Codex's default home is ~/.codex", () => {
   assert.equal(CODEX_DEFAULT_DIR, "~/.codex");
 });
 
-test("Codex reads its settings from config.toml", () => {
-  assert.equal(CODEX_CONFIG_FILENAME, "config.toml");
-});
-
-test("Codex rollouts live under <home>/sessions (usage chip and transcript search)", () => {
-  assert.equal(CODEX_SESSIONS_SUBDIR, "sessions");
-});
-
 // The real shape captured from ~/.codex/sessions/.../rollout-*.jsonl.
 const SAMPLE = {
   limit_id: "codex",

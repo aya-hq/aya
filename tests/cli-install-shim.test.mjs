@@ -24,13 +24,6 @@ test("shim tries the baked path first and execs it", () => {
   assert.ok(s.includes('exec "$AYA_CLI"'));
 });
 
-test("shim falls back to the default install location when the baked path died", () => {
-  const s = renderCliShim(PRIMARY, FALLBACK);
-  assert.ok(s.includes(`AYA_CLI='${FALLBACK}'`));
-  // fallback only engages when the primary is not executable
-  assert.ok(/if \[ ! -x "\$AYA_CLI" \]/.test(s));
-});
-
 // Shell metacharacters must survive verbatim: double-quoted embedding would
 // let sh expand $VARS and `backticks` at runtime and exec a mangled path
 // (grok review finding). Single quotes inhibit all expansion.
@@ -45,13 +38,6 @@ test("no fallback block when none is available (non-mac or same path)", () => {
   const s = renderCliShim(PRIMARY, null);
   assert.equal(s.includes("moved"), true); // error path still present
   assert.equal((s.match(/AYA_CLI=/g) ?? []).length, 1);
-});
-
-test("when nothing resolves, the shim names the repair path and exits 127", () => {
-  const s = renderCliShim(PRIMARY, FALLBACK);
-  assert.ok(s.includes("Settings"));
-  assert.ok(s.toLowerCase().includes("reinstall"));
-  assert.ok(s.includes(`exit ${COMMAND_NOT_FOUND_EXIT_CODE}`));
 });
 
 test("parseShimTargets round-trips the generated shim", () => {

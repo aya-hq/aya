@@ -10,18 +10,9 @@ test("the prompt asks for at most 6 words", () => {
   assert.match(summaryPrompt({ kind: "project", lines: ["a"] }), /"2-6 word label"/);
 });
 
-for (const [shape, content] of [
-  ["JSON", '{"useful":true,"summary":"one two three four five six seven eight"}'],
-  ["plain-text fallback", "one two three four five six seven eight"],
-]) {
-  test(`a ${shape} summary longer than the prompt's limit is cut to that limit`, () => {
-    assert.equal(parseSummaryResponse(content).summary, "one two three four five six");
-  });
-}
-
-test("a summary within the limit is kept whole", () => {
-  const r = parseSummaryResponse('{"useful":true,"summary":"Fixed flaky pty host test"}');
-  assert.deepEqual(r, { available: true, useful: true, summary: "Fixed flaky pty host test" });
+// The plain-text fallback's cut is in aya-intelligence.test.mjs ("chat summaries normalize failures...").
+test("a JSON summary longer than the prompt's limit is cut to that limit", () => {
+  assert.equal(parseSummaryResponse('{"useful":true,"summary":"one two three four five six seven eight"}').summary, "one two three four five six");
 });
 
 test("fenced JSON is cleaned, while a non-useful response hides its summary", () => {

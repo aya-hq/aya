@@ -18,6 +18,8 @@ test("focus-pane-right / -left move the active pane and keyboard focus", async (
   await fireShortcut(app, "focus-pane-right");
   await expect(activeSplitPane(window, "shell 2")).toBeVisible();
   await expect.poll(() => focusedTerminalName(window)).toBe("shell 2");
+  // In the terminal's input, not just somewhere in the pane: typing reaches only the textarea.
+  await expect.poll(() => window.evaluate(() => document.activeElement?.tagName.toLowerCase())).toBe("textarea");
 
   await fireShortcut(app, "focus-pane-left");
   await expect(activeSplitPane(window, "shell 1")).toBeVisible();

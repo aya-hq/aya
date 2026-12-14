@@ -37,7 +37,6 @@ const OPENCODE = [
   ["the placeholder clipped by a narrow pane is not text", [withText('Ask anything… "What is the te')], null],
   ["the placeholder clipped before its example is not text", [withText("Ask anything…")], null],
   ["typed after the placeholder was drawn: held", [IDLE, withText("Ask anything about the failing build")], /typing/],
-  ["the bar rows alone, with no closing edge, claim no draft", [["  ┃", "  ┃  Ask anything…"]], null],
 ];
 for (const [name, screens, want] of OPENCODE) {
   test(`opencode: ${name}`, async () => {

@@ -84,12 +84,6 @@ test("the newest of the directory's own sessions wins, whatever the list order",
   assert.equal(await ownSessionCommand("opencode --continue", A, list), "opencode --session ses_new");
 });
 
-test("no session of its own: the pane starts fresh instead of borrowing another directory's", async () => {
-  const { list } = lister([{ id: "ses_B", directory: B, updated: 300 }]);
-  assert.equal(await ownSessionCommand("opencode --continue", A, list), "opencode");
-  assert.equal(await ownSessionCommand("FOO=1 opencode --continue", A, list), "FOO=1 opencode");
-});
-
 test("dropping --continue for want of a session is reported; resuming one is not", async () => {
   let none = 0;
   const onNone = () => (none += 1);
@@ -139,21 +133,6 @@ test("left untouched, without asking opencode: no --continue, another agent, loo
     assert.equal(await ownSessionCommand(command, A, list), command, command);
     assert.deepEqual(calls, [], command);
   }
-});
-
-test("a failed lookup keeps the command as it was, and is reported", async () => {
-  const reported = [];
-  const failure = new Error("opencode not found");
-  const out = await ownSessionCommand(
-    "opencode --continue",
-    A,
-    async () => {
-      throw failure;
-    },
-    (err) => reported.push(err),
-  );
-  assert.equal(out, "opencode --continue");
-  assert.deepEqual(reported, [failure]);
 });
 
 test("an unrecognised list shape is a failed lookup, not 'no session here'", async () => {

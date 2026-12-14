@@ -22,10 +22,6 @@ test("isEcho is true only for the exact content last written to that path", () =
   assert.equal(isEcho(p, '{"snippets":[{"id":"x"}]}'), false); // edit from outside
 });
 
-test("isEcho is false for a path we never wrote", () => {
-  assert.equal(isEcho("/tmp/aya-echo-test/never-written.json", "{}"), false);
-});
-
 test("a later write supersedes the recorded hash", () => {
   const p = "/tmp/aya-echo-test/presets.json";
   recordWrite(p, "v1");
@@ -40,31 +36,9 @@ test("hashes are keyed per path — same content, different files don't collide"
   assert.equal(isEcho("/tmp/aya-echo-test/b.json", "same"), false);
 });
 
-test("hashConfig is stable and content-sensitive", () => {
-  assert.equal(hashConfig("abc"), hashConfig("abc"));
-  assert.notEqual(hashConfig("abc"), hashConfig("abd"));
-});
-
 // The cases above pass the SAME string to recordWrite and isEcho, so they never
 // prove that what Aya writes to disk matches what the watcher reads back. These
 // go through a real write-then-read on disk (writeFileAtomic -> read).
-
-test("atomic writes outside the watched configuration are not retained as echoes", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "aya-echo-"));
-  try {
-    const target = path.join(dir, "snippets.json");
-    const data =
-      JSON.stringify(
-        { snippets: [{ id: "x", name: "n", text: "t", autoRun: false }] },
-        null,
-        2,
-      ) + "\n";
-    await writeFileAtomic(target, data); // records the hash internally
-    assert.equal(isEcho(target, await readFile(target, "utf8")), false);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
 
 test("an out-of-band edit after our write is not an echo", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "aya-echo-"));

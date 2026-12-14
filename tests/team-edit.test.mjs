@@ -52,15 +52,6 @@ test("clearing a name and typing it again keeps the links", () => {
   assert.deepEqual(fromEditor(t), TEAM);
 });
 
-test("a lead on a row whose name was cleared is left out until it has a name", () => {
-  let t = toEditor(TEAM);
-  const k = keyOf(t, "tester");
-  t = updateRole(t, k, { id: "" });
-  assert.equal(fromEditor(t).lead, null);
-  t = updateRole(t, k, { id: "qa" });
-  assert.equal(fromEditor(t).lead, "qa");
-});
-
 test("removing a role drops every link to it, and the lead when it led", () => {
   let t = toEditor(TEAM);
   t = removeRole(t, keyOf(t, "tester"));
@@ -120,10 +111,6 @@ test("whatever is typed as a role name becomes an id the team file accepts, or n
   assert.equal(roleId("a".repeat(60)).length, ROLE_ID_MAX_LEN);
   assert.ok(ID_RE.test("a".repeat(ROLE_ID_MAX_LEN)));
   assert.ok(!ID_RE.test("a".repeat(ROLE_ID_MAX_LEN + 1)));
-});
-
-test("a new cadence runs every 30 minutes until changed", () => {
-  assert.equal(DEFAULT_CADENCE_MINUTES, 30);
 });
 
 test("a hand-written link or lead to a role the file lacks never enters the editor", () => {

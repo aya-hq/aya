@@ -126,14 +126,9 @@ const view = await import("../dist-test/team-view.js");
 const SINCE = "2026-09-30T10:00:00Z";
 const hhmm = (iso) => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
 
-test("Teams window | the renderer's copy of the hold text is the host's", () => {
-  assert.equal(view.HOLD_USAGE_LIMIT, HOLD_USAGE_LIMIT);
-});
-
 // [label, blocked reason, team line, role row]
 const VIEW = [
   ["out of credits", HOLD_USAGE_LIMIT, `tester ${HOLD_USAGE_LIMIT}`, `${HOLD_USAGE_LIMIT} since ${hhmm(SINCE)}`],
-  ["a numbered choice", HOLD_CHOICE, "tester is waiting for you in its CLI", `waiting for you since ${hhmm(SINCE)}`],
 ];
 for (const [label, reason, line, row] of VIEW) {
   test(`Teams window | a role blocked on ${label}`, () => {

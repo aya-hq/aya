@@ -48,33 +48,6 @@ test("opening the recent-projects menu keeps terminal focus", async ({
   expect((await focusInfo(window)).inAnyTerminal).toBe(true);
 });
 
-test("focus-pane-right shortcut moves focus to the next split pane", async ({
-  window,
-  app,
-}) => {
-  // Focus pane 1 first.
-  await window.locator(".aya-pane").first().locator(".aya-xterm-host").click();
-  await expect(window.locator(".aya-pane--active-split .aya-pane-header-title")).toHaveText(
-    "shell 1",
-  );
-
-  await fireShortcut(app, "focus-pane-right");
-
-  // Active cell should move to pane 2 AND keyboard focus should follow it.
-  await expect(window.locator(".aya-pane--active-split .aya-pane-header-title")).toHaveText(
-    "shell 2",
-  );
-  await expect
-    .poll(
-      async () => {
-        const f = await focusInfo(window);
-        return f.inAnyTerminal && f.ownerTitle === "shell 2";
-      },
-      { message: "focus should follow the active cell" },
-    )
-    .toBe(true);
-});
-
 test("closing Settings returns focus to the terminal", async ({ window, app }) => {
   await window.locator(".aya-pane").first().locator(".aya-xterm-host").click();
 

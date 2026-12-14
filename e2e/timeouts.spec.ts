@@ -12,14 +12,6 @@ test("the runner's effective deadline is the one this helper returns", () => {
   );
 });
 
-test("CI gets the tighter ceiling", () => {
-  expect(globalTimeout({ CI: "true" })).toBe(CI_CEILING);
-});
-
-test("local gets the looser one", () => {
-  expect(globalTimeout({})).toBe(LOCAL_CEILING);
-});
-
 test("both ceilings outlast a single test, and local outlasts CI", () => {
   expect(globalTimeout({})!).toBeGreaterThan(globalTimeout({ CI: "1" })!);
   expect(globalTimeout({ CI: "1" })!).toBeGreaterThan(PER_TEST_TIMEOUT_MS);

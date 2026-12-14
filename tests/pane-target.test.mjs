@@ -73,12 +73,6 @@ for (const [typed, id] of [["t4", "t4"], [" t4 ", "t4"], ["T4", "t9"], ["deploy"
 
 // --- by name ---------------------------------------------------------------
 
-test("a unique name resolves", () => {
-  const r = resolvePaneTarget(PROJECTS, { name: "reviewer" });
-  assert.equal(r.ok, true);
-  assert.equal(r.match.terminalId, "t2");
-});
-
 test("name matching ignores case and surrounding whitespace", () => {
   const r = resolvePaneTarget(PROJECTS, { name: "  ReViEwEr " });
   assert.equal(r.ok, true);

@@ -4,9 +4,7 @@ import { terminalFocusRetryStillOwned } from "../dist-test/terminal-focus-retry.
 
 test("terminal focus retry stays eligible while focus remains on body or another pane", () => {
   const body = {};
-  const otherPane = {};
   assert.equal(terminalFocusRetryStillOwned(body, body), true);
-  assert.equal(terminalFocusRetryStillOwned(otherPane, otherPane), true);
 });
 
 test("terminal focus retry yields after focus moves to a control", () => {

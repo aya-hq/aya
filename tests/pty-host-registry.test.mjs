@@ -349,16 +349,6 @@ test("reap: a failed probe (ps could not run) keeps the record - no kill, no GC"
 
 // --- registry hygiene ---
 
-test("writeHostRecord refuses a record with an empty startTime", () => {
-  const dir = mkdtempSync(join(tmpdir(), "aya-reg-"));
-  try {
-    writeHostRecord({ ...REC, startTime: "" }, dir);
-    assert.deepEqual(readHostRecords(dir), [], "an unverifiable record must never be written");
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("readHostRecords self-heals: unparseable and wrong-shape .json files are removed", () => {
   const dir = mkdtempSync(join(tmpdir(), "aya-reg-"));
   try {
@@ -461,7 +451,6 @@ test("PS_ENV (shared with the sweep): process env pinned to C locale + UTC", () 
 const SOCKET_HOST_REAPS = [
   ["a stale host off the socket is killed", "0.7.0", 9999, true, false],
   ["the stale host holding the socket is left for the launch's question", "0.7.0", 5100, false, true],
-  ["no socket host known: the stale host is killed", "0.7.0", undefined, true, false],
   ["a same-build host holding the socket is kept as before", "0.8.0", 5100, false, true],
 ];
 

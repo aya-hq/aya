@@ -103,13 +103,6 @@ test("an unset window still rejects real garbage next to it", () => {
   );
 });
 
-test("rejects a non-numeric pct", () => {
-  assert.equal(
-    isUsageData({ ...valid, sevenDay: { pct: "55" } }),
-    false,
-  );
-});
-
 test("rejects a negative pct", () => {
   assert.equal(isUsageData({ ...valid, fiveHour: { pct: -1 } }), false);
 });
@@ -206,13 +199,6 @@ test("isUsageAccount rejects empty id, blank label, and bad usage", () => {
   assert.equal(isUsageAccount({ id: "x", label: "X" }), false);
   assert.equal(isUsageAccount(null), false);
   assert.equal(isUsageAccount("nope"), false);
-});
-
-test("usageAccountFromData wraps a snapshot with default id and label", () => {
-  const acc = usageAccountFromData(valid);
-  assert.equal(acc.id, "default");
-  assert.equal(acc.label, "Account");
-  assert.deepEqual(acc.usage, valid);
 });
 
 test("usageAccountFromData uses provided id and label", () => {

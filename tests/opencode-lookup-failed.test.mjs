@@ -41,10 +41,11 @@ for (const [name, { cwd, siblings }] of Object.entries(TOPOLOGIES)) {
   for (const command of COMMANDS) {
     test(`lookup fails, ${name}, "${command}"`, async () => {
       const errors = [];
+      const failure = new Error("lookup timed out");
       const out = await ownSessionCommand(command, cwd, async () => {
-        throw new Error("lookup timed out");
+        throw failure;
       }, (err) => errors.push(err));
-      assert.equal(errors.length, 1, "the failure is still reported");
+      assert.deepEqual(errors, [failure], "the lookup's own failure is reported, once");
       assert.equal(out, siblings ? withoutContinue(command) : command);
     });
 

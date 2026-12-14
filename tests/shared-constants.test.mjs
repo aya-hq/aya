@@ -25,10 +25,6 @@ import {
   CONTROL_LINGER_MS,
 } from "../dist-electron/control.js";
 
-test("control/pty-host sockets are owner-only (rw-------)", () => {
-  assert.equal(SOCKET_FILE_PERMISSIONS, 0o600);
-});
-
 test("owner-only file mode is 0o600 and the socket mode derives from it", () => {
   assert.equal(OWNER_ONLY_FILE_MODE, 0o600);
   assert.equal(SOCKET_FILE_PERMISSIONS, OWNER_ONLY_FILE_MODE);

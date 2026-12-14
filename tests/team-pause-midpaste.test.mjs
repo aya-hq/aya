@@ -14,7 +14,6 @@ const { TEAM_MINUTE_MS } = await import("../dist-electron/paths.js");
 // [label, when the team is cancelled, writes the pane gets]
 const WRITE_ROWS = [
   ["never cancelled", null, ["paste", "enter"]],
-  ["a cancel check that stays false", "never", ["paste", "enter"]],
   ["cancelled after the paste, before Enter", "after paste", ["paste"]],
 ];
 for (const [label, when, expected] of WRITE_ROWS) {

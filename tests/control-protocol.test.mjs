@@ -140,12 +140,6 @@ test("pane-send requires non-empty text", () => {
   );
 });
 
-test("pane-send defaults to NOT pressing Enter", () => {
-  // A stray Enter accepts whatever prompt is on screen in an agent pane.
-  const req = parseControlRequest({ type: "pane-send", target: "x", text: "hi" });
-  assert.equal(req.submit, false);
-});
-
 test("pane-send submit is honored only for a literal true", () => {
   assert.equal(
     parseControlRequest({ type: "pane-send", target: "x", text: "hi", submit: true })

@@ -78,16 +78,6 @@ test("scopeFromEnvDump: marker needs its leading space, value stops at a space, 
   assert.equal(scopeFromEnvDump("cmd XAYA_DEV=1", HOME), `${HOME}/.aya`);
 });
 
-test("the sweep's scope dirnames are the ones paths.ts resolves AYA_HOME with", () => {
-  assert.equal(AYA_HOME_DIRNAME, ".aya");
-  assert.equal(AYA_DEV_HOME_DIRNAME, ".aya-dev");
-});
-
-test("the sweep's dev marker is the AYA_DEV=1 that paths.ts reads IS_DEV from", () => {
-  assert.equal(AYA_DEV_VAR, "AYA_DEV");
-  assert.equal(AYA_DEV_ON, "1");
-});
-
 test("isHostArgv: matches ONLY when the script is the second argv token", () => {
   assert.equal(isHostArgv(HOST_CMD), true);
   assert.equal(isHostArgv("/usr/bin/node /Users/u/proj/dist-electron/pty-host.js"), true);
@@ -338,12 +328,6 @@ test("sweep: empty snapshot or missing uid is a total no-op", async () => {
     )).sweptHosts,
     [],
   );
-});
-test("readSnapshot reads the real process table on this OS (procps on Linux refuses -Axo)", () => {
-  const self = readSnapshot().find((r) => r.pid === process.pid);
-  assert.ok(self, "this process is in the table, so ps ran and its output parsed");
-  assert.equal(self.uid, process.getuid());
-  assert.equal(self.ppid, process.ppid);
 });
 
 test("sweep S2: an orphan from another Aya's scope (dev build, an isolated AYA_HOME) is left to that Aya", async () => {

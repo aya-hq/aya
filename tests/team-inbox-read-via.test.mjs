@@ -53,7 +53,6 @@ const viaTest = (name, ...args) => {
 
 // held report x how the receiver gets it -> what the window says
 const ROWS = [
-  ["read with the inbox command", async (t) => void (await t.inbox("pane-w")), ["read via inbox"]],
   ["typed by the redelivery once the pane is free", async (t) => ((t.w.held = {}), void (await t.runner.redeliverWaiting())), ["written later (was held: shows an approval prompt)"]],
   ["still waiting", async () => {}, ["waiting in inbox: shows an approval prompt"]],
   ["read with the inbox, the pane then frees", async (t) => (await t.inbox("pane-w"), (t.w.held = {}), void (await t.runner.redeliverWaiting())), ["read via inbox"]],

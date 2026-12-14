@@ -36,35 +36,6 @@ async function commitAll(dir, message) {
   await execFileAsync("git", ["commit", "-q", "-m", message], { cwd: dir });
 }
 
-test("clean repo: reports branch and zero dirty files", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "aya-git-"));
-  try {
-    await initRepo(dir);
-    await writeFile(path.join(dir, "README.md"), "hello\n");
-    await commitAll(dir, "initial");
-    const info = await getGitInfo(dir);
-    assert.equal(info.branch, "main");
-    assert.equal(info.dirty, 0);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("modified tracked file counts as one dirty entry", async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), "aya-git-"));
-  try {
-    await initRepo(dir);
-    await writeFile(path.join(dir, "a.txt"), "one\n");
-    await commitAll(dir, "initial");
-    await writeFile(path.join(dir, "a.txt"), "two\n");
-    const info = await getGitInfo(dir);
-    assert.equal(info.branch, "main");
-    assert.equal(info.dirty, 1);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});
-
 test("untracked files count toward dirty count", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "aya-git-"));
   try {

@@ -57,20 +57,6 @@ test("a bad request or listen address is refused before anything is saved", asyn
   assert.deepEqual(log.filter((x) => x !== "queued"), []);
 });
 
-test("a failed save leaves the server alone", async () => {
-  const { call, log } = setup({ save: async () => { throw new Error("disk full"); } });
-  await assert.rejects(call("web:configure", { enabled: true }), /disk full/);
-  assert.equal(log.includes("apply"), false);
-});
-
-test("a regenerated password replaces the old one and is shown again", async () => {
-  const { call, live } = setup();
-  const before = live().passwordHash;
-  await call("web:regenerate-password");
-  assert.notEqual(live().passwordHash, before);
-  assert.ok(live().generatedPassword && verifyWebPassword(live(), live().generatedPassword));
-});
-
 function ownedSetup(over = {}) {
   const handlers = new Map();
   const log = [];

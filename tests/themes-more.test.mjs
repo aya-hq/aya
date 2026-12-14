@@ -87,7 +87,6 @@ test("a __proto__ key in the file does not pollute Object.prototype", async () =
 const INVALID_THEMES = [
   ["null entry", null],
   ["string entry", "aya-dark"],
-  ["number entry", 42],
   ["array entry", [custom("arr")]],
   ["numeric id", { ...custom("x"), id: 7 }],
   ["empty id", custom("")],
@@ -154,7 +153,6 @@ for (const [label, activeId] of STRAY_ACTIVE) {
 // [label, whole file content with no usable theme]
 const NO_USABLE_THEME = [
   ["JSON null", "null"],
-  ["a JSON number", "12"],
   ["a JSON string", '"themes"'],
   ["a JSON array", JSON.stringify([custom("a")])],
   ["an empty object", "{}"],

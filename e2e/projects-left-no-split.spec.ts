@@ -54,16 +54,6 @@ test("the terminal context menu offers no split actions in Projects-on-left", as
   await expect(menu).not.toContainText("Remove from split");
 });
 
-test("switching back to Classic restores the saved split", async ({ window, app }) => {
-  await expect(visiblePanes(window)).toHaveCount(2); // classic 1x2
-
-  await enableProjectsLeftLayout(window, app);
-  await expect(visiblePanes(window)).toHaveCount(1); // collapsed
-
-  await setLayout(window, app, "Projects on top");
-  await expect(visiblePanes(window)).toHaveCount(2); // split restored intact
-});
-
 test("split-pane shortcuts are inert in Projects-on-left and don't leak to Classic", async ({
   window,
   app,

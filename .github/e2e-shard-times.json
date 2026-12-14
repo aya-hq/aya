@@ -246,10 +246,6 @@
       "ms": 8569,
       "tests": 1
     },
-    "isolated:smoke.spec.ts": {
-      "ms": 2930,
-      "tests": 1
-    },
     "isolated:snippet-exited-terminal.spec.ts": {
       "ms": 3363,
       "tests": 2

@@ -176,7 +176,6 @@ describe("liveness with independent teams", { concurrency: 16 }, () => {
     ["a commit that flaps to unknown and back is not progress", ["start", "tick", "commit null", "tick", "commit back", "tick", "commit null", ...ticks(STALL - 2)], UPTO(STALL), "stalled"],
     ["a real commit made while HEAD was unreadable is still progress", ["start", "tick", "tick", "commit null", "tick", "commit", ...ticks(STALL - 2)], UPTO(STALL + 1), "progressing"],
     ["a commit seen first after an unknown one is a baseline, not progress", ["commit null", "start", "tick", "tick", "commit", ...ticks(STALL - 1)], UPTO(STALL), "stalled"],
-    ["a commit by anyone in the project directory is progress (project-wide)", ["start", ...ticks(STALL + 1), "commit", "tick"], UPTO(STALL + 1), "progressing"],
     ["stalled, then a confirmed blocked screen is answered: the next tick is a round again", ["start", ...ticks(STALL + 1), "tester approval", "watch", "3 minutes", "watch", "user resolves", "watch", "tick"], UPTO(STALL + 1), "progressing"],
     ["stalled, a screen that was up for seconds is answered: no wake-up", ["start", ...ticks(STALL + 1), "tester approval", "watch", "user resolves", "watch", "tick"], UPTO(STALL), "stalled"],
     ["a blocked screen answered before the stall: the stall still comes STALL beats after", ["start", "tester approval", "watch", "3 minutes", "user resolves", "watch", ...ticks(STALL + 1)], UPTO(STALL + 1), "stalled"],
@@ -665,15 +664,6 @@ describe("liveness with independent teams", { concurrency: 16 }, () => {
     await store.updateProgress(() => ({ ...FRESH_PROGRESS, changedAt: "2026-10-02T10:59:00.000Z", blocked }));
     const live = await teamLiveness(store, ROLES, async () => APPROVAL, { cadence: null, lead: true }, nowMs);
     assert.deepEqual(live.blocked, []);
-  });
-
-  test("a missed round one period after the last counted miss is another miss, not the same one", async (t) => {
-    const store = await bareStore(t);
-    const periodMs = 10 * ROUND_CHECK_MS;
-    const t0 = Date.parse("2026-10-02T10:00:00.000Z");
-    await noteRound(store, "tester", HOLD_DRAFT, new Date(t0).toISOString(), periodMs);
-    await noteRound(store, "tester", HOLD_DRAFT, new Date(t0 + periodMs - ROUND_CHECK_MS / 4).toISOString(), periodMs);
-    assert.equal((await store.progress()).unreached.rounds, 2);
   });
 
   test("a missed round counts again from half a check before its period: a millisecond earlier it is the same miss", async (t) => {

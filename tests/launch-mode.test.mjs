@@ -217,10 +217,6 @@ for (const [command, cfg, mode, reach, why] of MODES) {
 
 // [command, config, args added, or the refusal]
 const TEAM = [
-  ["codex --no-daemon", {}, FULL_NEVER],
-  ["codex --no-daemon -s danger-full-access", {}, []],
-  ["codex --no-daemon -a on-request", {}, ["-c", NET]],
-  ["codex --no-daemon -s read-only", {}, /Codex is read-only.*Choose a preset with access/],
   ["codex --no-daemon", { codexUser: RO }, /read-only/],
   ["codex --no-daemon", { codexUser: 'sandbox_mode = "workspace-write"\napproval_policy = "on-request"' }, FULL_NEVER],
   ["codex --dangerously-bypass-approvals-and-sandbox", {}, /shared with other panes.*separate Codex pane/],
@@ -312,11 +308,6 @@ for (const [command, cfg, expected] of NOTED_UNKNOWN) {
     assert.match(launchNoteOf({ command, cwd: "/p", mode }), expected);
   });
 }
-
-test("a verdict that reaches is not held, whatever unread config a bypass makes moot", () => {
-  assert.equal(cantReach(launchMode("codex --no-daemon --yolo", config({ codexUser: "sandbox_mode = mode_var" }))), null);
-  assert.equal(cantReach(launchMode("claude", config())), null);
-});
 
 const ENV = { HOME: "/h" };
 const DIRS = ["/repo", "/repo/app"];

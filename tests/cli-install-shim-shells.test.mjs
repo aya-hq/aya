@@ -40,6 +40,7 @@ for (const shell of CLI_SHELLS) {
             assert.equal(r.status, COMMAND_NOT_FOUND_EXIT_CODE);
             assert.equal(r.stdout, "");
             assert.match(r.stderr, /Reinstall/);
+            assert.match(r.stderr, /Settings/);
           }
         } finally {
           rmSync(root, { recursive: true, force: true });

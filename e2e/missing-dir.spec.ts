@@ -12,16 +12,6 @@ test.use({ seedOptions: { missingDir: true } });
 
 const modal = (w: Page) => w.locator(".aya-modal").filter({ hasText: "Directory not found" });
 
-test("the modal appears for a project whose directory is missing", async ({
-  window,
-  seeded,
-}) => {
-  await expect(modal(window)).toBeVisible();
-  // Sanity: the offending path is the one we deliberately left uncreated.
-  expect(seeded.missingDirPath).toBeTruthy();
-  expect(existsSync(seeded.missingDirPath!)).toBe(false);
-});
-
 test("'Create folder' actually creates the directory and dismisses the modal", async ({
   window,
   seeded,

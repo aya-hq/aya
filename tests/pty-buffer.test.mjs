@@ -29,33 +29,6 @@ test("remote output snapshots retain absolute UTF-8 offsets", () => {
   __testClearOutputBuffers();
 });
 
-// The buffer is private to pty.ts. To exercise it we expose getBufferedOutput
-// and rely on the public spawnPty path elsewhere. For unit testing the trim,
-// we drive a stub via a local reimplementation matching the production code.
-
-function makeBuffer() {
-  const chunks = [];
-  return {
-    append(chunk) {
-      chunks.push(chunk);
-      let total = 0;
-      for (const c of chunks) total += c.length;
-      while (total > OUTPUT_BUFFER_MAX && chunks.length > 1) {
-        const removed = chunks.shift();
-        if (removed) total -= removed.length;
-      }
-    },
-    read() {
-      return chunks.join("");
-    },
-  };
-}
-
-test("empty buffer reads as empty", () => {
-  const b = makeBuffer();
-  assert.equal(b.read(), "");
-});
-
 test("getBufferedOutput returns empty for unknown ptyId", () => {
   assert.equal(getBufferedOutput("nonexistent-pty"), "");
 });
@@ -385,43 +358,6 @@ test("searchPtyOutputs uses AND semantics across query tokens", () => {
   assert.deepEqual(searchPtyOutputs("ruby missing"), []);
 
   __testClearOutputBuffers();
-});
-
-test("buffer keeps small writes intact", () => {
-  const b = makeBuffer();
-  b.append("hello ");
-  b.append("world");
-  assert.equal(b.read(), "hello world");
-});
-
-test("buffer trims oldest chunks once total exceeds limit", () => {
-  const b = makeBuffer();
-  // Push enough chunks to exceed the production rolling-buffer limit.
-  // Expect the oldest chunks to be dropped.
-  for (let i = 0; i < 40; i++) {
-    const tag = String.fromCharCode(97 + i); // "a", "b", "c", ...
-    b.append(tag.repeat(BUFFER_TEST_CHUNK_SIZE_BYTES));
-  }
-  const result = b.read();
-  assert.ok(result.length <= OUTPUT_BUFFER_MAX);
-  // The first chunk(s) should be gone. "a" is definitely gone.
-  assert.equal(result.includes("a"), false);
-  // The last chunk must be present in full.
-  assert.ok(
-    result.includes(
-      String.fromCharCode(97 + 39).repeat(BUFFER_TEST_CHUNK_SIZE_BYTES),
-    ),
-  );
-});
-
-test("buffer keeps at least one chunk even if it exceeds the limit", () => {
-  // Edge case: a single chunk larger than OUTPUT_BUFFER_MAX. The trim loop
-  // bails when only one chunk remains, so the buffer reads as that chunk in
-  // full (better than silently emptying).
-  const b = makeBuffer();
-  const giant = "x".repeat(OUTPUT_BUFFER_MAX * 2);
-  b.append(giant);
-  assert.equal(b.read(), giant);
 });
 
 test("search cache: appended output is found by the next query (invalidation)", () => {

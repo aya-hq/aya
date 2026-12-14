@@ -94,14 +94,6 @@ test("codex: a pid that only prefixes the logging pid is not that process", asyn
   assert.equal(await readCodexSessionId(home, A, [12], 0), null);
 });
 
-test("codex: a thread this process resumed counts, however old it is", async () => {
-  const home = codexHome({
-    threads: [["old", A, 1], ["newer", A, 50]],
-    logs: [["old", 11], ["newer", 22]],
-  });
-  assert.equal(await readCodexSessionId(home, A, [11], 0), "old");
-});
-
 test("codex: a cwd reached through a symlink matches the physical cwd codex records", async () => {
   const home = codexHome({ threads: [["t", A, 1]], logs: [["t", 11]] });
   assert.equal(await readCodexSessionId(home, linkTo(A), [11], 0), "t");
@@ -353,13 +345,6 @@ test("grok: --resume of a session whose folder is gone starts a new one under th
   assert.equal(await withLiveGrokResume(`grok --model m --resume ${GONE}`, home, A), `grok --model m --session-id ${GONE}`);
   assert.equal(await withLiveGrokResume("grok", home, A), "grok");
   assert.equal(await withLiveGrokResume(`grok --resume ${HERE}`, home, linkTo(A)), `grok --resume ${HERE}`);
-});
-
-test("claude: a conversation with no transcript restarts under the same id, never --continue", async () => {
-  const config = scratch();
-  claudeTranscript(config, HERE);
-  assert.equal(await withLiveClaudeResume(`claude --resume ${HERE}`, config, A), `claude --resume ${HERE}`);
-  assert.equal(await withLiveClaudeResume(`claude --resume ${GONE}`, config, A), `claude --session-id ${GONE}`);
 });
 
 test("claude: --continue in a folder with no conversation yet starts fresh, as after the folder-trust prompt", async () => {

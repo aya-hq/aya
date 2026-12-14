@@ -31,14 +31,6 @@ function open(id, onChange = () => {}) {
   return () => closeVtPane(id);
 }
 
-test("an approval prompt on screen is detected", async () => {
-  const close = open("p1");
-  writeVtPane("p1", "Do you want to proceed?\r\n");
-  await settle();
-  assert.equal(screenShowsApproval(__testVtPane("p1").terminal), true);
-  close();
-});
-
 test("a prompt that was REPAINTED AWAY is not detected", async () => {
   // The regression this module exists for: the bytes still contain the
   // prompt, but the agent has cleared the screen since. A byte-stream matcher

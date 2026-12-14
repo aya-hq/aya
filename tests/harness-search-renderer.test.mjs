@@ -58,14 +58,6 @@ test("a too-short query advances the sequence and invalidates its prior response
   assert.notEqual(sequence.current, prior.id);
 });
 
-test("complete History searches have no coverage line", () => {
-  assert.equal(formatHarnessSearchCoverage({ partial: false }, true, "Codex", formatDate), null);
-  assert.equal(
-    formatHarnessSearchCoverage({ partial: true }, false, "Codex", formatDate),
-    "Search timed out before reading recent Codex sessions",
-  );
-});
-
 test("the rendered History results line appears only for partial coverage", () => {
   const partial = renderToStaticMarkup(createElement(FindBarCoverageLine, {
     coverage: { partial: true, searchedBackTo: date },

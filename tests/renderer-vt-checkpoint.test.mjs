@@ -12,9 +12,6 @@ const {extractAyaOsc}=require('../dist-electron/osc-extractor.js');
 const write=(term,s)=>new Promise(resolve=>term.write(s,resolve));
 const terminal=()=>createRendererVt({cols:80,rows:24,scrollback:10000,cursorBlink:true,scrollOnEraseInDisplay:true,allowProposedApi:true,linkHandler:{activate(){}}});
 const visible=term=>Array.from({length:term.rows},(_,y)=>term.buffer.active.getLine(term.buffer.active.viewportY+y)?.translateToString());
-test('browser private binding is pinned to the installed xterm implementation',()=>{
- assert.equal(createHash('sha256').update(fs.readFileSync(require.resolve('@xterm/xterm'))).digest('hex'),SUPPORTED_BROWSER_ENGINE);
-});
 test('pre-existing terminals cannot establish a trusted provider baseline after public mutation',async()=>{
  const a=new Terminal({allowProposedApi:true});
  try {

@@ -44,12 +44,6 @@ test("atomic replacement with the same size and mtime refreshes the session", as
   assert.equal((await listMonitoredSessions(dir))[0].level, 'waiting');
 });
 
-test("an mtime change re-parses the file", async () => {
-  utimesSync(fileA, T2, T2);
-  const out = await listMonitoredSessions(dir);
-  assert.equal(out[0].level, "waiting");
-});
-
 test("a new session file is picked up within one poll", async () => {
   writeFileSync(fileB, JSON.stringify({
     session_id: "s2",

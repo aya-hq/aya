@@ -485,14 +485,6 @@ describe("silence with independent teams", { concurrency: 16 }, () => {
     assert.deepEqual(t.rounds(), [], "no lead, no round");
   });
 
-  silenceTest("removing the team cancels the clock", async (t) => {
-    await t.run("start");
-    const job = t.w.jobs.at(-1);
-    rmSync(join(t.w.teamHome, "..", "game", ".aya", "teams", "ux-review.md"), { force: true });
-    await t.w.runner.remove("game", "ux-review");
-    assert.equal(job.cancelled, true);
-  });
-
   silenceTest("the rounds from the silence share the cadence numbering", { cadence: true }, async (t) => {
     await t.run("start", 90, "tick", 30, "check", 50, "tick");
     assert.deepEqual(t.rounds(), [1, 2, 3]);

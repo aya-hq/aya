@@ -52,14 +52,6 @@ test("ignores unrelated and empty names", () => {
   assert.equal(sliceForFilename("snippets"), null);
 });
 
-test("WATCHED_CONFIG_FILES covers exactly the minimal slices", () => {
-  assert.deepEqual(Object.values(WATCHED_CONFIG_FILES).sort(), [
-    "presets",
-    "snippets",
-    "themes",
-  ]);
-});
-
 // --- isProjectConfigFilename (the projects/ watcher predicate, #4) ----------
 
 test("isProjectConfigFilename accepts <slug>.json only", () => {

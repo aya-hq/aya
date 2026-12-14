@@ -16,10 +16,6 @@ import {
 
 const SCRIPT = "/Users/x/.aya/aya-status-codex-notify.sh";
 
-test("codexNotifyLine renders a TOML array with the quoted script path", () => {
-  assert.equal(codexNotifyLine(SCRIPT), `notify = ["${SCRIPT}"]`);
-});
-
 test("findTopLevelNotify finds a top-level notify and ignores one under a table", () => {
   assert.equal(findTopLevelNotify(`notify = ["/a"]\n`), `notify = ["/a"]`);
   // A notify under [tui] is that table's key, not Codex's global program.

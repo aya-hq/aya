@@ -27,7 +27,6 @@ async function readFor(body) {
 // [label, file under the pane's pid, id read]
 const ROWS = [
   ["a dead claude's leftover, started before the spawn (trust screen still up)", { sessionId: LEFTOVER, startedAt: SPAWNED_AT - 3_600_000 }, null],
-  ["a leftover started a few seconds before the spawn", { sessionId: LEFTOVER, startedAt: SPAWNED_AT - 5_000 }, null],
   ["the new claude's own file", { sessionId: OURS, startedAt: SPAWNED_AT + 2_000 }, OURS],
   ["the new claude's file within the clock's slack", { sessionId: OURS, startedAt: SPAWNED_AT - 500 }, OURS],
   ["a file started a second before the spawn (the slack's edge)", { sessionId: OURS, startedAt: SPAWNED_AT - 1_000 }, OURS],

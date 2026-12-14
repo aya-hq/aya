@@ -47,13 +47,14 @@ const grokAsks = (mode) =>
 const GROK_MODES = ["always-approve", "default", "plan", "auto"];
 
 for (const mode of GROK_MODES) {
-  for (const text of QUESTIONS) {
+  // always-approve is the recorded screens' own mode; vt-hold-transcript-text-agents runs those two cases for it.
+  if (mode !== "always-approve") for (const text of QUESTIONS) {
     test(`B-1 grok ${mode}: "${text}" above its empty composer is free`, async () => {
       assert.equal(evaluateScreen(grokSaid(GROK_IDLE, text, mode), "grok"), "clear");
       assert.deepEqual(await holdsOver("grok", [grokSaid(GROK_IDLE, text, mode)]), [null]);
     });
   }
-  test(`B-1 grok ${mode}: the same text above a draft holds as a draft`, async () => {
+  if (mode !== "always-approve") test(`B-1 grok ${mode}: the same text above a draft holds as a draft`, async () => {
     assert.deepEqual(await holdsOver("grok", [grokSaid(GROK_DRAFT, QUESTIONS[0], mode)]), [HOLD_DRAFT]);
   });
   test(`B-1 grok ${mode}: free, then its permission prompt, then answered: free, held, free`, async () => {

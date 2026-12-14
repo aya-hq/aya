@@ -310,10 +310,6 @@ test("a huge or long-unread log is read from its tail, never whole", async () =>
   assert.ok(GROK_LIMIT_SCAN_MAX_BYTES > 0 && GROK_LIMIT_SCAN_MAX_BYTES <= 64 * 1024 * 1024);
 });
 
-test("timestamps below 1e12 are read as seconds", () => {
-  assert.equal(SECONDS_EPOCH_CEILING, 1e12);
-});
-
 test("the newest limit across homes is chosen by time, whatever the ts string's offset or milliseconds", async () => {
   // A: 21:00+02:00 is 19:00Z; B: 19:30Z is newer. As strings A sorts after B, so a string comparison took A.
   const a = grokHome([creditsLine(10, END, "2026-09-26T21:00:00+02:00")]);

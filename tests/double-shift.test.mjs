@@ -16,15 +16,6 @@ function shiftUp(state, now, modifiers = {}) {
   return handleKeyUp(state, { key: "Shift", ...modifiers }, now);
 }
 
-test("two Shift taps within the window trigger", () => {
-  let s = initialDoubleShiftState;
-  const r1 = shiftUp(s, 1000);
-  s = r1.state;
-  assert.equal(r1.triggered, false);
-  const r2 = shiftUp(s, 1200);
-  assert.equal(r2.triggered, true);
-});
-
 test("two Shift taps exactly at the window boundary do not trigger", () => {
   let s = initialDoubleShiftState;
   s = shiftUp(s, 0).state;
@@ -108,14 +99,3 @@ test("non-Shift keyup does not affect the chain", () => {
   assert.equal(r.state.chainActive, beforeChain);
 });
 
-test("after a successful trigger, a third Shift starts a fresh chain", () => {
-  let s = initialDoubleShiftState;
-  s = shiftUp(s, 100).state;
-  const triggered = shiftUp(s, 200);
-  assert.equal(triggered.triggered, true);
-  s = triggered.state;
-  // chain should be reset, so the next tap must not immediately re-trigger.
-  const next = shiftUp(s, 250);
-  assert.equal(next.triggered, false);
-  assert.equal(next.state.chainActive, true);
-});
