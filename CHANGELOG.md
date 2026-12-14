@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Switching to a terminal shows it in one frame (about 15 ms) instead of about 68 ms with a long history: a terminal is no longer rebuilt, with its whole history replayed, every time it is shown.
+
 ## v0.26.0 - 2026-12-13
 
 - Right-click a terminal in any window layout to move it to the start or close the other terminals in its project. Closing others asks for confirmation before stopping their processes.
