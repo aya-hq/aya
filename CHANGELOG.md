@@ -5,6 +5,7 @@
 - Conversation GUI: restarting the agent right after sending a message no longer leaves the conversation stuck on "working" with a Stop button that never goes away.
 - Conversation GUI: a command typed right after sending a message (`/chrome off`, `/btw`) waits for that message's turn to start. It could run in the moment before the turn began and change the Chrome connection during a turn, or answer `/btw` from the previous turn.
 - Restart Aya and Restart to update are never deferred. When Aya cannot hand the terminal host over to the next launch, or a terminal cannot move to the updated Aya, it restarts or installs anyway, as quitting does: the host keeps its processes and the next Aya says what it cannot reattach.
+- Switching terminals no longer rebuilds the terminal you switch to and replays its history: switching is several times faster with a long history. A full-screen program such as Antigravity (agy) redraws when its terminal is shown again, and the terminal stays hidden until it has, instead of showing a broken layout until a key is pressed.
 
 ## v0.26.0 - 2026-12-13
 

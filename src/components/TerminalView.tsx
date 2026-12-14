@@ -76,6 +76,10 @@ const SMOOTH_SCROLL_DURATION_MS = 125;
 // Delay before re-fitting/repainting a freshly-shown terminal, giving xterm a
 // beat to finish measuring after a visibility/layout change.
 const RENDER_REPAIR_DELAY_MS = 80;
+// A full-screen program redraws in a few chunks after a resize; the pane is shown once it has been quiet this long...
+const REDRAW_SETTLE_MS = 30;
+// ...or after this long at most, so a program that never answers still shows its screen.
+const REDRAW_HOLD_MAX_MS = 300;
 // Retry delay for focusing the active terminal once it's done measuring.
 const FOCUS_RETRY_DELAY_MS = 60;
 
@@ -475,13 +479,16 @@ function TerminalViewComponent({
    */
   const reassertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (reassertTimerRef.current) clearTimeout(reassertTimerRef.current); }, []);
-  const forcePtyReassert = useCallback(() => {
-    if (reassertTimerRef.current) return;
+  /** True when the nudge went out, so a redraw is on its way. */
+  const forcePtyReassert = useCallback((): boolean => {
+    if (reassertTimerRef.current) return false;
     const t = xtermRef.current;
-    if (!t || t.cols <= 0 || t.rows <= 0 || handoverInputPausedRef.current) return;
+    if (!t || t.cols <= 0 || t.rows <= 0 || handoverInputPausedRef.current) return false;
     const c = t.cols;
     const r = t.rows;
-    if (richInputRef.current) {
+    // A same-size resize sends no SIGWINCH, so a program that draws a full screen must get the nudge. Not every one
+    // turns on focus reporting (agy only switches to the alternate screen), so the alternate screen counts as well.
+    if (richInputRef.current || t.buffer.active.type === "alternate") {
       void window.aya.ptyResize(terminal.id, c, r + 1).catch(()=>{});
       reassertTimerRef.current = setTimeout(() => {
         reassertTimerRef.current = null;
@@ -490,13 +497,38 @@ function TerminalViewComponent({
           void window.aya.ptyResize(terminal.id, c, r).catch(()=>{});
         }
       }, 0);
-    } else {
-      void window.aya.ptyResize(terminal.id, c, r).catch(()=>{});
-      reassertTimerRef.current = setTimeout(() => {
-        reassertTimerRef.current = null;
-      }, 0);
+      return true;
     }
+    void window.aya.ptyResize(terminal.id, c, r).catch(()=>{});
+    reassertTimerRef.current = setTimeout(() => {
+      reassertTimerRef.current = null;
+    }, 0);
+    return false;
   }, [terminal.id]);
+
+  // Hold the shown pane hidden until its program has redrawn after the nudge: the screen it had while hidden can be
+  // stale or half-drawn, and showing it for a moment looks broken. Output that goes quiet, or the cap, reveals it.
+  const redrawHoldRef = useRef<{ settle: ReturnType<typeof setTimeout> | null; cap: ReturnType<typeof setTimeout> } | null>(null);
+  const revealAfterRedraw = useCallback(() => {
+    const hold = redrawHoldRef.current;
+    if (!hold) return;
+    if (hold.settle) clearTimeout(hold.settle);
+    clearTimeout(hold.cap);
+    redrawHoldRef.current = null;
+    if (containerRef.current) containerRef.current.style.opacity = "";
+  }, []);
+  const holdUntilRedrawn = useCallback(() => {
+    if (redrawHoldRef.current || !containerRef.current) return;
+    containerRef.current.style.opacity = "0";
+    redrawHoldRef.current = { settle: null, cap: setTimeout(revealAfterRedraw, REDRAW_HOLD_MAX_MS) };
+  }, [revealAfterRedraw]);
+  const noteRedrawOutput = useCallback(() => {
+    const hold = redrawHoldRef.current;
+    if (!hold) return;
+    if (hold.settle) clearTimeout(hold.settle);
+    hold.settle = setTimeout(revealAfterRedraw, REDRAW_SETTLE_MS);
+  }, [revealAfterRedraw]);
+  useEffect(() => revealAfterRedraw, [revealAfterRedraw]);
 
   // RECOVER: the expensive path. clearTextureAtlas() throws away the whole
   // glyph cache and forces every visible cell to re-rasterize - that full
@@ -889,7 +921,9 @@ function TerminalViewComponent({
             if(displayGeneration){void window.aya.acknowledgeHandoverDisplay(terminal.id,displayGeneration,event.replayToken).catch(()=>{});displayGeneration=null;}
           });
         } else {
-          term.write(displayChunk);
+          // Reveal only once xterm has parsed the redraw, not when it arrived.
+          if (redrawHoldRef.current) term.write(displayChunk, noteRedrawOutput);
+          else term.write(displayChunk);
         }
         if (!event.replay && !didPostLoadResizeRef.current) {
           didPostLoadResizeRef.current = true;
@@ -1245,15 +1279,15 @@ function TerminalViewComponent({
     // rich TUIs) so harnesses re-render their static layout when the terminal
     // view is brought back (tab switch, split activation, etc.).
     healWebgl();
+    if (forcePtyReassert()) holdUntilRedrawn();
     repaintTerminal(false);
-    forcePtyReassert();
     const frame = requestAnimationFrame(() => repaintTerminal(false));
     const timer = setTimeout(() => repaintTerminal(false), RENDER_REPAIR_DELAY_MS);
     return () => {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
-  }, [isVisible, healWebgl, repaintTerminal, forcePtyReassert]);
+  }, [isVisible, healWebgl, repaintTerminal, forcePtyReassert, holdUntilRedrawn]);
 
   // Single source of truth for keyboard focus: whenever this becomes THE active
   // terminal (tab switch, split-pane navigation, or an overlay/modal closing),

@@ -182,7 +182,9 @@ export const PaneGrid = memo(function PaneGrid({
   });
   return (
     <div className={`aya-panes ${isSplit ? "aya-panes--split" : ""}`}>
-      {paneRects.map(({ leafId, terminalId, rect }) => {
+      {/* One array for shown and hidden terminals: React matches keys only within one array, so a terminal moving
+          between two lists (every tab switch) was unmounted and built again, replaying its whole history. */}
+      {[...paneRects.map(({ leafId, terminalId, rect }) => {
         const terminal = terminalId ? terminals[terminalId] : null;
         // Panes are positioned from the tree's rectangles rather than
         // nested to match it: nesting would move each TerminalView in
@@ -312,8 +314,8 @@ export const PaneGrid = memo(function PaneGrid({
             enableWebgl={!isSplit}
           /></LocalErrorBoundary>
         );
-      })}
-      {hiddenTerminals.map((t) => {
+      }),
+      ...hiddenTerminals.map((t) => {
         const project = findProject(projects, t.projectSlug);
         const projectPresets =
           project?.remote && remotePresetsByProject[t.projectSlug]
@@ -331,7 +333,7 @@ export const PaneGrid = memo(function PaneGrid({
             enableWebgl={false}
           /></LocalErrorBoundary>
         );
-      })}
+      })]}
       {Object.values(terminals).map(terminal => {
         const project = findProject(projects, terminal.projectSlug);
         const preset = getPreset(presets, terminal.presetId);
