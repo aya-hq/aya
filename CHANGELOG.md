@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Conversation GUI: restarting the agent right after sending a message no longer leaves the conversation stuck on "working" with a Stop button that never goes away.
+- Conversation GUI: a command typed right after sending a message (`/chrome off`, `/btw`) waits for that message's turn to start. It could run in the moment before the turn began and change the Chrome connection during a turn, or answer `/btw` from the previous turn.
+
 ## v0.26.0 - 2026-12-13
 
 - Right-click a terminal in any window layout to move it to the start or close the other terminals in its project. Closing others asks for confirmation before stopping their processes.

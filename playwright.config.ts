@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import { defineConfig } from "@playwright/test";
 import {
   EXPECT_TIMEOUT_MS,
@@ -19,6 +19,11 @@ if (!basename(process.env.AYA_HOME ?? "").startsWith(RUNNER_HOME)) {
   process.env.AYA_HOME = own;
   process.on("exit", () => rmSync(own, { recursive: true, force: true }));
 }
+
+// Specs that run bin/aya with a seeded HOME get this run's node first in PATH: a version manager's shim (mise,
+// asdf) reads its config trust from HOME and refused to run there, so those specs failed on a developer's machine.
+const NODE_DIR = dirname(process.execPath);
+if ((process.env.PATH ?? "").split(delimiter)[0] !== NODE_DIR) process.env.PATH = `${NODE_DIR}${delimiter}${process.env.PATH ?? ""}`;
 
 // These specs touch the OS clipboard, native-window focus/display, or
 // temporarily change the shared PTY host script or app package version. They

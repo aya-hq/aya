@@ -2,8 +2,6 @@ import type { PaneStateResult } from "./pane-state";
 
 // "busy" is internal: the CLI offers idle, waiting and exited. A send --wait uses it to see the agent start.
 export type PaneWaitCondition = "idle" | "waiting" | "exited" | "busy";
-export const PANE_WAIT_DEFAULT_TIMEOUT_MS = 30_000;
-
 export interface PaneWaitTarget {
   terminalId: string;
   name: string;
