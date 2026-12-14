@@ -242,17 +242,16 @@ test('Restart Aya publishes its credentials before leaving the same host and pan
  await expect(second.window.getByRole('tablist',{name:'Projects'}).getByRole('tab')).toHaveCount(1);
 });
 
-test('Restart Aya defers a restart whose host credentials cannot be handed over',async({seeded})=>{
+test('Restart Aya restarts even when its host credentials cannot be handed over',async({seeded})=>{
  const first=await launch(seeded,1,false,false,false,0,true);await waitForShellReady(first.window);
  await expect.poll(()=>identities(seeded.ayaHome).length).toBe(2);
- const before=identities(seeded.ayaHome);
- await clickRestartAya(first.app);
- expect(existsSync(join(seeded.ayaHome,'test-relaunch.json'))).toBe(false);
- const diagnostic=join(seeded.ayaHome,'diagnostics.log');
- await expect.poll(()=>existsSync(diagnostic)?readFileSync(diagnostic,'utf8'):'').toContain('"ev":"aya-restart-deferred"');
- await first.window.evaluate(()=>window.aya.ptyWrite('tab-left',"printf 'STILL_CONNECTED\\n'\r"));
- await expectPtyLine(first.window, 'tab-left', "STILL_CONNECTED");
- expect(identities(seeded.ayaHome)).toEqual(before);
+ const exited=new Promise<void>(resolve=>first.app.process().once('exit',()=>resolve()));
+ await clickRestartAya(first.app);await exited;
+ apps.splice(apps.indexOf(first.app),1);
+ expect(JSON.parse(readFileSync(join(seeded.ayaHome,'test-relaunch.json'),'utf8')).args).toContain('--aya-restore-workspace');
+ const diagnostics=readFileSync(join(seeded.ayaHome,'diagnostics.log'),'utf8');
+ expect(diagnostics).toContain('"ev":"aya-restart-without-handover"');
+ expect(diagnostics).not.toContain('aya-restart-deferred');
 });
 
 test('a connected Conversation pane never holds Restart Aya back',async({seeded})=>{
@@ -289,7 +288,7 @@ test('a stopped saved workspace stays stopped even when its host is gone',async(
  expect(requests.length).toBeGreaterThan(0);expect(requests.every(req=>req.attachIfReused)).toBe(true);
 });
 
-test('terminal creation is disabled and safely refused while update preparation later fails',async({seeded})=>{
+test('terminal creation is disabled and safely refused while update preparation runs; a failed preparation still installs',async({seeded})=>{
  expectHeadlessUiEvents(seeded,[{kind:'notification.show',detail:'Aya update ready: Restart Aya to install the update.'}]);
  test.setTimeout(45000);const first=await launch(seeded,1,false,true,false,0,false,false,true);await waitForShellReady(first.window);
  await first.window.evaluate(()=>window.aya.ptyWrite('tab-left','exit\r'));
@@ -311,17 +310,8 @@ test('terminal creation is disabled and safely refused while update preparation 
  await first.window.keyboard.press('Escape');
  await expect.poll(()=>inventory(seeded.ayaHome).panes.some(p=>p.id==='tab-left')).toBe(false);
  writeFileSync(join(seeded.root,'release-update-prepare'),'go');
- await expect.poll(()=>first.window.evaluate(()=>window.aya.getUpdateStatus())).toMatchObject({phase:'downloaded'});
- await expect.poll(()=>first.window.evaluate(()=>window.aya.getUpdateStatus())).not.toHaveProperty('preparingUpdate');
- await expect(first.window.locator('.aya-launcher-btn').first()).toBeEnabled();
- await expect.poll(()=>inventory(seeded.ayaHome).panes.some(p=>p.id==='tab-left')).toBe(false);
- const beforeIds=inventory(seeded.ayaHome).panes.map(p=>p.id);
- await first.window.locator('.aya-launcher-btn').first().click();
- await expect.poll(()=>inventory(seeded.ayaHome).panes.filter(p=>!beforeIds.includes(p.id))).toHaveLength(1);
- const created=inventory(seeded.ayaHome).panes.find(p=>!beforeIds.includes(p.id))!;
- expect(inventory(seeded.ayaHome).panes).toHaveLength(beforeIds.length+1);
- await first.window.evaluate(id=>window.aya.ptyWrite(id,"printf 'AFTER_CANCEL\\n'\r"),created.id);
- await expect.poll(()=>first.window.evaluate(id=>window.aya.ptyBuffer(id),created.id)).toContain('AFTER_CANCEL\r\n');
+ await expect.poll(()=>first.app.evaluate(()=>!!(globalThis as unknown as {installerHandedOff?:boolean}).installerHandedOff)).toBe(true);
+ expect(readFileSync(join(seeded.ayaHome,'diagnostics.log'),'utf8')).toContain('"ev":"update-without-planned-handover"');
 });
 
 
@@ -494,18 +484,14 @@ test('a capped renderer capture restores with a visible oldest-history-cut notic
  expect(readFileSync(join(seeded.ayaHome,'diagnostics.log'),'utf8')).toContain('handover-history-cut');
 });
 
-test('Restart to update defers installation when any pane cannot follow and keeps both processes',async({seeded})=>{
+test('Restart to update installs even when a pane cannot follow',async({seeded})=>{
  expectHeadlessUiEvents(seeded,[{kind:'notification.show',detail:'Aya update ready: Restart Aya to install the update.'}]);
  test.setTimeout(45000);
  appendFileSync(hostScript,`\nconst UpdateTestAdapter=require('./pty-owner-adapter').OwnerPty,updateFreeze=UpdateTestAdapter.prototype.freezeForHandover;UpdateTestAdapter.prototype.freezeForHandover=function(...args){if(this.pane.id==='tab-right')throw Error('test update route ineligible process');return updateFreeze.apply(this,args);};\n`);
  const first=await launch(seeded,0,false,true);await waitForShellReady(first.window);await expect.poll(()=>inventory(seeded.ayaHome).panes.length).toBe(2);
- const before=identities(seeded.ayaHome);
  await first.app.evaluate(({app})=>{(globalThis as unknown as {testUpdater:{emit:(event:string,data:unknown)=>void}}).testUpdater.emit('update-downloaded',{version:app.getVersion()});});
  await first.window.evaluate(()=>window.aya.installUpdate());
  const result=await first.app.evaluate(()=>{const g=globalThis as unknown as {handoverQuestions:unknown[];installerHandedOff?:boolean};return{questions:g.handoverQuestions,installed:!!g.installerHandedOff};});
- expect(result).toEqual({questions:[],installed:false});
- expect(readdirSync(seeded.ayaHome).filter(name=>/^pty-handover\.[a-f0-9]{64}\.json$/.test(name))).toHaveLength(0);
- expect(identities(seeded.ayaHome)).toEqual(before);
- await first.window.evaluate(()=>window.aya.ptyWrite('tab-right',"printf 'UPDATE_DEFERRED_ALIVE\\n'\r"));
- await expect.poll(()=>first.window.evaluate(()=>window.aya.ptyBuffer('tab-right'))).toContain('UPDATE_DEFERRED_ALIVE\r\n');
+ expect(result).toEqual({questions:[],installed:true});
+ expect(readFileSync(join(seeded.ayaHome,'diagnostics.log'),'utf8')).toContain('"ev":"update-without-planned-handover"');
 });

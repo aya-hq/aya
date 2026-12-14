@@ -642,40 +642,37 @@ const updates = createUpdates({
     if (restartingAya || appQuitting) return false;
     // Conversation panes never hold a restart back: their conversations are saved and resume in the next Aya
     // (Claude --resume, Codex thread/resume); a turn still running is asked about by the quit itself.
-    if (!await plannedUpdate.prepare()) return false;
+    // An update is never refused either: when the planned handover cannot be prepared (a pane that cannot move,
+    // a host that does not answer), Aya installs the way an ordinary quit does and keeps the host running.
+    if (!await plannedUpdate.prepare()) {
+      const handedOver = await ptyHost.announceOrdinaryQuit(true).catch(() => false);
+      diagnosticsLog.append("update-without-planned-handover", { ordinaryHandover: handedOver });
+      ordinaryQuitAnnounced = true;
+    }
     // Let already-submitted project changes finish before the updater closes windows.
     await projectStateTransaction(async () => {});
     // The installer closes the windows before before-quit runs, so conversations are saved here.
     await flushGuiConversationsForQuit(GUI_QUIT_FLUSH_MS);
     return true;
   },
-  abortPlannedUpdate:()=>plannedUpdate.abort(),
+  abortPlannedUpdate:async()=>{
+    await plannedUpdate.abort();
+    if (ordinaryQuitAnnounced && !appQuitting) { ordinaryQuitAnnounced = false; await ptyHost.abortOrdinaryQuitAnnouncement(); }
+  },
   canInstallOnQuit: async () => await noTerminalHost(),
 });
 
 async function restartAya(): Promise<void> {
   if (appQuitting || restartingAya || updates.getUpdateStatus().preparingUpdate) return;
-  const unavailable = (detail: string) => {
-    const options = { type: "warning" as const, message: "Aya restart deferred", detail };
-    const parent = focusedAyaWindow();
-    return parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
-  };
   restartingAya = true;
-  try {
-    await projectStateTransaction(async () => {});
-    if (!await noTerminalHost() && !await ptyHost.announceOrdinaryQuit(installedBuild.replaced() || staleHostDetected())) {
-      throw new Error("Terminal host handover unavailable");
-    }
-    ordinaryQuitAnnounced = true;
-    app.relaunch({ args: [...process.argv.slice(1).filter(arg => arg !== AYA_RESTART_ARG), AYA_RESTART_ARG] });
-    app.quit();
-  } catch (error) {
-    diagnosticsLog.append("aya-restart-deferred", { reason: String(error) });
-    ordinaryQuitAnnounced = false;
-    await ptyHost.abortOrdinaryQuitAnnouncement();
-    restartingAya = false;
-    await unavailable("Aya could not prepare the terminal host connection for the next launch. The current session is still open.");
-  }
+  await projectStateTransaction(async () => {}).catch(() => {});
+  // A restart is never refused. When the host connection cannot be handed to the next Aya, it restarts anyway,
+  // like an ordinary quit: the terminal host keeps its processes and the next Aya says what it cannot reattach.
+  const handedOver = await noTerminalHost() || await ptyHost.announceOrdinaryQuit(installedBuild.replaced() || staleHostDetected()).catch(() => false);
+  if (!handedOver) diagnosticsLog.append("aya-restart-without-handover", {});
+  ordinaryQuitAnnounced = true;
+  app.relaunch({ args: [...process.argv.slice(1).filter(arg => arg !== AYA_RESTART_ARG), AYA_RESTART_ARG] });
+  app.quit();
 }
 
 function assertSpawnAllowed(): void {
