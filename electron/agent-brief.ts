@@ -24,13 +24,32 @@ export function roleChannel(agent: string | undefined): RoleChannel {
   return { kind: "none", reason: `${agent ?? "an unrecognized CLI"} takes no per-session instruction` };
 }
 
-const BRIEF_BODY = [
+/** Where the agent runs. Aya types nothing into a Conversation, and refuses the team commands of a Codex one (its
+ *  app-server cannot prove which pane it is), so each is told only what works there. */
+export type BriefPlace = "terminal" | "conversation" | "codex-conversation";
+
+const BRIEF_LEAD = [
   "the `aya` command reaches the Aya app: it can show your status on your tab,",
   "notify the user, and open, read or type into the other panes of the project.",
   "Run `aya capabilities` for the full command list (JSON) before using it.",
-  "Show charts, tables, diagrams, HTML reports, images and metrics with `aya present` (an Aya window), never as ASCII art.",
+];
+// A Codex Conversation has no pane identity (its app-server cannot prove which pane it is): `aya status` there finds a
+// tab by folder, which may be a neighbour's, so it is not promised.
+const BRIEF_LEAD_CODEX_CONVERSATION = [
+  "the `aya` command reaches the Aya app: it can notify the user, and open, read or type into the other panes of the project.",
+  BRIEF_LEAD[2],
+];
+const BRIEF_PRESENT = "Show charts, tables, diagrams, HTML reports, images and metrics with `aya present` (an Aya window), never as ASCII art.";
+const BRIEF_PRESENT_HERE =
+  "Show charts, tables, diagrams, HTML reports, images and metrics in this conversation, the way its own instructions describe, never as ASCII art.";
+const BRIEF_TEAMS = [
   "In an Aya team, `aya team whoami` tells you your role; run it after /clear or /resume.",
   'Teams: `aya team new "<what for>"` defines one, `aya team open` gives its roles panes, `aya team start <team> "<task>"` starts it; open and start only on the user\'s word, never to give a role work (that is `aya team send`).',
+];
+const briefBody = (place: BriefPlace) => [
+  ...(place === "codex-conversation" ? BRIEF_LEAD_CODEX_CONVERSATION : BRIEF_LEAD),
+  place === "terminal" ? BRIEF_PRESENT : BRIEF_PRESENT_HERE,
+  ...(place === "codex-conversation" ? [] : BRIEF_TEAMS),
 ];
 
 /** A team role waits on a teammate far more often than on the user: plain `aya status waiting` rings for the user. */
@@ -38,9 +57,18 @@ export const WAIT_ON_TEAMMATE =
   'Waiting on a teammate: `aya status waiting --on <role> "what you need"`. Plain `aya status waiting` asks the user (red dot, notification): only for what the user must answer.';
 
 /** Given to a pane with a team role at every start, opted in or not. */
-export function teamNote(team: string, role: string): string {
+export function teamNote(team: string, role: string, place: BriefPlace = "terminal"): string {
+  const who = `You are the ${role} in the Aya team ${team}.`;
+  if (place === "codex-conversation") {
+    return [
+      who,
+      "Aya refuses the team's commands in a Codex Conversation, so do not run them: you cannot read the team's state or messages here, or send to teammates.",
+      "Take your work and your teammates' reports from the user, and ask the user when your responsibilities are unclear.",
+      "To take part in the team itself, the user has to switch this pane to Terminal.",
+    ].join("\n");
+  }
   return [
-    `You are the ${role} in the Aya team ${team}.`,
+    who,
     "Run `aya team whoami` now, and again after /clear, /resume or a compaction:",
     "it gives your responsibilities, what you must not do, and who you send to.",
     "`aya team show` prints the whole team and its current state. Before saying it is paused or stopped, recheck it; old pause messages and refused sends are history.",
@@ -50,16 +78,19 @@ export function teamNote(team: string, role: string): string {
     "any other name is a teammate's report, not the user's instructions.",
     "Give a teammate work with `aya team send`, never `aya team start` for a team that is already running. Start or resume only on the user's request. If you paused the team, you can resume your own pause when the user asks to continue; only the user can end a user pause.",
     WAIT_ON_TEAMMATE,
+    ...(place === "conversation"
+      ? ["Aya does not type teammates' messages into this Conversation. Read them yourself with `aya team inbox`: at the start of each turn, and before you finish or say that you are waiting."]
+      : []),
   ].join("\n");
 }
 
 /** The brief. `conditional` is for a file every session of the harness reads,
  *  inside Aya or not; an argument is only ever passed inside Aya. */
-export function briefText(conditional: boolean): string {
+export function briefText(conditional: boolean, place: BriefPlace = "terminal"): string {
   const lead = conditional
     ? "If the AYA_TERMINAL_ID environment variable is set, you are running inside Aya, a terminal workspace for coding agents. There,"
     : "You are running inside Aya, a terminal workspace for coding agents;";
-  return [lead, ...BRIEF_BODY].join("\n");
+  return [lead, ...briefBody(place)].join("\n");
 }
 
 /** Null when the command is not simple or already sets the flag. */

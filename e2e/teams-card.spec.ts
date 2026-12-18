@@ -33,6 +33,7 @@ const LOG = [
   msg("tester", "developer", "ok"),
   msg("user", "developer", "Make the timer pausable and keep the remaining time on reload."),
   ...Array.from({ length: 12 }, (_, i) => msg(i % 2 ? "ux-reviewer" : "developer", i % 2 ? "developer" : "ux-reviewer", `Round ${i + 1} notes: the pause button and the reload behaviour.`)),
+  msg("developer", "tester", "Report ready", { delivered: false, held: "is not running (exited, or its tab was not opened yet)" }),
   msg("tester", "developer", "2 failing: timer.test.ts resumes from 0 after reload.", { delivered: false, held: "shows an approval prompt" }),
 ].join("\n");
 
@@ -73,6 +74,7 @@ test("the log reads as a chat: oldest first, opened at the newest, the delivery 
   const entries = chat.locator(".aya-chat-entry");
   await expect(entries.first()).toContainText("Delivery test: 3/3 answered");
   await expect(entries.nth(1)).toContainText("Make the timer pausable");
+  await expect(entries.filter({ hasText: "Report ready" })).toContainText("tester has no pane assigned in this team");
   await expect(entries.last()).toContainText("2 failing: timer.test.ts resumes from 0 after reload.");
   await expect(entries.last()).toContainText("waiting in inbox: shows an approval prompt");
   await expect(entries.last()).toContainText("tester");

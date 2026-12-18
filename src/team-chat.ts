@@ -13,7 +13,7 @@ export type ChatEntry =
   | { kind: "delivery-test"; id: number; time: string; tested: string[]; answered: string[]; messages: TeamMessage[]; abnormalIds: number[] };
 
 /** Worth the user's eye: still held, or typed only after a hold. */
-export const abnormal = (m: Pick<TeamMessage, "delivered" | "held">): boolean => !m.delivered || Boolean(m.held);
+export const abnormal = (m: Pick<TeamMessage, "delivered" | "held" | "viaInbox">): boolean => !m.delivered || (!m.viaInbox && Boolean(m.held));
 
 const isDeliveryTest = (m: TeamMessage) => m.from === AYA_SENDER && m.text.startsWith(DELIVERY_TEST_PREFIX);
 

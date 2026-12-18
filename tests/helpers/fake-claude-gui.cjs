@@ -232,6 +232,14 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   if (message.type === 'user') {
     const content = Array.isArray(message.message?.content) ? message.message.content : [];
     const prompt = content.find((c) => c.type === 'text')?.text || '';
+    if (['aya team whoami', 'aya team inbox', 'aya present --title Results --table scores.json --no-open'].includes(prompt) && process.env.AYA_E2E_AYA) {
+      busy = true;
+      const child = require('node:child_process').spawn(process.env.AYA_E2E_AYA, prompt.split(' ').slice(1), { detached: true });
+      let answer = '';
+      for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { answer += chunk; });
+      child.on('close', () => complete(answer));
+      return;
+    }
     if (prompt.startsWith('/compact')) { complete('Context compacted'); return; }
     // A built-in command Claude Code runs itself, answering without the model.
     if (prompt.startsWith('/fake-context')) { busy = true; complete('Context Usage: 12k of 200k tokens'); return; }

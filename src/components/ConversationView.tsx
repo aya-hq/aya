@@ -2,6 +2,7 @@ import { Fragment,memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useS
 import { ComposerOptions } from './ComposerOptions';
 import { ContextMeter,useComposerAssist } from './ComposerAssist';
 import { useComposerMenus } from './ComposerMenus';
+import { pendingProjectSave } from '../project-persistence';
 import { clipboardMarkdown } from '../clipboard-markdown';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -634,6 +635,9 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       else if (saved.turnOutcome) setTurnOutcome(saved.turnOutcome as 'complete' | 'interrupted' | 'failed');
       if (!saved.busy) setUsageLimit(parseUsageLimit(saved.usageLimit));
       setRestored(true);
+      // A failed save is retried by the project's own saves; the connect goes ahead (main checks what it can read).
+      await pendingProjectSave(terminal.projectSlug)?.catch(() => {});
+      if (!mounted) return;
       const result = await api.invoke(terminal.id, 'connect', { cwd: terminal.cwd, configDir: preset.configDir, agent: guiAgent, unsafeMode: preset.unsafeMode === true, permissionMode: savedMode, promptSuggestions: assist.suggestionsOn });
       if (mounted) { setAvailableAttachmentIds(new Set(result.attachmentIds)); setPermissionModeValue(sessionPermissionMode(result)); setReady(result.connected !== false); setModel(str(result.model)); setRestored(true); void api.invoke(terminal.id, 'models').then(result => { if (mounted && Array.isArray(obj(result).data)) setModels(obj(result).data as ModelOption[]); }).catch(() => {}); }
     })().catch(e => { if (mounted) fail(e); }).finally(() => { if (mounted) setConnecting(false); });
@@ -757,7 +761,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     const timer = setTimeout(() => {
       if (next.action === 'wake') { setUsageLimit(old => old && old.snoozed ? { ...old, snoozed: false } : old); setLimitClock(n => n + 1); return; }
       setQueueHeld(false);
-      void dispatchRef.current(RESUME_PROMPT);
+      void dispatchRef.current(RESUME_PROMPT, [], true, undefined, undefined, 0);
     }, timerDelay(next.inMs));
     return () => clearTimeout(timer);
   }, [usageLimit, limitClock, ready, busy, requests.length, switching, draftOpen]);
@@ -808,7 +812,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     const shown = () => setMessages(old => [...old, { id: crypto.randomUUID(), type: 'user', text: `↳ ${note}` }]);
     if (reason) { shown(); return; }
     try { await invoke('steer', note); shown(); }
-    catch { setQueue(old => [...old, { id: crypto.randomUUID(), text: note, attachments: [] }]); }
+    catch { setQueue(old => [...old, { id: crypto.randomUUID(), text: note, attachments: [], at: Date.now() }]); }
   };
   const command = async (name: string, argument: string) => {
     const revision = ['status', 'help', 'btw', 'chrome', 'usage'].includes(name) ? ++sideRevision.current : sideRevision.current;
@@ -862,7 +866,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     // Wait for the current turn, and finish the side answer before dispatching queued messages.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, busy, sideQuestion, capabilities.sideWhileWorking]);
-  const dispatch = async (text: string, files: Attachment[] = [], followSent = true, queuedId?: string, questionAnswer?: QuestionAnswer) => {
+  /** `writtenAt`: when the user wrote the message (epoch ms), 0 for an automatic one; a question asked later stays open. */
+  const dispatch = async (text: string, files: Attachment[] = [], followSent = true, queuedId?: string, questionAnswer?: QuestionAnswer, writtenAt = Date.now()) => {
     if (dispatching.current) return false;
     dispatching.current = true;
     if (queuedId) setPendingQueuedId(queuedId);
@@ -871,7 +876,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     const messageId = crypto.randomUUID();
     setMessages(old => [...old, { id: messageId, type: 'user', delivery: 'sending', text: text + (files.length ? `\n\n${files.map(a => `📎 ${a.name}`).join(' · ')}` : '') }]);
     try {
-      const sent = obj(await invoke('send', { text, attachmentIds: files.map(a => a.id), model: selectedModel || undefined, effort: effort || undefined, ...(capabilities.plan && (planRef.current || planWasOn.current) ? { plan: planRef.current } : {}) }));
+      const sent = obj(await invoke('send', { text, writtenAt, attachmentIds: files.map(a => a.id), model: selectedModel || undefined, effort: effort || undefined, ...(capabilities.plan && (planRef.current || planWasOn.current) ? { plan: planRef.current } : {}) }));
       planWasOn.current = planRef.current;
       const editInfo = Object.keys(obj(sent.rewind)).length ? { ...obj(sent.rewind) as EditInfo, prompt: text } : null;
       setMessages(old => old.map(m => m.id === messageId ? { ...m, delivery: 'sent', ...(editInfo ? { edit: { ...m.edit, ...editInfo } } : {}) } : m.id === questionAnswer?.messageId ? { ...m, questionAnswers: questionAnswer.answers } : m));
@@ -886,7 +891,8 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     // Not while editing an earlier message: a queued turn would land before the edit and be rewound with it.
     if (!ready || busy || sideQuestion || queueHeld || !queue.length || requests.length || edit.editing || dispatching.current || steering.current) return;
     const next = queue[0];
-    void dispatch(next.text, next.attachments, false, next.id, next.questionAnswer);
+    // A queue restored from before `at` was kept: written before any question asked since.
+    void dispatch(next.text, next.attachments, false, next.id, next.questionAnswer, next.at ?? 0);
     // Queue changes drive dispatch. Model/effort changes apply to the next turn.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, busy, sideQuestion, queueHeld, queue, requests.length, edit.editing, dispatchRevision, steerPending]);
@@ -936,15 +942,15 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
       if (declining) { await declineWithNote(declining, text.trim()); return; }
       if (busy || sideQuestion || queue.length || dispatching.current) {
         if (!dispatching.current && sendAction({ mustWait: true, busy, steerSupported: capabilities.steer, preference: followUp, opposite, hasAttachments: attachments.length > 0, isCommand: false }) === 'steer') { await steer(text); return; }
-        setQueue(old => [...old, { id: crypto.randomUUID(), text: text || 'Inspect the attached files.', attachments }]); setPrompt(''); setAttachments([]); return;
+        setQueue(old => [...old, { id: crypto.randomUUID(), text: text || 'Inspect the attached files.', attachments, at: Date.now() }]); setPrompt(''); setAttachments([]); return;
       }
       const files = attachments;
       setPrompt(''); setAttachments([]);
-      const revision = draftRevision.current;
-      if (!await dispatch(text || 'Inspect the attached files.', files)) {
+      const revision = draftRevision.current, writtenAt = Date.now();
+      if (!await dispatch(text || 'Inspect the attached files.', files, true, undefined, undefined, writtenAt)) {
         if (draftRevision.current === revision) { setPrompt(text); setAttachments(files); }
         else {
-          setQueue(old => [{ id: crypto.randomUUID(), text: text || 'Inspect the attached files.', attachments: files }, ...old]);
+          setQueue(old => [{ id: crypto.randomUUID(), text: text || 'Inspect the attached files.', attachments: files, at: writtenAt }, ...old]);
           setError(old => `${old} Message preserved in the paused queue.`.trim());
         }
       }
@@ -974,7 +980,9 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     if (queuedId) setPendingQueuedId(queuedId);
     setError('');
     const revision = draftRevision.current;
-    try { await invoke('steer', text); setMessages(old => [...old.map(m => m.id === questionAnswer?.messageId ? { ...m, questionAnswers: questionAnswer.answers } : m), { id: crypto.randomUUID(), type: 'user', text: `↳ ${text}` }]); if (queuedId) setQueue(old => old.filter(q => q.id !== queuedId)); else if (clearDraft && draftRevision.current === revision) setPrompt(''); return true; }
+    // A queued message keeps when it was written: it answers only a question asked before (a restored one, none).
+    const queued = queuedId ? queue.find(q => q.id === queuedId) : undefined;
+    try { await invoke('steer', queued ? { text, writtenAt: queued.at ?? 0 } : text); setMessages(old => [...old.map(m => m.id === questionAnswer?.messageId ? { ...m, questionAnswers: questionAnswer.answers } : m), { id: crypto.randomUUID(), type: 'user', text: `↳ ${text}` }]); if (queuedId) setQueue(old => old.filter(q => q.id !== queuedId)); else if (clearDraft && draftRevision.current === revision) setPrompt(''); return true; }
     catch (e) { fail(e); if (queuedId) setQueueHeld(true); return false; }
     finally { steering.current = false; setSteerPending(false); if (queuedId) setPendingQueuedId(null); setError(old => old === STEER_PENDING_ERROR ? '' : old); }
   };
@@ -988,7 +996,7 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     if (busy && capabilities.steer) {
       await steer(reply, undefined, false, questionAnswer);
     } else if (busy || sideQuestion || queue.length || dispatching.current) {
-      setQueue(old => [...old, { id: crypto.randomUUID(), text: reply, attachments: [], questionAnswer }]);
+      setQueue(old => [...old, { id: crypto.randomUUID(), text: reply, attachments: [], questionAnswer, at: Date.now() }]);
     } else {
       await dispatch(reply, [], true, undefined, questionAnswer);
     }

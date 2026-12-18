@@ -1,8 +1,8 @@
 import { createBoardInputProtection } from "./board-notices";
-import { busyGuiSessionCount,flushGuiConversationsForQuit,isGuiSessionBusy,prepareGuiRendererRecovery,registerCodexGuiIpc } from "./codex-gui-ipc";
+import { busyGuiSessionCount,flushGuiConversationsForQuit,guiPanePid,isGuiPaneConnected,isGuiPaneStopped,isGuiPaneWorking,isGuiSessionBusy,prepareGuiRendererRecovery,registerCodexGuiIpc } from "./codex-gui-ipc";
 import { registerFanOutIpc } from "./gui-fan-out";
 import { registerWidgetScheme } from './gui-artifact-documents';
-import { isUserOnlyHold } from "./pane-holds";
+import { HOLD_CONVERSATION, HOLD_CONVERSATION_STOPPED, isUserOnlyHold } from "./pane-holds";
 import { findAuthTransferTicket } from "./pty-host-auth-ticket";
 import type { ScreenRuleSet } from "./screen-rule-data";
 import { fetchUserRuleFile } from "./screen-rule-fetch";
@@ -97,7 +97,9 @@ import { watchOmarchyTheme } from "./omarchy";
 import { confirmOpen,deliverConfirmedOpen,dispatchOpenProject,failOpen,findDirInArgv,logOpenFailure } from "./open-delivery";
 import {
 	createPaneBriefDeps,
+	guiStart,
 	loginShellEnv,
+	paneInConversation,
 	removePaneBrief,
 	roleNoteReport,
 	sweepPaneBriefs,
@@ -153,7 +155,7 @@ import { refreshStatusCodexHookScript } from "./status-hook-codex";
 import { withLaunchHolds,withSpawnHolds,type TeamControlDeps } from "./team-control";
 import { watchDebugSwitch } from "./team-debug";
 import { debugPane } from "./team-debug-route";
-import { askProjectWindow,askWindowToOpenPanes,newPaneId,paneAliveOf,presetAgent,RendererRequests,teamPaneDeps,type PaneHost } from "./team-panes";
+import { askProjectWindow,askWindowToOpenPanes,conversationAgent,newPaneId,paneAliveOf,presetAgent,RendererRequests,teamPaneDeps,type PaneHost } from "./team-panes";
 import type { TeamRunner } from "./team-runner";
 import { openTeamStore } from "./team-store";
 import type {
@@ -269,7 +271,16 @@ const paneSendOptions: Parameters<typeof sendPaneTextThroughControl>[0] = {
 };
 const spawnGate = createSpawnGate();
 const paneRunning = async (ptyId: string) => (await ptyHost.getSize(ptyId)) !== null;
-const teamHold = settledAfterSubmit((terminalId, pasted) => userRulePanes.holdReason(terminalId, pasted));
+/** The process a pane's own `aya` calls descend from: its PTY's, else its Conversation agent's (Claude, Pi; Codex has
+ *  no pane identity). A PTY that runs keeps the pane, so a Conversation never takes over a running terminal's id. */
+const panePid = async (terminalId: string): Promise<number | null | undefined> => {
+  const pid = await ptyHost.getPid(terminalId);
+  return typeof pid === "number" ? pid : (guiPanePid(terminalId) ?? pid);
+};
+const teamHold = settledAfterSubmit(async (terminalId, pasted) =>
+  isGuiPaneConnected(terminalId) ? HOLD_CONVERSATION
+    : isGuiPaneStopped(terminalId) ? HOLD_CONVERSATION_STOPPED
+    : userRulePanes.holdReason(terminalId, pasted));
 const outputMarks = paneOutputMarks();
 ptyHost.attachWebContents(outputMarks.sink);
 const turnProbe: TurnProbe = {
@@ -281,7 +292,7 @@ const turnProbe: TurnProbe = {
 const startingHold = withSpawnHolds((terminalId) => teamHold(terminalId), (terminalId) => spawnGate.spawning(terminalId));
 /** Panes whose process called aya (not through a hook): proof that settles an unknown verdict. */
 const reachedAya = reachedAyaPanes({
-  panePid: (terminalId) => ptyHost.getPid(terminalId),
+  panePid,
   file: REACHED_AYA_FILE,
   onReached: (terminalId) => void debugPane(teamDeps, terminalId, "launch", { verdict: "reached" }),
 });
@@ -294,6 +305,7 @@ const teamDeps: TeamControlDeps = {
   listProjects: () => listProjects(),
   assignments: (projectSlug, team) => openTeamStore(AYA_HOME, projectSlug, team).assignments(),
   paneIsLive: async (terminalId) => {
+    if (isGuiPaneConnected(terminalId)) return true;
     const pid = await ptyHost.getPid(terminalId);
     return pid === undefined ? null : typeof pid === "number";
   },
@@ -319,7 +331,8 @@ async function paneScreen(terminalId: string): Promise<string | null> {
 async function paneAgent(terminalId: string): Promise<AgentKind | undefined> {
   const tab = (await listProjects()).flatMap((p) => p.tabs).find((t) => t.id === terminalId);
   const preset = tab && (await listPresets()).find((p) => p.id === tab.presetId);
-  return preset ? presetAgent(preset) : undefined;
+  // A Conversation names its agent as the renderer does (a custom preset that runs claude is Claude there).
+  return preset ? (isGuiPaneConnected(terminalId) ? conversationAgent(preset) : presetAgent(preset)) : undefined;
 }
 // Restarts that stop a turn, a shell's command or background tasks warn first, and the resumed team agents are told.
 const relaunchDeps: RelaunchDeps = {
@@ -345,19 +358,28 @@ async function askRestart(yes: string, text: string): Promise<boolean> {
   const parent = focusedAyaWindow();
   return (await (parent ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options))).response === 0;
 }
-const confirmLosingWork = (action: string, yes: string, ids?: readonly string[]) => confirmRestart(relaunchDeps, action, (text) => askRestart(yes, text), ids);
+const confirmLosingWork = (action: string, yes: string, ids?: readonly string[], deps: RelaunchDeps = relaunchDeps) => confirmRestart(deps, action, (text) => askRestart(yes, text), ids);
+/** A pane's own Restart also ends its Conversation's agent (a PTY host restart does not): with no screen, its turn or
+ *  background subagents are the work it would stop. */
+const paneRestartDeps: RelaunchDeps = {
+  ...relaunchDeps,
+  screen: async (terminalId) => (await paneScreen(terminalId)) ?? (isGuiPaneConnected(terminalId) ? "" : null),
+  busy: async (terminalId) => isGuiPaneWorking(terminalId) || await userRulePanes.paneBusy(terminalId),
+};
 const paneOpens = new RendererRequests();
 // aya team open and the Teams window's Apply panes open panes through this.
+const terminalAlive = paneAliveOf((id) => ptyHost.getSize(id), startingHold);
 const teamPaneHost: PaneHost = {
   listPresets,
   presetInstalled,
   roleLaunch: (preset, project) =>
     roleLaunchCheck(preset.command, project?.directory ?? os.homedir(), process.env, CONTROL_SOCKET_PATH, userShell()),
-  launchBlock: async (terminalId) => launchBlockOf(await ptyHost.launch(terminalId)),
+  // A Conversation has no terminal launch: "Restart terminal to check again" would send the user the wrong way.
+  launchBlock: async (terminalId) => (await paneInConversation(terminalId, paneBriefDeps).catch(() => false)) ? null : launchBlockOf(await ptyHost.launch(terminalId)),
   launchNote,
   launchUncertain: async (terminalId) => launchUnsure(await ptyHost.launch(terminalId), await reachedAya.has(terminalId)),
   // A pane still in its spawn preflight has no PTY yet but is live all the same.
-  paneAlive: paneAliveOf((terminalId) => ptyHost.getSize(terminalId), startingHold),
+  paneAlive: async (id) => isGuiPaneConnected(id) || terminalAlive(id),
   // The window that shows the project adds the tabs; main picked their ids.
   openPanes: (projectSlug, panes) => {
     return askWindowToOpenPanes(projectWindow(projectSlug), paneOpens, projectSlug, panes, !windowProjects.bootProjectsLoaded);
@@ -463,7 +485,8 @@ const { paneBriefDeps, expectRoles: expectPaneRoles } = createPaneBriefDeps({
   listProjects: () => listProjects(),
   recordsFile: PANE_LAUNCH_ROLES_FILE,
   starts: (spawn) => ptyHost.willStart(spawn),
-  running: paneRunning,
+  // A Conversation pane runs no pty: its agent runs while its session is connected.
+  running: async (ptyId) => isGuiPaneConnected(ptyId) || paneRunning(ptyId),
 });
 
 const { EXPECTED_HOST_VERSION, handleStaleHost, hostHealth, restartHostFromWindow, stopOtherHostsFromWindow,
@@ -680,7 +703,7 @@ function assertSpawnAllowed(): void {
 }
 
 function registerIpc(): TeamRunner {
-  registerCodexGuiIpc(externalShell.openExternal, createGuardedWindow, assertSpawnAllowed);
+  registerCodexGuiIpc(externalShell.openExternal, createGuardedWindow, assertSpawnAllowed, (paneId, binding) => guiStart(paneId, binding, { ...paneBriefDeps, windowsOf: (slug) => windowSlices.windowsOf(slug) }));
   registerFanOutIpc(ipcMain);
   handoverDisplays.register(ipcMain);
   // Aya Web reuses these handlers over WebSocket - record every registration
@@ -888,7 +911,7 @@ function registerIpc(): TeamRunner {
     },
     confirmRestartPane: async (ptyId) => {
       const name = (await relaunchDeps.panes([ptyId]).catch(() => []))[0]?.name ?? "this pane";
-      return confirmPaneRestart(() => confirmLosingWork(`Restarting ${name}`, "Restart", [ptyId]), (text) => askRestart("Restart", text), name);
+      return confirmPaneRestart(() => confirmLosingWork(`Restarting ${name}`, "Restart", [ptyId], paneRestartDeps), (text) => askRestart("Restart", text), name);
     },
     restartHost: restartHostFromWindow,
     retryRecovery:()=>ptyHost.retryCrashRecovery(),
@@ -1255,7 +1278,7 @@ app.whenReady().then(async () => {
     },
     // Pane read/send work regardless of which window (if any) currently owns the target project.
     ...paneSendOptions,
-    panePid: (terminalId) => ptyHost.getPid(terminalId),
+    panePid,
     // Rendered here, not in the pty host: up to ~50 ms per 1 MB would stall every
     // pane's output there.
     readPane: async (terminalId) => {

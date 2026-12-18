@@ -1,6 +1,21 @@
 import { PRESET_ID_BOARD } from "./preset-ids";
 import type { ProjectConfig, TerminalState } from "./types";
 
+// Main verifies the pane mode against the saved project before giving a GUI agent its role.
+const pendingProjects = new Map<string, Promise<void>>();
+
+export function saveProjectTabs(project: ProjectConfig): Promise<void> {
+  const write = window.aya.updateProject(project).finally(() => {
+    if (pendingProjects.get(project.slug) === write) pendingProjects.delete(project.slug);
+  });
+  pendingProjects.set(project.slug, write);
+  return write;
+}
+
+export function pendingProjectSave(slug: string) {
+  return pendingProjects.get(slug);
+}
+
 export function hydrateProjectTerminalStates(
   prev: Record<string, TerminalState>,
   project: ProjectConfig,

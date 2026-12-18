@@ -93,6 +93,11 @@ export class WindowProjectSlices {
     return union;
   }
 
+  /** Every window showing a slug: during a move both the old and the new one. */
+  windowsOf(slug: string): number[] {
+    return [...this.open].filter(([, slugs]) => slugs.includes(slug)).map(([windowId]) => windowId);
+  }
+
   /** The window currently showing a slug, if any (used by move / adopt). */
   windowOf(slug: string): number | null {
     for (const [windowId, slugs] of this.open) {

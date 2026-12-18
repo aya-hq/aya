@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from 'react';
 import type { GuiAttachment as Attachment } from '../../shared/gui-actions.cjs';
 
 export interface QuestionAnswer { messageId: string; answers: Record<string, string> }
-export interface QueuedMessage { id: string; text: string; attachments: Attachment[]; questionAnswer?: QuestionAnswer }
+export interface QueuedMessage { id: string; text: string; attachments: Attachment[]; questionAnswer?: QuestionAnswer; /** When the user wrote it (epoch ms): it answers only a question asked before. */ at?: number }
 
 /** The messages waiting for the running turn to end: each can be edited, steered into the turn, moved up or removed.
  *  A paused queue (after a stop or a usage limit) waits for Resume. */

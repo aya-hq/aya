@@ -99,7 +99,7 @@ dimension has been run end to end against every real CLI.
 | Session on resume | own session, sibling worktree's, latest in dir, none | OpenCode resumes a sibling worktree's session (10) | Claude, Codex, OpenCode. Limit: Grok resume never run for real; a sibling closed before either ran keeps `--continue` |
 | Project topology | worktree, nested, symlink, cwd outside project | Codex pane "belongs to no open project" (20) | Covered for worktree, nested, symlink. Limit: a symlink retargeted while running keeps its old key |
 | Shared config across CLIs | ~/.claude/settings.json, CODEX_HOME, daemon | Grok runs Claude's quoted hook path literally (15) | Guarded (the brief goes in at launch, never into a file another CLI reads). Limit: the real-CLI tests are opt-in and skipped in CI |
-| What each agent knows | brief version, role-note channel, after /clear or /resume | agent never learned `aya team start` (27) | Four CLIs get a role note; the others get an honest "cannot tell this CLI its role". Limit: OpenCode and Grok delivery never seen by a real CLI |
+| What each agent knows | brief version, role-note channel, after /clear or /resume | agent never learned `aya team start` (27) | Five CLIs get a role note (Pi too); the others get an honest "cannot tell this CLI its role". Limit: OpenCode and Grok delivery never seen by a real CLI |
 | Team lifecycle and trust | pulled/unsaved, agent-saved, pane plays two roles | a pulled team file ran unsaved (25) | Covered |
 | Timing and concurrency | parallel async updates, spawn vs kill, login-shell latency | two opens, the second removes the first project (13) | Covered by locks and ordering tests. Limit: the real-Claude approval race (prompt in the 150 ms before Enter) is covered with a stand-in only |
 | OS / shell | macOS/Linux, sh vs dash, bash 3.2 | exit 2 on dash, 1 on macOS (31) | Covered where dash and bash 3.2 are installed; Linux runs in CI only |
@@ -145,8 +145,10 @@ A 22-round reviewer/implementer UX session hit:
   attention count, no notification, and a lead waiting on a teammate still gets
   its rounds. The role must be one of the team's other roles (anything else is
   refused with the roles it could name; outside a team `--on` is refused). It ends
-  when that role's message is typed into the pane, or when the agent sets another
-  status; Aya's hooks do not end it. Plain `aya status waiting` stays the question
+  when that role's message is typed into the pane or read with `aya team inbox`
+  (a read whose reply never reaches the CLI keeps it), or when the agent sets
+  another status; Aya's hooks do not end it. In a Conversation the agent's
+  wait outlasts its turn: the view's own status does not replace it. Plain `aya status waiting` stays the question
   to the user. The lead's round lists both: a question under "Needs action"
   ("asked the user ... (only the user)"), a wait on a teammate under "Said they
   wait on a teammate"; neither role counts as idle. A wait on a teammate lives in
@@ -183,9 +185,9 @@ A 22-round reviewer/implementer UX session hit:
   team; outside a pane, `AYA_PROJECT_SLUG` names the project. A member reads
   the team here instead of being pointed at the file by its path (libeval-crew,
   2026-10-03); the role note and whoami name the command.
-  Only Claude, Grok, Codex and OpenCode get a role note at start, through the
+  Only Claude, Pi, Grok, Codex and OpenCode get a role note at start, through the
   CLI's own channel; any other CLI says it cannot tell it its role. The note is given whether or not the preset tells the agent about aya: Claude
-  `--append-system-prompt`, Grok `--rules`, Codex `-c developer_instructions`,
+  and Pi `--append-system-prompt`, Grok `--rules`, Codex `-c developer_instructions`,
   OpenCode a per-pane instructions file named by `OPENCODE_CONFIG` (joined to
   your own OpenCode config, not replacing it; with your own `OPENCODE_CONFIG`,
   the same instructions go through `OPENCODE_CONFIG_CONTENT`). This covers a pane whose role
@@ -345,7 +347,16 @@ A 22-round reviewer/implementer UX session hit:
   neither add nor change it (it keeps the saved one), since it would run
   outside the agent's sandbox.
 - **Log and inbox**: every message is logged in `~/.aya/teams/`, outside
-  the repo. Start team sends a delivery test.
+  the repo. Start team sends a delivery test. Check the recipient's role in
+  that team. A role with the same name in another team has its own inbox.
+  Automatic typing requires a terminal. In Conversation mode, Claude and Pi
+  are asked to run `aya team inbox` to collect reports. Codex and Antigravity
+  need Terminal for team commands. The log shows "read via inbox"
+  once the command retrieves a report. Switching to Terminal lets Aya type
+  pending reports when the team is running and the pane is ready. Start
+  types into every role's pane, so a role whose pane is in Conversation
+  mode holds Start; the role's status in the Teams window says so. A wait
+  on a teammate (`aya status waiting --on`) still shows there.
 
 ## Define a team from an agent
 

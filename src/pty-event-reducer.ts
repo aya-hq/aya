@@ -98,7 +98,7 @@ export function clearedTerminalStatus(terminal: TerminalState): TerminalState {
  *  question: Claude's Notification hook arrives as "done" while its permission dialog is up, and only the screen ends it. */
 export function applyReportedStatus(
   terminal: TerminalState,
-  { level, text, updatedAt, restart, on }: NonNullable<TerminalState["externalStatus"]>,
+  { level, text, updatedAt, restart, on, byAgent }: NonNullable<TerminalState["externalStatus"]>,
 ): TerminalState {
   if (terminal.disconnected) return terminal;
   const dialog = terminal.status === "waiting" && terminal.externalStatus?.level !== "waiting" && level !== "waiting";
@@ -106,8 +106,15 @@ export function applyReportedStatus(
     ...terminal,
     status: dialog ? "waiting" : controlLevelToTerminalStatus(level),
     bell: dialog ? terminal.bell : level === "waiting",
-    externalStatus: { level, text, updatedAt, ...(restart ? { restart } : {}), ...(level === WAITING_ON && on ? { on } : {}) },
+    externalStatus: { level, text, updatedAt, ...(restart ? { restart } : {}), ...(level === WAITING_ON && on ? { on } : {}), ...(byAgent ? { byAgent } : {}) },
   };
+}
+
+/** The agent's own wait (`aya status waiting`, a question to the user or on a teammate) outlives its turn: a
+ *  Conversation view's status other than waiting does not replace it; main ends it (an answer, a teammate's report). */
+export function agentWaitOutlasts(terminal: Pick<TerminalState, "externalStatus">, viewLevel: ReportedStatusLevel | "clear"): boolean {
+  const status = terminal.externalStatus;
+  return !!status?.byAgent && (status.level === "waiting" || status.level === WAITING_ON) && viewLevel !== "waiting";
 }
 
 /** A resume a mode switch started that exits (non-zero) within this long failed: the session is not there to resume. */

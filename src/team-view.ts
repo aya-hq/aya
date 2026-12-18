@@ -72,6 +72,8 @@ export const HOLD_USAGE_LIMIT = "is out of credits or at its usage limit";
 // electron/pane-holds.ts HOLD_ACCOUNT_SETTING: the offer is named, so no one answers it as a routine approval.
 export const HOLD_ACCOUNT_SETTING =
   "Claude Code offers an account-wide setting: block reads outside the working directories; your choice applies to every session on this account";
+// electron/pane-holds.ts HOLD_CONVERSATION: a hold for as long as the pane stays a Conversation, not news about it.
+export const HOLD_CONVERSATION = "is in Conversation mode, where Aya types nothing. Switch it to Terminal to start the team and receive messages automatically";
 // electron/pane-holds.ts NO_PANE_HOLD: a role whose pane was closed or never given.
 export const NO_PANE_HOLD = "no pane assigned";
 
@@ -231,22 +233,28 @@ export function roleStatus(
   const asked = waiting[pane];
   if (asked && !asked.on) return { text: asked.restart === "unconfirmed" ? `asked before the restart (${askedAt(asked)}), not confirmed` : `waiting for you since ${askedAt(asked)}`, tone: "held" };
   const hold = team.paneHolds[role] ?? null;
-  // Its own word that it waits on a teammate: the team's to answer, not the user's.
+  // Its own word that it waits on a teammate: the team's to answer, not the user's. A Conversation's lasting hold
+  // would hide it for good, so there both show: the wait, and why Aya types nothing there (it also holds Start).
   if (hold === null && asked?.on) return { text: `waiting on ${asked.on} since ${askedAt(asked)}`, tone: "ok" };
+  if (hold === HOLD_CONVERSATION && asked?.on) return { text: `waiting on ${asked.on} since ${askedAt(asked)}; ${hold}`, tone: "held" };
   if (hold === null) return { text: "ready", tone: "ok" };
   return { text: hold === HOLD_NOT_RUNNING ? "not running" : hold, tone: "held" };
 }
 
-/** The "Not reached" reason Apply or Start gave a role, while it still holds: once its pane is free, or was replaced by a free one, it is stale. */
+/** The "Not reached" reason Apply or Start gave a role, while it still holds: once its pane is free, or was replaced by a free one, it is stale.
+ *  So is a hold that never ends (a Conversation) once the pane knows the role from its start (a Restart gave it, and
+ *  the role's note says nothing is missing): Aya had nothing left to type there. */
 export function notReachedLine(
-  team: Pick<TeamSummary, "assignments" | "paneHolds">,
+  team: Pick<TeamSummary, "assignments" | "paneHolds"> & Partial<Pick<TeamSummary, "roleNotes">>,
   role: string,
   tabs: { id: string }[],
   stored: string | undefined,
 ): string | null {
   if (!stored) return null;
   if (!livePane(team, role, tabs)) return stored;
-  return team.paneHolds[role] ? stored : null;
+  const hold = team.paneHolds[role];
+  if (!hold) return null;
+  return hold === HOLD_CONVERSATION && stored === hold && team.roleNotes?.[role] === null ? null : stored;
 }
 
 /** What Aya widened to make the role's pane reach it, null when nothing or the role has no pane. */

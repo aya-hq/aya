@@ -16,8 +16,14 @@ live Codex under the shared daemon, fish and other non-POSIX pane shells.
 | Codex | Read after the first message: the thread of this cwd whose log rows carry the pane's process ids | `resume <id>`; thread gone or archived: fresh |
 | OpenCode | None | Fresh once the folder has been shared (below) |
 
-The brief and a team pane's role note are appended to the launch command; the
-id and stale-id steps read the command's shell words, so they still see it.
+Terminal and Conversation prepare roles together and tailor the instructions to the commands each mode supports.
+In Terminal the session lookup reads the command's shell words, including
+any appended instructions. In Conversation, restarting Claude or Pi applies
+the current role when reconnecting. Codex takes instructions on a new thread
+and keeps the original instructions on resume. A restart cannot give an
+existing Codex thread a role assigned later. Aya remembers launch instructions
+by thread for the 50 most recent Codex threads started in each Conversation
+pane. For a thread without a record, Teams reports that the role is unknown.
 
 ## "Continue the latest" is only for a pane that was always alone
 

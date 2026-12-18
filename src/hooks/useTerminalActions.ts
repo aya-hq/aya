@@ -12,11 +12,12 @@ import {
 	projectSplitTree,
 	resolveActiveLeafId,
 } from "../split-tree";
-import { initialPaneMode,paneCanSwitchMode,type PaneMode } from "../pane-mode";
+import { initialPaneMode,paneCanSwitchMode,paneMode,type PaneMode } from "../pane-mode";
 import { nextActiveTerminalId,projectLaunchCwd,shellPresetForTab } from "../terminal-actions";
 import { stopTerminalForClose, terminalRestartRefusal } from "../terminal-kill-refusal";
 import { BUILTIN_BOARD,getPreset,type Preset,type ProjectConfig,type ProjectEvent,type TerminalState,type WorkingTab } from "../types";
 import { uuid } from "../uuid";
+import { saveProjectTabs } from "../project-persistence";
 import { projectBaseCwd,tabFromTerminal } from "../worktree";
 
 interface TerminalActionsOptions {
@@ -166,7 +167,8 @@ export function useTerminalActions({
         projectsRef.current = projectsRef.current.map((p) => (p.slug === slug ? updated : p));
         setAllProjects((ps) => ps.map((p) => (p.slug === slug ? updated : p)));
         setProjects((ps) => ps.map((p) => (p.slug === slug ? updated : p)));
-        void window.aya.updateProject(updated);
+        // Through saveProjectTabs: a Conversation in the new tab waits for this save before it connects.
+        void saveProjectTabs(updated);
         return next;
       });
       setActiveTabByProject((prev) => ({ ...prev, [slug]: id }));
@@ -220,7 +222,7 @@ export function useTerminalActions({
           setAllProjects((ps) => ps.map((p) => (p.slug === projectSlug ? updated : p)));
           setProjects((ps) => ps.map((p) => (p.slug === projectSlug ? updated : p)));
           try {
-            await window.aya.updateProject(updated);
+            await saveProjectTabs(updated);
           } catch (err) {
             // An unsaved tab would stay on screen with a running agent that main never assigns.
             const kept = { ...terminalsRef.current };
@@ -516,7 +518,12 @@ export function useTerminalActions({
       });
       if (!agreed) return;
     }
-    if (maybeAlive) {
+    // A Conversation runs no PTY: a kill would only leave the host's pending-kill marker, which drops the pane's next
+    // terminal spawn. Its agent restarts as the view remounts below.
+    const project = findProject(projectsRef.current, t.projectSlug);
+    const preset = presetsRef.current.find((p) => p.id === t.presetId);
+    const conversation = !!preset && paneMode(preset, t, !!project?.remote) === "gui";
+    if (maybeAlive && !conversation) {
       // Await the kill so the main-side ptys map is empty by the time the
       // new spawn IPC arrives - otherwise spawnPty treats it as a re-mount
       // and replays the old buffer instead of starting fresh.
@@ -559,7 +566,7 @@ export function useTerminalActions({
       title: `${t.name} restarted`,
     });
     setRestartTriggers((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
-  }, [appendProjectEvent, lastActivityRef, terminalsRef, setTerminals]);
+  }, [appendProjectEvent, lastActivityRef, terminalsRef, setTerminals, projectsRef, presetsRef]);
 
   /** Open a shell terminal in the active project. Used by Cmd/Ctrl+T. Falls
    *  back to BUILTIN_SHELL if the user has deleted their shell preset so the

@@ -35,6 +35,8 @@ export interface TerminalState {
     restart?: QuestionRestart;
     /** The teammate a "waiting-on" status names. */
     on?: string;
+    /** Set by the agent's own `aya status`, not by the Conversation view: main ends it (an answer, a teammate's report). */
+    byAgent?: boolean;
   };
   /** The pane's screen shows an agent at work right now (vt-activity); see isTerminalWorking for what counts. */
   working?: boolean;

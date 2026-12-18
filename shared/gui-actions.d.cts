@@ -50,7 +50,8 @@ export interface GuiActions {
   models: { result: Record<string, unknown> };
   skills: { result: GuiSkill[] };
   'prompt-suggestions': { value: boolean; result: void };
-  steer: { value: string; result: unknown };
+  /** A queued message carries when the user wrote it (epoch ms), as in send. */
+  steer: { value: string | { text: string; writtenAt?: number }; result: unknown };
   'set-permission-mode': { value: GuiPermissionMode; result: { permissionMode: GuiPermissionMode } };
   'pick-attachments': { result: GuiAttachment[] };
   'adopt-attachments': { value: { from: string; ids: string[] }; result: GuiAttachment[] };
@@ -64,7 +65,7 @@ export interface GuiActions {
   'workspace-files': { result: { files: string[]; truncated: boolean } };
   /** The agent's own slash commands (Claude Code's built-in ones), beside Aya's. */
   'harness-commands': { result: GuiSkill[] };
-  send: { value: { text: string; model?: string; effort?: string; plan?: boolean; attachmentIds?: string[] }; result: unknown };
+  send: { value: { text: string; model?: string; effort?: string; plan?: boolean; attachmentIds?: string[]; /** When the user wrote it (epoch ms); 0 for an automatic message. */ writtenAt?: number }; result: unknown };
   'edit-from-here': { value: { phase: 'check' | 'apply'; target: GuiEditTarget; revertFiles?: boolean }; result: { files: GuiFileRevert } | { threadId: string; filesReverted: boolean } };
   interrupt: { result: unknown };
   'stop-subagent': { value: string; result: unknown };

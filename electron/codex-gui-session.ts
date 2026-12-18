@@ -58,12 +58,18 @@ export class CodexGuiSession {
   get running() { return this.busy; }
   /** The agent process: servers it starts are listed under it (agent-servers.ts). */
   get pid() { return this.child?.pid; }
+  /** Whether the app-server still runs; a session outlives it until the user reconnects or closes the pane. */
+  get alive() { return !!this.child && this.child.exitCode === null && this.child.signalCode === null; }
   private closing = false;
   private artifactIds = new Set<string>();
   private artifactRevisions = new Map<string, number>();
   private progresses = new Map<string, GuiProgress>();
   private stderr = '';
   private promptSuggestions = false;
+  /** Developer instructions after the GUI's own for a new thread: the brief and role note (pane-brief guiStart). No pane
+   *  identity: Aya never trusts a command under a Codex app-server to speak as a pane. */
+  private startupInstructions = '';
+  setStartup({ instructions }: { instructions: string }) { this.startupInstructions = instructions; }
   private skillList: Promise<GuiSkill[]> | null = null;
   private skillsChanged = false;
   cwd = '';
@@ -123,7 +129,7 @@ export class CodexGuiSession {
         ...(resumeThreadId ? { threadId: resumeThreadId, excludeTurns: true } : {}),
         cwd: this.cwd, ...(model ? { model } : {}), sandbox: policy.sandbox, approvalPolicy: policy.approvalPolicy, approvalsReviewer: policy.approvalsReviewer,
         ...(resumeThreadId ? {} : { dynamicTools: [PRESENT_TOOL, OPEN_ARTIFACT_TOOL, PROGRESS_TOOL] }),
-        developerInstructions: 'You are displayed inside Aya GUI, a local graphical frontend for Codex. Respond in the user’s language. You own the normal Codex tool loop, context and sandbox. Use Markdown freely. Messages support syntax-highlighted fenced code blocks (include the language), inline images with ![description](workspace-relative-or-absolute-path) or base64 data image URLs, and Mermaid fenced blocks for diagrams and charts (flowchart, sequenceDiagram, pie, xychart-beta). Prefer these inline formats for visuals that belong in the conversation; no artifact tool is needed. Local images must be inside the selected workspace (PNG/JPEG/WebP/GIF/SVG, up to 8 MiB); remote image URLs are not loaded. Use aya_present for standalone artifacts, metrics and interactive HTML. Set open=true when you want to show a newly created artifact immediately; use aya_open_artifact with its returned artifactId to reopen an existing one. Use HTML widgets for interactive visuals, forms, charts and mockups; use local PNG/JPEG/WebP/SVG files for graphics. Widgets are self-contained and cannot access the network or files. Widget row clicks arrive as user follow-ups. For measurable tasks use aya_progress with a label, actual completed units, total units and optional stage detail. Reuse its returned progressId for updates instead of creating new bars. Do not invent progress for tasks without measurable units. Do not start subagents unless the user requests delegation.',
+        developerInstructions: 'You are displayed inside Aya GUI, a local graphical frontend for Codex. Respond in the user’s language. You own the normal Codex tool loop, context and sandbox. Use Markdown freely. Messages support syntax-highlighted fenced code blocks (include the language), inline images with ![description](workspace-relative-or-absolute-path) or base64 data image URLs, and Mermaid fenced blocks for diagrams and charts (flowchart, sequenceDiagram, pie, xychart-beta). Prefer these inline formats for visuals that belong in the conversation; no artifact tool is needed. Local images must be inside the selected workspace (PNG/JPEG/WebP/GIF/SVG, up to 8 MiB); remote image URLs are not loaded. Use aya_present for standalone artifacts, metrics and interactive HTML. Set open=true when you want to show a newly created artifact immediately; use aya_open_artifact with its returned artifactId to reopen an existing one. Use HTML widgets for interactive visuals, forms, charts and mockups; use local PNG/JPEG/WebP/SVG files for graphics. Widgets are self-contained and cannot access the network or files. Widget row clicks arrive as user follow-ups. For measurable tasks use aya_progress with a label, actual completed units, total units and optional stage detail. Reuse its returned progressId for updates instead of creating new bars. Do not invent progress for tasks without measurable units. Do not start subagents unless the user requests delegation.' + (this.startupInstructions ? `\n\n${this.startupInstructions}` : ''),
       });
       this.threadId = text(object(result.thread).id);
       this.model = text(result.model);

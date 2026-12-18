@@ -27,6 +27,8 @@ import { AYA_HOME } from './paths';
 import { readWorkspaceFile } from './workspace-file';
 import { workspaceFiles } from './gui-workspace-files';
 import { downloadPicture,pictureForAgent } from './gui-picture';
+import type { GuiStart } from './pane-brief';
+import { conversationAnswered, openQuestionAt } from './agent-status';
 function normalizeGuiAgent(raw: unknown): GuiAgentKind {
   return raw === 'pi' || raw === 'claude' || raw === 'antigravity' ? raw : 'codex';
 }
@@ -38,7 +40,7 @@ function createGuiSession(agent: GuiAgentKind, emit: (event: GuiEvent) => void):
 }
 let prepareRecovery: (ownerId: number) => void = () => {};
 export function prepareGuiRendererRecovery(ownerId: number) { prepareRecovery(ownerId); }
-let activeGuiSessions = new Map<string, { session: GuiSessionInstance; cwd: string; agent: GuiAgentKind }>();
+let activeGuiSessions = new Map<string, { session: GuiSessionInstance; cwd: string; agent: GuiAgentKind; ownsPane?: boolean }>();
 
 /** Sends still on their way to the agent, by pane key, each settled once the agent has the message. The renderer shows the
  *  turn as running as soon as it sends, but the session only reports `running` once the snapshots are taken and the agent is called. */
@@ -83,11 +85,53 @@ function askWindowsToSave(timeoutMs: number): Promise<void> {
   });
 }
 
-export function isGuiSessionBusy(id: string): boolean {
-  return [...activeGuiSessions].some(([key, entry]) => key.endsWith(`:${id}`) && sessionBusy(key, entry));
+/** The pane id in a panel key (`<window>:<pane>`); a pane id may itself hold a colon. */
+const paneOf = (key: string) => key.slice(key.indexOf(':') + 1);
+
+/** Sessions whose agent has connected and keeps one process for the whole session (Antigravity does not). Before that, a
+ *  session without a process is still starting, not stopped. */
+const startedSessions = new WeakSet<GuiSessionInstance>();
+const agentStopped = (session: GuiSessionInstance) => startedSessions.has(session) && !session.alive;
+
+/** Whether a Conversation runs for the pane in any window; one whose agent has exited does not. */
+export function isGuiPaneConnected(id: string): boolean {
+  return [...activeGuiSessions].some(([key, entry]) => paneOf(key) === id && entry.ownsPane === true && !agentStopped(entry.session));
 }
 
-export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>, createWindow: (options: Electron.BrowserWindowConstructorOptions) => Electron.BrowserWindow, assertConnectAllowed: () => void = () => {}) {
+/** Whether the pane's Conversation is still open but its agent has exited. */
+export function isGuiPaneStopped(id: string): boolean {
+  return !isGuiPaneConnected(id) && [...activeGuiSessions].some(([key, entry]) => paneOf(key) === id && entry.ownsPane === true && agentStopped(entry.session));
+}
+
+/** Delivers the user's message; once it is in, it answers the question the agent had open when it was sent, if the
+ *  user wrote it after that question (`writtenAt`, epoch ms: a queued message waits, an automatic one answers nothing)
+ *  and this Conversation is the pane's own (main verified the pane as it connected). */
+async function answering<T>(id: string, owned: boolean, writtenAt: number | undefined, deliver: () => Promise<T>): Promise<T> {
+  const asked = owned ? openQuestionAt(id) : null;
+  const result = await deliver();
+  if (asked !== null && asked <= Math.min(writtenAt ?? Infinity, Date.now())) conversationAnswered(id, asked);
+  return result;
+}
+
+/** The pid of the agent a Conversation runs for the pane, which its own `aya` calls descend from; else undefined. */
+export function guiPanePid(id: string): number | undefined {
+  for (const [key, entry] of activeGuiSessions) if (paneOf(key) === id && entry.ownsPane === true && entry.session.panePid && !agentStopped(entry.session)) return entry.session.panePid;
+  return undefined;
+}
+
+/** What a pane's agent is told as it connects (main checks the pane id the renderer sent), else null. */
+type PrepareGuiStart = (paneId: string, binding: { cwd: string; agent: GuiAgentKind; resumes: boolean; window?: number }) => Promise<GuiStart | null>;
+
+/** Whether the pane's Conversation works now: a turn, or subagents its agent left running in the background. */
+export function isGuiPaneWorking(id: string): boolean {
+  return isGuiSessionBusy(id) || [...activeGuiSessions].some(([key, entry]) => paneOf(key) === id && !!entry.session.subagents?.list().agents.some(a => a.status === 'starting' || a.status === 'running'));
+}
+
+export function isGuiSessionBusy(id: string): boolean {
+  return [...activeGuiSessions].some(([key, entry]) => paneOf(key) === id && sessionBusy(key, entry));
+}
+
+export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>, createWindow: (options: Electron.BrowserWindowConstructorOptions) => Electron.BrowserWindow, assertConnectAllowed: () => void = () => {}, startup: PrepareGuiStart = async () => null) {
   registerWidgetProtocol();
   const turnDiffs = new GuiTurnDiffs();
   // A turn cut short by a close or reconnect must not lend its start snapshot to the next turn.
@@ -353,6 +397,8 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
           if (projectSlug) {
             const previous = library.get(artifact.id);
             artifact.revision = Math.max(artifact.revision || 1, (previous?.artifact.revision || 0) + 1);
+            // Owned before it is recorded: the library's listener below then sees this revision as already shown.
+            owned.set(artifact.id, artifact);
             library.record(artifact, id, projectSlug, payload.params.open === true);
             session.restoreArtifacts([artifact]);
           }
@@ -386,11 +432,19 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
             if (!recoverablePanels.has(key) && !event.sender.isDestroyed()) event.sender.send('codex-gui:event', id, update);
           };
           for (const item of library.list().reverse()) if (item.projectSlug === projectSlug) share(item.artifact);
-          subscriptions.set(key, library.onChange((publisherId, item) => {
-            if (item.projectSlug === projectSlug && publisherId !== id) share(item.artifact);
+          // This pane's own id too: its agent can run `aya present`, which publishes past the session.
+          subscriptions.set(key, library.onChange((_publisherId, item) => {
+            if (item.projectSlug === projectSlug) share(item.artifact);
           }));
         }
-        const result = await session.connect(params.cwd, '', params.configDir?.trim().replace(/^(?:~|\$HOME)(?=\/|$)/, homedir()), (saved?.view?.importNotice || (Array.isArray(saved?.view?.messages) && saved.view.messages.some((m: { type?: string; delivery?: string }) => m.type !== 'goal' && m.type !== 'settings' && m.delivery !== 'failed'))) ? saved?.threadId : undefined, unsafeMode, chosenMode);
+        const resumeThreadId = (saved?.view?.importNotice || (Array.isArray(saved?.view?.messages) && saved.view.messages.some((m: { type?: string; delivery?: string }) => m.type !== 'goal' && m.type !== 'settings' && m.delivery !== 'failed'))) ? saved?.threadId : undefined;
+        // Every connect starts the agent (a first open, Reconnect, a Restart): it gets the brief and role note now.
+        const told = await startup(id, { cwd: params.cwd, agent, resumes: !!resumeThreadId, window: BrowserWindow.fromWebContents(event.sender)?.id }).catch((error: unknown) => (console.warn('[aya] conversation starts without its brief and role note:', error), null));
+        if (told) session.setStartup(told);
+        // Only a Conversation main verified for the pane counts as the pane's (holds, pid, answers).
+        const owner = sessions.get(key); if (owner) owner.ownsPane = !!told && !told.unverified;
+        const result = await session.connect(params.cwd, '', params.configDir?.trim().replace(/^(?:~|\$HOME)(?=\/|$)/, homedir()), resumeThreadId, unsafeMode, chosenMode);
+        if (agent !== 'antigravity') startedSessions.add(session);
         const connected = sessions.get(key);
         const permissionMode = result.permissionMode ?? initialGuiPermissionMode(agent, unsafeMode);
         if (connected) { connected.model = result.model; connected.permissionMode = permissionMode; connected.unsafeMode = permissionMode === 'full-access'; }
@@ -399,6 +453,8 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
         const snapshot = { ...saved, cwd: params.cwd, configDir: params.configDir, agent, threadId: result.threadId };
         snapshots.set(key, snapshot);
         await saveConversation(id, snapshot);
+        // Recorded once the connect has fully succeeded; the thread is the one the agent reports by now.
+        await told?.connected(snapshots.get(key)?.threadId ?? result.threadId);
         return { ...result, unsafeMode: permissionMode === 'full-access', permissionMode, attachmentIds: [...attachments.get(key)?.keys() || []] } satisfies GuiResult<'connect'>;
       }
       catch (error) { panels.disconnect(key); throw error; }
@@ -475,7 +531,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     if (action === 'skills') return entry.session.skills ? entry.session.skills() : [];
     if (action === 'prompt-suggestions') { entry.session.setPromptSuggestions?.(value); return; }
     // A steer sent while a send's snapshots are still being taken goes into the turn that send starts.
-    if (action === 'steer') { await Promise.all(startingSends.get(key) ?? []); return entry.session.steer(value); }
+    if (action === 'steer') { await Promise.all(startingSends.get(key) ?? []); const steered = typeof value === 'string' ? { text: value } : value; return answering(id, entry.ownsPane === true, steered.writtenAt, async () => entry.session.steer(steered.text)); }
     if (action === 'set-permission-mode') {
       const mode = parseGuiPermissionMode(value);
       if (!mode || !entry.session.setPermissionMode || !guiPermissionModes(entry.agent).length) throw Error('This agent cannot change its permission mode in the conversation');
@@ -558,7 +614,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
         const running = entry.session.running, start = running ? null : await turnDiffs.beginTurn(key, entry.cwd);
         const files = (value.attachmentIds || []).map(id => { const file = attachments.get(key)?.get(id); if (!file) throw Error('Please reattach this file after reconnecting'); return file; });
         const text = value.text + (files.filter(f => !f.image).length ? '\n\nAttached files (selected by the user):\n' + files.filter(f => !f.image).map(f => JSON.stringify(f.path)).join('\n') : '');
-        return await sendWithSnapshot(entry, async () => running ? turnDiffs.snapshotNow(entry.cwd) : start, () => entry.session.send(text, { model: value.model, effort: value.effort, ...(typeof value.plan === 'boolean' ? { plan: value.plan } : {}), images: files.filter(f => f.image).map(f => f.path) }));
+        return await answering(id, entry.ownsPane === true, typeof value.writtenAt === 'number' ? value.writtenAt : undefined, async () => sendWithSnapshot(entry, async () => running ? turnDiffs.snapshotNow(entry.cwd) : start, () => entry.session.send(text, { model: value.model, effort: value.effort, ...(typeof value.plan === 'boolean' ? { plan: value.plan } : {}), images: files.filter(f => f.image).map(f => f.path) })));
       } finally { sent(); sends.delete(sending); if (!sends.size) startingSends.delete(key); }
     }
     if (action === 'edit-from-here') {

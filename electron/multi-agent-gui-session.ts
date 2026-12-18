@@ -20,6 +20,10 @@ import type { GuiProgress } from '../shared/gui-progress';
 import type { GuiArtifact, GuiEvent } from '../shared/codex-gui';
 import { claudeDeclineMessage, claudePermissionMode, fromClaudePermissionMode, guiPermissionModeLabel, pendingApprovalsNotice, type GuiPermissionMode } from '../shared/gui-permission-mode.cjs';
 import { insideDirectory, type EditSendInfo, type EditTarget } from './gui-edit-from-here';
+import { withPaneIdentity, type PaneIdentity } from './pane-env';
+import type { GuiStart } from './pane-brief';
+
+type GuiStartup = Pick<GuiStart, 'instructions' | 'pane'>;
 
 const execFileAsync = promisify(execFile);
 const object = (value: unknown): Record<string, unknown> =>
@@ -33,6 +37,7 @@ export type GuiSessionInstance = Pick<
   | 'cwd'
   | 'running'
   | 'pid'
+  | 'alive'
   | 'connect'
   | 'restoreProgress'
   | 'restoreArtifacts'
@@ -49,7 +54,14 @@ export type GuiSessionInstance = Pick<
   rewindFiles?(target: EditTarget): Promise<void>;
   /** The agent's own slash commands, sent to it as a message (Claude Code's built-in ones). */
   harnessCommands?(): Promise<GuiSkill[]>;
+  /** What main confirmed for the next connect (pane-brief guiStart): the brief and role note the agent gets at launch,
+   *  and the pane its `aya` speaks as. */
+  setStartup(start: GuiStartup): void;
+  readonly panePid?: number;
 };
+
+/** Claude and Pi take the startup text as the terminal gives it: --append-system-prompt on their argv. */
+const appendSystemPrompt = (text: string) => (text ? ['--append-system-prompt', text] : []);
 
 const STRIPPED_AYA_ENV = [
   'ELECTRON_RUN_AS_NODE',
@@ -107,6 +119,12 @@ abstract class BaseManagedGuiSession implements GuiSessionInstance {
     for (const [id, request] of this.requests) if (!text(request.params.subagent)) this.requests.delete(id);
   }
   get pid() { return this.child?.pid; }
+  /** Whether the agent's process still runs; a session outlives it until the user reconnects or closes the pane. */
+  get alive() { return !!this.child && this.child.exitCode === null && this.child.signalCode === null; }
+  get panePid() { return this.pane ? this.pid : undefined; }
+  protected startupInstructions = '';
+  private pane: PaneIdentity | null = null;
+  setStartup({ instructions, pane }: GuiStartup) { this.startupInstructions = instructions; this.pane = pane; }
   protected closing = false;
   protected stderr = '';
   cwd = '';
@@ -127,10 +145,12 @@ abstract class BaseManagedGuiSession implements GuiSessionInstance {
     }
   }
 
+  /** Aya's env without any pane's identity it inherited, then the identity main confirmed for this pane, if any:
+   *  its `aya team whoami` then names the pane, which Aya still proves by the agent's pid (main's panePid). */
   protected cleanEnv(extra: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
     for (const key of STRIPPED_AYA_ENV) delete env[key];
-    return env;
+    return this.pane ? withPaneIdentity(env, this.pane, this.cwd) : env;
   }
 
   protected async executeAyaTool(
@@ -457,13 +477,13 @@ export class PiGuiSession extends BaseManagedGuiSession {
     this.cwd = await realpath(cwd);
     if (!(await stat(this.cwd)).isDirectory()) throw Error('Workspace must be a directory');
     const extPath = await ensurePiExtensionFile();
-    const args = this.customArgs ?? [
+    const args = [...(this.customArgs ?? [
       '--mode',
       'rpc',
       '--extension',
       extPath,
       ...(resumeThreadId ? ['--session', resumeThreadId] : []),
-    ];
+    ]), ...appendSystemPrompt(this.startupInstructions)];
     const env = this.cleanEnv({
       ...(configDir ? { PI_CODING_AGENT_DIR: configDir } : {}),
       AYA_PI_SKIP_PERMISSIONS: unsafeMode ? '1' : '0',
@@ -1122,7 +1142,9 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
       '--permission-prompt-tool=stdio',
       '--chrome',
       ...sessionArgs,
-    ]), ...(fullAccess ? ['--dangerously-skip-permissions'] : ['--allow-dangerously-skip-permissions'])];
+    ]), ...(fullAccess ? ['--dangerously-skip-permissions'] : ['--allow-dangerously-skip-permissions']),
+    // One channel for everything Claude is told at launch: the GUI's own note, then the brief and role note.
+    ...appendSystemPrompt([buildGuiDeveloperInstructions('Claude'), this.startupInstructions].filter(Boolean).join('\n\n'))];
     // Explicitly setting even ~/.claude changes Claude's macOS Keychain account.
     // Match the terminal preset: only override the environment for a custom directory.
     const claudeDir = configDir?.trim().replace(/^(?:~|\$HOME)(?=\/|$)/, homedir());
@@ -1163,7 +1185,6 @@ export class ClaudeGuiSession extends BaseManagedGuiSession {
     try {
       const initRes = await this.controlRequest('initialize', {
         sdkMcpServers: ['aya'],
-        appendSystemPrompt: buildGuiDeveloperInstructions('Claude'),
         promptSuggestions: this.promptSuggestions,
         agentProgressSummaries: true,
         forwardSubagentText: true,

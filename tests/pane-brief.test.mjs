@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -11,7 +11,7 @@ import { writeExecutable } from "./helpers/executable.mjs";
 import { join } from "node:path";
 
 const { teamNote, briefText } = await import("../dist-electron/agent-brief.js");
-const { createPaneBriefDeps, withAgentBrief, roleNoteGap, roleNoteReport, removePaneBrief, sweepPaneBriefs, fileLaunchRecords, loginShellEnv, forgetLoginShellEnv, LOGIN_ENV_TIMEOUT, TOLD_DIGEST_HEX_CHARS } = await import("../dist-electron/pane-brief.js");
+const { createPaneBriefDeps, guiStart, withAgentBrief, roleNoteGap, roleNoteReport, removePaneBrief, sweepPaneBriefs, fileLaunchRecords, loginShellEnv, forgetLoginShellEnv, LOGIN_ENV_TIMEOUT, TOLD_DIGEST_HEX_CHARS } = await import("../dist-electron/pane-brief.js");
 
 const ROLE = { team: "ux-review", role: "tester" };
 const NOTE = /tester in the Aya team ux-review/;
@@ -837,3 +837,169 @@ test("brief wiring falls back to a pane's saved team role in the matching projec
   assert.equal(await deps.paneRole({ ...spawn, projectSlug: "other-project" }), null);
   assert.equal(await deps.paneRole({ ...spawn, ptyId: "unassigned" }), null);
 });
+
+// A Conversation pane: the same text and the same record as a terminal, carried by the GUI's own launch.
+
+const RESTART = "This agent started before it had this role and can lose it in a long session. To keep it, click Restart.";
+const CANNOT = "This agent cannot receive its role when it opens, so Aya will give it the role when you choose Start. No action is needed now.";
+
+/** A local project with one Conversation pane `t1` of `agent`, whose role is whatever `role.now` holds. */
+function conversation(agent, { preset = {}, tab = {}, remote = false } = {}) {
+  const r = rig(presetOf(agent, agent, { interfaceMode: "gui", ...preset }), null);
+  const directory = join(r.root, "proj");
+  mkdirSync(directory, { recursive: true });
+  const project = { slug: "g", name: "g", directory, tabs: [{ id: "t1", presetId: "p", name: "t", ...tab }], ...(remote ? { remote: { hostId: "h", label: "h", sshTarget: "h", directory: "/r" } } : {}) };
+  const role = { now: null };
+  r.deps.paneRole = async () => role.now;
+  r.deps.listProjects = async () => [project];
+  return {
+    ...r,
+    role,
+    project,
+    directory,
+    connect: (binding = {}, paneId = "t1") => guiStart(paneId, { cwd: directory, agent, resumes: false, ...binding }, r.deps),
+    report: () => roleNoteReport(project, "ux-review", { tester: "t1" }, r.deps, { running: true, read: {} }),
+  };
+}
+
+async function withConversation(agent, options, fn) {
+  const c = conversation(agent, options);
+  try {
+    return await fn(c);
+  } finally {
+    c.cleanup();
+  }
+}
+
+for (const agent of ["claude", "pi"]) {
+  test(`${agent} Conversation: a role given while it runs reaches it at the next connect, and the warning goes only once it connected`, () =>
+    withConversation(agent, {}, async ({ deps, role, connect, report }) => {
+      await (await connect()).connected();
+      assert.deepEqual(await deps.records.get("t1"), { role: null, carried: false });
+      role.now = ROLE;
+      assert.deepEqual((await report()).roleNotes.tester, { text: RESTART, severity: "action" });
+      assert.deepEqual((await report()).restartable, ["tester"]);
+
+      const restart = await connect({ resumes: true });
+      assert.match(restart.instructions, NOTE);
+      assert.deepEqual(restart.pane, { ptyId: "t1", projectSlug: "g", presetId: "p" }, "its aya speaks as this pane, proven by its pid");
+      if (agent === "claude") assert.match(restart.instructions, BRIEF, "a claude team pane always takes the brief");
+      assert.deepEqual((await report()).roleNotes.tester, { text: RESTART, severity: "action" }, "nothing is recorded before the agent connected");
+      await restart.connected();
+      assert.deepEqual(await report(), { roleNotes: { tester: null }, restartable: [], staleNotes: [] });
+    }));
+}
+
+test("the recorded instructions match the current mode and expose a stale digest after a switch", () =>
+  withConversation("claude", {}, async ({ deps, role, connect, start, report, project }) => {
+    role.now = ROLE;
+    await start("t1");
+    const terminal = await deps.records.get("t1");
+    await deps.records.set("t1", { role: null, carried: false });
+    await (await connect()).connected();
+    const gui = await deps.records.get("t1");
+    assert.deepEqual(gui.role, terminal.role);
+    assert.notEqual(gui.told, terminal.told);
+    assert.equal((await report()).roleNotes.tester, null);
+    project.tabs[0].interfaceMode = "terminal";
+    assert.match((await report()).roleNotes.tester.text, /startup instructions have changed/);
+  }));
+
+test("Conversation: a pane id, agent or folder main cannot confirm is told nothing and records nothing", () =>
+  withConversation("claude", {}, async ({ deps, role, connect, project, root }) => {
+    role.now = ROLE;
+    const other = join(root, "other");
+    mkdirSync(other);
+    assert.equal(await connect({}, "not-a-pane"), null);
+    assert.equal(await connect({ agent: "pi" }), null);
+    assert.equal(await connect({ cwd: other }), null);
+    project.tabs[0].interfaceMode = "terminal";
+    assert.equal(await connect(), null);
+    project.tabs[0].interfaceMode = "gui";
+    project.tabs[0].presetId = "gone";
+    assert.equal(await connect(), null);
+    assert.deepEqual(await deps.records.ids(), []);
+  }));
+
+test("Conversation: a remote project's pane is told nothing here", () =>
+  withConversation("claude", { remote: true }, async ({ role, connect }) => {
+    role.now = ROLE;
+    assert.equal(await connect(), null);
+  }));
+
+test("Conversation: the pane's folder is its worktree when it has one, compared through symlinks", () =>
+  withConversation("claude", {}, async ({ role, connect, project, root }) => {
+    role.now = ROLE;
+    const worktree = join(root, "wt");
+    mkdirSync(worktree);
+    symlinkSync(worktree, join(root, "wt-link"));
+    project.tabs[0].cwd = worktree;
+    assert.equal(await connect(), null, "the project's folder is not this pane's");
+    assert.match((await connect({ cwd: join(root, "wt-link") })).instructions, NOTE);
+  }));
+
+test("Codex Conversation: a new thread takes the role; a resumed one keeps what it first got, as in the terminal", () =>
+  withConversation("codex", {}, async ({ deps, role, connect }) => {
+    role.now = ROLE;
+    const resumedFirst = await connect({ resumes: true });
+    assert.equal(resumedFirst.instructions, "");
+    await resumedFirst.connected();
+    assert.deepEqual(await deps.records.get("t1"), { role: null, carried: false, unknown: true });
+
+    const fresh = await connect();
+    assert.match(fresh.instructions, NOTE);
+    assert.equal(fresh.pane, null, "commands under a Codex app-server never speak as a pane");
+    await fresh.connected();
+    const first = await deps.records.get("t1");
+    assert.equal(first.carried, true);
+
+    role.now = { team: "ux-review", role: "implementer" };
+    const resumed = await connect({ resumes: true });
+    assert.equal(resumed.instructions, "");
+    await resumed.connected();
+    assert.deepEqual(await deps.records.get("t1"), first, "the resumed thread keeps its first note");
+  }));
+
+test("Antigravity Conversation: no channel, so nothing is told, Restart is not offered, and the record says so", () =>
+  withConversation("antigravity", { preset: { agentBrief: true } }, async ({ deps, role, connect, report }) => {
+    role.now = ROLE;
+    const start = await connect();
+    assert.equal(start.instructions, "");
+    assert.equal(start.pane, null);
+    await start.connected();
+    assert.deepEqual(await deps.records.get("t1"), { role: ROLE, carried: false });
+    const status = await report();
+    assert.match(status.roleNotes.tester.text, /Switch this pane to Terminal/);
+    assert.equal(status.roleNotes.tester.severity, "action");
+    assert.deepEqual(status.restartable, []);
+  }));
+
+test("Conversation: Restart is offered whatever the preset's terminal command looks like; the same pane as a terminal is not", () =>
+  withConversation("claude", { preset: { command: "cd sub && claude" } }, async ({ connect, report, project }) => {
+    await (await connect()).connected();
+    assert.deepEqual((await report()).restartable, ["tester"]);
+    project.tabs[0].interfaceMode = "terminal";
+    assert.deepEqual(await report(), { roleNotes: { tester: { text: CANNOT, severity: "info" } }, restartable: [], staleNotes: [] });
+    project.tabs[0].interfaceMode = "gui";
+    project.remote = { hostId: "h", label: "h", sshTarget: "h", directory: "/r" };
+    assert.deepEqual((await report()).restartable, [], "a remote project's pane is a terminal");
+  }));
+
+test("Conversation: a record that cannot be written does not fail the connect, and nothing is claimed", () =>
+  withConversation("claude", {}, async ({ deps, role, connect, report }) => {
+    await (await connect()).connected();
+    role.now = ROLE;
+    deps.records.set = async () => {
+      throw new Error("disk full");
+    };
+    const warned = [];
+    const warn = console.warn;
+    console.warn = (...args) => void warned.push(args.join(" "));
+    try {
+      await (await connect()).connected();
+    } finally {
+      console.warn = warn;
+    }
+    assert.match(warned.join("\n"), /could not record what the pane was told: Error: disk full/);
+    assert.deepEqual((await report()).roleNotes.tester, { text: RESTART, severity: "action" });
+  }));

@@ -92,3 +92,9 @@ test("a delivery-test group names the messages that did not go in", () => {
     assert.deepEqual(group.abnormalIds, want, label);
   }
 });
+
+test("reading a report through the inbox clears its earlier warning", () => {
+  const report = m("dev", "qa", "ready", { held: "was offline", viaInbox: true });
+  assert.equal(teamChat([report])[0].abnormal, false);
+  assert.equal(abnormal({ ...report, delivered: false }), true);
+});

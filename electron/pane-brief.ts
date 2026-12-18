@@ -18,9 +18,10 @@ import {
 import { writeFileAtomic } from "./atomic-write";
 import { oneAtATime } from "./keyed-queue";
 import { isShellCommand } from "./pane-command";
+import type { PaneIdentity } from "./pane-env";
 import { CODEX_CONFIG_FILENAME } from "./usage-codex";
 import { userShell } from "./shell";
-import { presetAgent } from "./team-panes";
+import { conversationAgent, presetAgent } from "./team-panes";
 import { paneTeamRole } from "./team-files";
 import type { Preset } from "./presets";
 import type { ProjectConfig, SpawnRequest, WorkingTab } from "./types";
@@ -39,7 +40,14 @@ export interface Launch {
   told?: string;
   /** A resumed session whose first start was never recorded. */
   unknown?: true;
+  /** Codex keeps its first note per thread, and a pane can switch threads: the thread this record is about, and what
+   *  each thread started in this pane's Conversation was told. */
+  thread?: string;
+  threads?: Record<string, Pick<Launch, "role" | "carried" | "told">>;
 }
+
+/** Threads remembered per pane; an older one reads as "cannot tell". */
+const MAX_RECORDED_THREADS = 50;
 
 export interface LaunchRecords {
   get: (ptyId: string) => Promise<Launch | undefined>;
@@ -55,15 +63,17 @@ export interface PaneBriefDeps {
   /** The user's login-shell environment, null when the shell did not answer. */
   shellEnv: () => Promise<Record<string, string> | null>;
   listPresets: () => Promise<Preset[]>;
-  paneRole: (spawn: SpawnRequest) => Promise<RoleRef | null>;
+  listProjects: () => Promise<ProjectConfig[]>;
+  paneRole: (pane: Pick<SpawnRequest, "ptyId" | "projectSlug">) => Promise<RoleRef | null>;
   records: LaunchRecords;
   /** Whether this spawn request will start a process (not replay or attach to a live pane). */
   starts: (spawn: SpawnRequest) => Promise<boolean>;
   running: (ptyId: string) => Promise<boolean>;
+  /** The windows that show a project (none while still unknown): a Conversation speaks for its pane only from one. */
+  windowsOf?: (projectSlug: string) => number[];
 }
 
 export interface PaneBriefWiringDeps extends Omit<PaneBriefDeps, "shellEnv" | "paneRole" | "records"> {
-  listProjects: () => Promise<ProjectConfig[]>;
   recordsFile: string;
 }
 
@@ -79,11 +89,12 @@ export function createPaneBriefDeps(deps: PaneBriefWiringDeps): {
     expand: deps.expand,
     shellEnv: loginShellEnv,
     listPresets: deps.listPresets,
-    paneRole: async (spawn) => {
-      const pending = pendingPaneRoles.get(spawn.ptyId);
+    listProjects: deps.listProjects,
+    paneRole: async (pane) => {
+      const pending = pendingPaneRoles.get(pane.ptyId);
       if (pending) return pending;
-      const project = (await deps.listProjects()).find((p) => p.slug === spawn.projectSlug);
-      return project ? paneTeamRole(deps.ayaHome, project, spawn.ptyId) : null;
+      const project = (await deps.listProjects()).find((p) => p.slug === pane.projectSlug);
+      return project ? paneTeamRole(deps.ayaHome, project, pane.ptyId) : null;
     },
     records: fileLaunchRecords(deps.recordsFile),
     starts: deps.starts,
@@ -229,12 +240,32 @@ async function rolePlan(agent: string | undefined, command: string, text: string
 /** A team pane on the main CLIs always takes the brief, whatever its preset says (user decision 2026-10-03);
  *  the other CLIs follow the preset, so nothing changes for them. */
 const TEAM_BRIEF_AGENTS: ReadonlySet<string> = new Set(["claude", "codex"]);
-const briefOn = (preset: Preset, agent: string | undefined, role: RoleRef | null) =>
-  !!preset.agentBrief || (!!role && TEAM_BRIEF_AGENTS.has(agent ?? ""));
 
-function carriedText(withBrief: boolean, role: RoleRef | null): string {
-  return [withBrief ? briefText(false) : null, role ? teamNote(role.team, role.role) : null].filter(Boolean).join("\n\n");
+/** What a pane's agent is told at start: the brief (preset opted in, or a claude/codex team pane) and its role note,
+ *  each worded for where it runs; "" for nothing. Its digest is what the launch record keeps. */
+function startupText(preset: Preset, agent: string | undefined, role: RoleRef | null, gui = false): string {
+  const place = !gui ? "terminal" : agent === "codex" ? "codex-conversation" : "conversation";
+  const withBrief = !!preset.agentBrief || (!!role && TEAM_BRIEF_AGENTS.has(agent ?? ""));
+  return [withBrief ? briefText(false, place) : null, role ? teamNote(role.team, role.role, place) : null].filter(Boolean).join("\n\n");
 }
+
+/** Agents whose Conversation takes the startup text as it connects: Claude and Pi on their argv
+ *  (--append-system-prompt, as in the terminal), Codex in a new thread's developer instructions. */
+const GUI_TOLD_AGENTS: ReadonlySet<string> = new Set(["claude", "pi", "codex"]);
+const GUI_AGENTS: ReadonlySet<string> = new Set([...GUI_TOLD_AGENTS, "antigravity"]);
+
+/** Whether the pane runs as a Conversation: its own mode, else its preset's; a remote project's panes are terminals. */
+const inConversation = (tab: WorkingTab, preset: Preset, remote: boolean) =>
+  !remote && GUI_AGENTS.has(conversationAgent(preset)) && (tab.interfaceMode ?? preset.interfaceMode) === "gui";
+/** Whether the saved pane runs as a Conversation (no PTY: no terminal launch to check). */
+export async function paneInConversation(paneId: string, deps: Pick<PaneBriefDeps, "listProjects" | "listPresets">): Promise<boolean> {
+  const project = (await deps.listProjects()).find((p) => p.tabs.some((t) => t.id === paneId));
+  const tab = project?.tabs.find((t) => t.id === paneId);
+  const preset = tab && (await deps.listPresets()).find((p) => p.id === tab.presetId);
+  return !!project && !!tab && !!preset && inConversation(tab, preset, !!project.remote);
+}
+const paneAgent = (tab: WorkingTab, preset: Preset, remote: boolean) =>
+  inConversation(tab, preset, remote) ? conversationAgent(preset) : presetAgent(preset);
 /** Hex chars of a `told` digest; records on disk carry it, so another length flags every pane as told an older brief. */
 export const TOLD_DIGEST_HEX_CHARS = 12;
 const digest = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, TOLD_DIGEST_HEX_CHARS);
@@ -242,8 +273,10 @@ const digest = (text: string) => createHash("sha256").update(text).digest("hex")
 const sameRole = (a: RoleRef | null, b: RoleRef | null) => a?.team === b?.team && a?.role === b?.role;
 
 /** Why a pane on this preset cannot be told its role, else null: the same
- *  check the spawn runs. */
-async function capabilityGap(tab: WorkingTab, preset: Preset, deps: PaneBriefDeps): Promise<ReturnType<typeof roleNoteStatus> | null> {
+ *  check the spawn (or, for a Conversation, the connect) runs. */
+async function capabilityGap(tab: WorkingTab, preset: Preset, deps: PaneBriefDeps, remote: boolean): Promise<ReturnType<typeof roleNoteStatus> | null> {
+  // A Conversation that takes no instructions is answered in roleNoteState, before this.
+  if (inConversation(tab, preset, remote)) return null;
   const plan = await rolePlan(presetAgent(preset), preset.command, "-", paneBriefBase(deps.ayaHome, tab.id) + ".json", preset, tab.cwd, deps);
   return "problem" in plan ? roleNoteStatus(plan.problem) : null;
 }
@@ -262,42 +295,66 @@ export interface RoleNoteContext {
   read: string | null;
 }
 
+/** A Codex Conversation can know its role, but Aya refuses its team commands: only a Terminal takes part in the team. */
+function codexConversationGap(launch: Launch, current: RoleRef): RoleNoteGap {
+  const refused = "Aya refuses team commands from a Codex Conversation.";
+  if (launch.carried && sameRole(launch.role, current)) {
+    return { text: `This agent knows its role, but ${refused} To work with the team, switch this pane to Terminal.`, severity: "info", restartFixes: false };
+  }
+  const told = launch.unknown
+    ? "Aya cannot tell whether this conversation got its role when it started."
+    : launch.carried && launch.role
+      ? `This conversation started as ${launch.role.role}.`
+      : "This conversation started before it had this role.";
+  return { text: `${told} ${refused} To work with the team, switch this pane to Terminal and pick a new session for this role in its pane list.`, severity: "action", restartFixes: false };
+}
+
 /** What the window says about a role's pane, as the one thing the user can do about it, else null. A pane that
  *  started with another role needs nothing once it has read this role with whoami (Aya's delivery test asks it to,
  *  at Start or when it is given the role in a running team); until then the window says so. Without a context the
  *  pane counts as having read it. */
-async function roleNoteState(tab: WorkingTab, current: RoleRef, deps: PaneBriefDeps, context?: RoleNoteContext): Promise<RoleNoteGap | null> {
+async function roleNoteState(tab: WorkingTab, current: RoleRef, deps: PaneBriefDeps, context?: RoleNoteContext, remote = false): Promise<RoleNoteGap | null> {
   const preset = (await deps.listPresets()).find((p) => p.id === tab.presetId);
   // A shell pane already shows "runs a shell" as its hold.
   if (!preset || isShellCommand(preset.command)) return null;
+  const gui = inConversation(tab, preset, remote);
+  const agent = paneAgent(tab, preset, remote);
+  const codex = agent === "codex";
+  if (gui && !GUI_TOLD_AGENTS.has(agent)) {
+    return { text: "This agent cannot receive its role in Conversation. Switch this pane to Terminal: there Aya gives it the role when you choose Start.", severity: "action", restartFixes: false };
+  }
   const launch = await deps.records.get(tab.id);
-  const codex = presetAgent(preset) === "codex";
+  // A running Codex Conversation without a record (lost, or from before records) is a thread whose note is unknown.
+  if (gui && codex) return launch ? codexConversationGap(launch, current) : (await deps.running(tab.id)) ? codexConversationGap(unknownLaunch(undefined), current) : null;
   // The window offers Restart where a restart gives the role (the pane resumes with it). A Codex restart resumes the
   // session with what it was told first, so there only a new session starts afresh.
   const how = codex ? "pick a new session for this role in its pane list" : "click Restart";
   // A restart respawns with the preset as it is now: where that preset cannot carry the role (edited since), the window
   // says why instead of promising what a restart would not give.
+  const capability = () => capabilityGap(tab, preset, deps, remote);
   const fix = async (text: string) => {
-    const gap = await capabilityGap(tab, preset, deps);
+    const gap = await capability();
     return gap === null ? { text, severity: "action" as const, restartFixes: !codex } : { ...gap, restartFixes: false };
   };
   const cannot = (note: ReturnType<typeof roleNoteStatus> | null) => (note === null ? null : { ...note, restartFixes: false });
   const unknown = `Aya cannot tell whether this agent got its role when it started. To be sure, ${how}.`;
-  if (!launch) return cannot(await capabilityGap(tab, preset, deps)) ?? ((await deps.running(tab.id)) ? fix(unknown) : null);
-  if (launch.unknown) return cannot(await capabilityGap(tab, preset, deps)) ?? fix(unknown);
+  if (!launch) return cannot(await capability()) ?? ((await deps.running(tab.id)) ? fix(unknown) : null);
+  if (launch.unknown) return cannot(await capability()) ?? fix(unknown);
   if (launch.carried && sameRole(launch.role, current)) {
-    const now = digest(carriedText(briefOn(preset, presetAgent(preset), current), current));
+    const now = digest(startupText(preset, agent, current, gui));
     return launch.told && launch.told !== now ? fix(`Aya's startup instructions have changed since this agent started; even small wording changes count. To start with the current instructions, ${how}.`) : null;
   }
   if (launch.carried && launch.role) {
     if (!context || context.read === current.role) return null;
+    // Start types its delivery test into terminals only.
+    if (!context.running && gui) return fix(`This agent started as ${launch.role.role}. Aya types nothing into a Conversation, so Start will not tell it this role. To give it the role, ${how}.`);
     // Stopped or paused: the next Start tells it. Running: a held delivery test is not typed again, so the window
     // says what to do if the pane never reads the role.
     if (!context.running) return { text: `This agent started as ${launch.role.role}. Aya tells it this role at the next Start.`, severity: "info", restartFixes: false };
     return fix(`This agent started as ${launch.role.role} and has not read this role yet. If that stays, ${how}.`);
   }
   if (codex) {
-    const blocked = cannot(await capabilityGap(tab, preset, deps));
+    const blocked = cannot(await capability());
     if (blocked) return blocked;
     const read = context?.read === current.role;
     const guidance = read
@@ -309,12 +366,12 @@ async function roleNoteState(tab: WorkingTab, current: RoleRef, deps: PaneBriefD
       restartFixes: false,
     };
   }
-  return cannot(await capabilityGap(tab, preset, deps)) ?? fix(`This agent started before it had this role and can lose it in a long session. To keep it, ${how}.`);
+  return cannot(await capability()) ?? fix(`This agent started before it had this role and can lose it in a long session. To keep it, ${how}.`);
 }
 
 /** What the window says about a role's pane, else null. */
-export async function roleNoteGap(tab: WorkingTab, current: RoleRef, deps: PaneBriefDeps, context?: RoleNoteContext): Promise<string | null> {
-  return (await roleNoteState(tab, current, deps, context))?.text ?? null;
+export async function roleNoteGap(tab: WorkingTab, current: RoleRef, deps: PaneBriefDeps, context?: RoleNoteContext, remote = false): Promise<string | null> {
+  return (await roleNoteState(tab, current, deps, context, remote))?.text ?? null;
 }
 
 interface RoleNoteReport {
@@ -338,7 +395,7 @@ export async function roleNoteReport(
   for (const [role, pane] of Object.entries(assignments)) {
     const tab = project.tabs.find((t) => t.id === pane);
     if (!tab) continue;
-    const gap = await roleNoteState(tab, { team, role }, deps, teamState && { running: teamState.running, read: teamState.read[pane] ?? null });
+    const gap = await roleNoteState(tab, { team, role }, deps, teamState && { running: teamState.running, read: teamState.read[pane] ?? null }, !!project.remote);
     roleNotes[role] = gap ? { text: gap.text, severity: gap.severity } : null;
     if (gap?.restartFixes) restartable.push(role);
   }
@@ -348,7 +405,7 @@ export async function roleNoteReport(
     const launch = assigned.has(tab.id) ? undefined : await deps.records.get(tab.id);
     if (launch?.carried && launch.role?.team === team) {
       const preset = presets.find((p) => p.id === tab.presetId);
-      const how = preset && presetAgent(preset) === "codex" ? "close it and open a new session" : "right-click it and choose Restart";
+      const how = preset && paneAgent(tab, preset, !!project.remote) === "codex" ? "close it and open a new session" : "right-click it and choose Restart";
       staleNotes.push(`${tab.name} still works as ${launch.role.role} from when it started. To clear that, ${how}.`);
     }
   }
@@ -363,23 +420,114 @@ export async function withAgentBrief(spawn: SpawnRequest, deps: PaneBriefDeps): 
   if (!preset) return spawn;
   const role = await deps.paneRole(spawn);
   const agent = spawn.agent ?? preset.agent;
-  const { spawn: out, carried } = await brief(spawn, preset, agent, role, deps);
-  const told = carried ? digest(carriedText(briefOn(preset, agent, role), role)) : undefined;
-  await recordLaunch(spawn, agent, { role, carried, ...(told && { told }) }, deps).catch((err) =>
-    console.warn("[aya] could not record what the pane was told:", err),
-  );
+  const text = startupText(preset, agent, role);
+  const { spawn: out, carried } = await brief(spawn, preset, agent, role, text, deps);
+  const resumes = agent === "codex" && codexResumes(spawn.command);
+  await recordLaunch(spawn.ptyId, role, carried ? text : "", resumes, deps, { thread: resumes ? codexResumedThread(spawn.command) : undefined });
   return out;
+}
+
+/** What a Conversation pane's agent is told as it connects (its transport carries `instructions`), the pane it may
+ *  speak as, and how to record what it was told once the agent has connected. A failed connect records nothing. */
+export interface GuiStart {
+  instructions: string;
+  /** Only Claude and Pi can speak as a pane. A Codex app-server cannot prove pane ownership. */
+  pane: PaneIdentity | null;
+  /** `thread`: the conversation the agent opened or resumed. */
+  connected: (thread?: string) => Promise<void>;
+  /** True when the pane could not be checked (projects or presets unreadable): the agent starts, but not as the pane. */
+  unverified?: true;
+}
+
+/** What the renderer says about a connecting Conversation; `window`: the id of the window it connects from. */
+export interface GuiBinding { cwd: string; agent: string; resumes: boolean; window?: number }
+
+const realDir = (dir: string) => fs.realpath(dir).catch(() => path.resolve(dir));
+
+/** The pane id comes from the renderer, so it counts only for a pane of a local project whose preset runs `agent`
+ *  in that pane's folder; else null, and the agent is told nothing and nothing is recorded. When the projects or presets
+ *  cannot be read the agent still starts, told nothing: a record of an earlier start no longer holds then. */
+export async function guiStart(paneId: string, binding: GuiBinding, deps: PaneBriefDeps): Promise<GuiStart | null> {
+  try {
+    return await checkedGuiStart(paneId, binding, deps);
+  } catch (err) {
+    console.warn("[aya] conversation starts without its brief and role note:", err);
+    return { instructions: "", pane: null, connected: () => forgetLaunch(paneId, deps), unverified: true };
+  }
+}
+
+async function checkedGuiStart(paneId: string, binding: GuiBinding, deps: PaneBriefDeps): Promise<GuiStart | null> {
+  const project = (await deps.listProjects()).find((p) => p.tabs.some((t) => t.id === paneId));
+  const tab = project?.tabs.find((t) => t.id === paneId);
+  const preset = tab && (await deps.listPresets()).find((p) => p.id === tab.presetId);
+  if (!project || !tab || !preset || !inConversation(tab, preset, !!project.remote)) return null;
+  // Another window's pane: its id is not this renderer's to speak as. A project no window claims yet (a window still
+  // loading) is left to the checks below.
+  const shownIn = deps.windowsOf?.(project.slug) ?? [];
+  if (shownIn.length && binding.window !== undefined && !shownIn.includes(binding.window)) return null;
+  const agent = conversationAgent(preset);
+  if (agent !== binding.agent || (await realDir(binding.cwd)) !== (await realDir(deps.expand(tab.cwd ?? project.directory)))) return null;
+  const role = await deps.paneRole({ ptyId: tab.id, projectSlug: project.slug });
+  const keepsFirstNote = agent === "codex" && binding.resumes;
+  const instructions = GUI_TOLD_AGENTS.has(agent) && !keepsFirstNote ? startupText(preset, agent, role, true) : "";
+  return {
+    instructions,
+    pane: agent === "claude" || agent === "pi" ? { ptyId: tab.id, projectSlug: project.slug, presetId: preset.id } : null,
+    connected: (thread) => recordLaunch(tab.id, role, instructions, keepsFirstNote, deps, agent === "codex" ? { thread, conversation: true } : {}),
+  };
 }
 
 /** A bare `resume` word; the program may be a wrapper, so only quoted text is set aside. */
 const codexResumes = (command: string) => /(^|\s)resume(\s|$)/.test(command.replace(/"[^"]*"|'[^']*'/g, " "));
 
-/** A resumed codex session keeps the note of its first start, so the record
- *  stays; with no record, what it was told is unknown. */
-async function recordLaunch(spawn: SpawnRequest, agent: string | undefined, launch: Launch, deps: PaneBriefDeps) {
-  const resumed = agent === "codex" && codexResumes(spawn.command);
-  if (!resumed) return deps.records.set(spawn.ptyId, launch);
-  if (!(await deps.records.get(spawn.ptyId))) await deps.records.set(spawn.ptyId, { role: null, carried: false, unknown: true });
+/** The session id a `codex resume <id>` command names. */
+const codexResumedThread = (command: string) => /\sresume\s+["']?([0-9a-f]{8}-[0-9a-f-]{27})\b/i.exec(command)?.[1];
+
+const unknownLaunch = (threads: Launch["threads"], thread?: string): Launch => ({
+  role: null,
+  carried: false,
+  unknown: true,
+  ...(thread && { thread }),
+  ...(threads && { threads }),
+});
+
+/** The agent started without Aya knowing what it plays: an earlier record would claim a note it did not get. */
+async function forgetLaunch(ptyId: string, deps: PaneBriefDeps): Promise<void> {
+  try {
+    const before = await deps.records.get(ptyId);
+    if (before) await deps.records.set(ptyId, unknownLaunch(before.threads));
+  } catch (err) {
+    console.warn("[aya] could not record what the pane was told:", err);
+  }
+}
+
+/** Records what a started agent was told ("" when nothing reached it), whichever transport told it. A resumed Codex
+ *  session keeps the note of its first start: the record of its thread when there is one. A Conversation always names
+ *  its thread, so one without a record is unknown; a terminal may not, and then the pane's record stays.
+ *  A failed write is logged: the pane runs on without a record. */
+async function recordLaunch(
+  ptyId: string,
+  role: RoleRef | null,
+  told: string,
+  keepsFirstNote: boolean,
+  deps: PaneBriefDeps,
+  { thread, conversation = false }: { thread?: string; conversation?: boolean } = {},
+): Promise<void> {
+  try {
+    const before = await deps.records.get(ptyId);
+    const threads = before?.threads;
+    if (!keepsFirstNote) {
+      const note = { role, carried: !!told, ...(told && { told: digest(told) }) };
+      const all = thread ? Object.fromEntries(Object.entries({ ...threads, [thread]: note }).slice(-MAX_RECORDED_THREADS)) : threads;
+      return await deps.records.set(ptyId, { ...note, ...(thread && { thread }), ...(all && { threads: all }) });
+    }
+    const known = thread ? threads?.[thread] : undefined;
+    if (known) return await deps.records.set(ptyId, { ...known, thread, threads });
+    const otherThread = !!thread && before?.thread !== thread && (conversation || !!before?.thread);
+    if (!before || otherThread) await deps.records.set(ptyId, unknownLaunch(threads, thread));
+  } catch (err) {
+    console.warn("[aya] could not record what the pane was told:", err);
+  }
 }
 
 async function brief(
@@ -387,14 +535,13 @@ async function brief(
   preset: Preset,
   agent: string | undefined,
   role: RoleRef | null,
+  text: string,
   deps: PaneBriefDeps,
 ): Promise<{ spawn: SpawnRequest; carried: boolean }> {
   const plain = { spawn, carried: false };
   const channel = roleChannel(agent);
-  const withBrief = briefOn(preset, agent, role);
-  if ((!withBrief && !role) || channel.kind === "none") return plain;
+  if (!text || channel.kind === "none") return plain;
   const skipped = (why: string) => (console.warn(`[aya] aya brief skipped for preset ${preset.id}: ${why}`), plain);
-  const text = carriedText(withBrief, role);
   const base = role ? paneBriefBase(deps.ayaHome, spawn.ptyId) : path.join(deps.ayaHome, "agent-brief");
   const plan = await rolePlan(agent, spawn.command, text, `${base}.json`, preset, spawn.cwd, deps);
   if ("problem" in plan) return skipped(plan.problem);

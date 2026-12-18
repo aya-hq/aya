@@ -3,12 +3,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import type { SpawnRequest } from "./types";
 import {
-  pathWithFallbackDir,
   shellQuote,
   simpleCommand,
   withoutSessionMarkers,
 } from "./pane-command";
-import { AYA_HOME, CONTROL_SOCKET_PATH } from "./paths";
+import { CONTROL_SOCKET_PATH } from "./paths";
 import { codexSupportsNoDaemon, noDaemonCommand } from "./codex-daemon";
 import { paneLaunchRecord, readLaunchConfig } from "./launch-config";
 import { teamLaunch, withLaunchArgs } from "./launch-mode";
@@ -32,7 +31,7 @@ import { codexHomeFor } from "./agent-brief";
 import { DEFAULT_CODEX_HOME } from "./usage-codex";
 import { DEFAULT_GROK_HOME } from "./usage-grok";
 import { expandUserPath } from "./usage";
-import { PANE_ENV_VARS } from "./pane-env";
+import { withPaneIdentity } from "./pane-env";
 
 import type { PreparedSpawn } from "./pty-core";
 
@@ -211,18 +210,8 @@ export function safeEnv(req: SpawnRequest, cwd: string): { [key: string]: string
   out.COLORTERM = "truecolor";
   if (!out.LANG) out.LANG = DEFAULT_LANG;
   if (!out.LC_ALL) out.LC_ALL = out.LANG;
-  // The bundled CLI as a PATH fallback, so `aya` works in every pane even
-  // without the Settings shim; an installed shim earlier on PATH still wins.
-  out.PATH = pathWithFallbackDir(out.PATH, path.dirname(bundledAyaCliPath(__dirname)));
-  out.AYA_HOME = AYA_HOME;
-  out.AYA_SOCKET = CONTROL_SOCKET_PATH;
   // Never the outer Aya pane's (a nested Aya): aya team save would fall back to its project.
-  for (const key of PANE_ENV_VARS) delete out[key];
-  out.AYA_TERMINAL_ID = req.ptyId;
-  out.AYA_PROJECT_DIR = cwd;
-  if (req.projectSlug) out.AYA_PROJECT_SLUG = req.projectSlug;
-  if (req.presetId) out.AYA_PRESET_ID = req.presetId;
-  return out;
+  return withPaneIdentity(out, req, cwd);
 }
 
 /** A role's pane gets what makes it reach Aya; one Aya would have to escalate launches as its preset says. */

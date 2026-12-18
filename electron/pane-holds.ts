@@ -2,6 +2,9 @@
 // waited on through the first two, any other hold is reported at once.
 
 export const HOLD_NOT_RUNNING = "is not running (exited, or its tab was not opened yet)";
+// Start waits for every role's pane, so a Conversation (Aya types nothing there) also holds the team's Start: the text says so.
+export const HOLD_CONVERSATION = "is in Conversation mode, where Aya types nothing. Switch it to Terminal to start the team and receive messages automatically";
+export const HOLD_CONVERSATION_STOPPED = "has a Conversation whose agent stopped. Click Reconnect there to talk to it, or switch it to Terminal to start the team and receive messages automatically";
 export const HOLD_STARTING = "is still starting up";
 // Not the host's: a role whose pane was closed or never given.
 export const NO_PANE_HOLD = "no pane assigned";
