@@ -28,6 +28,7 @@ import {
 } from "../types";
 import { stopTerminalForClose } from "../terminal-kill-refusal";
 import type { ProjectEventInput } from "../project-timeline";
+import { saveProjectTabs } from "../project-persistence";
 
 interface ProjectActionsOptions {
   projectsRef: RefObject<ProjectConfig[]>;
@@ -146,7 +147,7 @@ export function useProjectActions({
         prev.map((p) => (p.slug === slug ? updated : p)),
       );
       try {
-        await window.aya.updateProject(updated);
+        await saveProjectTabs(updated);
       } catch (err) {
         console.error("renameProject failed:", err);
       }
@@ -382,7 +383,7 @@ export function useProjectActions({
         const project = await window.aya.createProject(name, directory);
         const withTabs = withFirstTab(project, presetsRef.current[0] ?? BUILTIN_SHELL);
         const [shellTab] = withTabs.tabs;
-        void window.aya.updateProject(withTabs);
+        void saveProjectTabs(withTabs);
         setAllProjects((prev) => [...prev, withTabs]);
         setTerminals((prev) => ({
           ...prev,
@@ -413,7 +414,7 @@ export function useProjectActions({
         const found = (await window.aya.listProjects().catch(() => [])).find((p) => !p.remote && p.directory === directory);
         if (found) {
           const existing = withFirstTab(found, presetsRef.current[0] ?? BUILTIN_SHELL);
-          if (existing !== found) void window.aya.updateProject(existing);
+          if (existing !== found) void saveProjectTabs(existing);
           setAllProjects((prev) => [...prev.filter((p) => p.slug !== existing.slug), existing]);
           await openKnownProject(existing);
           setNewProjectModal(null);

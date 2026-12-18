@@ -146,6 +146,15 @@ test("the IPC checks the file revert, reverts files before the history, and refu
   await assert.rejects(editFromHere({ session: { running: false }, cwd: "/" }, { phase: "check" }), /cannot rewind/);
 });
 
+const editRole = "You are the tester in the Aya team ux-review.";
+function resumeArgs(args) {
+  const prompt = args.indexOf("--append-system-prompt");
+  assert.equal(prompt, args.length - 2);
+  assert.match(args[prompt + 1], /Aya GUI/);
+  assert.ok(args[prompt + 1].endsWith(editRole));
+  return args.slice(args.indexOf("--resume"), prompt);
+}
+
 const claudeFixture = path.resolve("tests/helpers/fake-claude-gui.cjs");
 const codexFixture = path.resolve("tests/helpers/fake-codex-gui.cjs");
 const waitFor = async (check, what) => { for (let i = 0; i < 200; i++) { const value = check(); if (value) return value; await new Promise(r => setTimeout(r, 10)); } throw Error(`Timed out waiting for ${what}`); };
@@ -155,6 +164,7 @@ test("Claude restarts on a fork cut at the previous turn and reverts its checkpo
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "aya-edit-claude-")));
   process.env.AYA_FAKE_CLAUDE_STATE = path.join(root, "state.json");
   const events = [], session = new ClaudeGuiSession(event => events.push(event), claudeFixture);
+  session.setStartup({ instructions: editRole, pane: null });
   const turn = async (prompt) => {
     const count = events.filter(e => e.method === "turn/completed").length;
     const sent = await session.send(prompt);
@@ -175,7 +185,7 @@ test("Claude restarts on a fork cut at the previous turn and reverts its checkpo
     const result = await session.editFromHere({ claudeUser: b.claudeUser, resumeAt: a.head });
     assert.notEqual(result.threadId, first.threadId);
     const args = events.slice(before).find(e => e.method === "fixture/config").params.args;
-    assert.deepEqual(args.slice(args.indexOf("--resume")), ["--resume", first.threadId, "--resume-session-at", a.head, "--fork-session", "--session-id", result.threadId, "--allow-dangerously-skip-permissions"]);
+    assert.deepEqual(resumeArgs(args), ["--resume", first.threadId, "--resume-session-at", a.head, "--fork-session", "--session-id", result.threadId, "--allow-dangerously-skip-permissions"]);
     assert.equal(events.slice(before).some(e => e.method === "aya/disconnected"), false, "the restart is not a disconnect");
     assert.equal(events.slice(before).find(e => e.method === "aya/session").params.threadId, result.threadId);
     assert.equal((await turn("note delta")).text, "I remember: alpha, delta");
@@ -232,6 +242,7 @@ test("Claude reopens the conversation as it was when it cannot start at the earl
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "aya-edit-claude-fail-")));
   process.env.AYA_FAKE_CLAUDE_STATE = path.join(root, "state.json");
   const events = [], session = new ClaudeGuiSession(event => events.push(event), claudeFixture);
+  session.setStartup({ instructions: editRole, pane: null });
   const turn = async (prompt) => {
     const count = events.filter(e => e.method === "turn/completed").length;
     await session.send(prompt);
@@ -244,7 +255,7 @@ test("Claude reopens the conversation as it was when it cannot start at the earl
     const before = events.length;
     await assert.rejects(session.editFromHere({ resumeAt: "not-in-the-transcript" }), /could not restart at the earlier message.*reopened as it was/);
     const launches = events.slice(before).filter(e => e.method === "fixture/config").map(e => e.params.args);
-    assert.deepEqual(launches.at(-1).slice(launches.at(-1).indexOf("--resume"), -1), ["--resume", first.threadId]);
+    assert.deepEqual(resumeArgs(launches.at(-1)), ["--resume", first.threadId, "--allow-dangerously-skip-permissions"]);
     assert.equal(events.slice(before).some(e => e.method === "aya/disconnected"), false, "the pane stays connected");
     assert.equal(events.slice(before).filter(e => e.method === "aya/session").at(-1).params.threadId, first.threadId);
     assert.equal(await turn("note gamma"), "I remember: alpha, beta, gamma");

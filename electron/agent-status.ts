@@ -92,11 +92,34 @@ export function recordAgentStatus(
   return { level: recorded, text, ...(named ? { on: named } : {}) };
 }
 
-/** A message from `from` was typed into the pane: a wait on that teammate is over. The windows are told; true if it was one. */
-export function teammateAnswered(terminalId: string, from: string, at: number = Date.now()): boolean {
+/** A message from `from` was typed into the pane: a wait on that teammate is over. The windows are told. Returns how to
+ *  set the wait again, or null if there was none. */
+export function teammateAnswered(terminalId: string, from: string, at: number = Date.now()): (() => void) | null {
   const status = statuses().get(terminalId);
-  if (status?.level !== WAITING_ON || status.on !== from) return false;
+  if (status?.level !== WAITING_ON || status.on !== from) return null;
+  const cleared: Latest = { level: "clear", at, text: "" };
+  statuses().set(terminalId, cleared);
+  pushListener?.({ terminalId, level: "clear", updatedAt: at });
+  // Undo for a read whose reply never reached the agent; a status set since then stays.
+  return () => {
+    if (statuses().get(terminalId) !== cleared) return;
+    statuses().set(terminalId, status);
+    pushListener?.({ terminalId, level: status.level, text: status.text, updatedAt: status.at, on: from });
+  };
+}
+
+/** When the pane's open question to the user was asked (epoch ms), one from before a restart included, else null. */
+export function openQuestionAt(terminalId: string): number | null {
+  const status = statuses().get(terminalId);
+  return status?.level === "waiting" ? status.at : null;
+}
+
+/** The user's message in the pane's Conversation answered the question asked at `asked`; a newer question stays open.
+ *  The windows are told; true if it was still open. */
+export function conversationAnswered(terminalId: string, asked: number, at: number = Date.now()): boolean {
+  if (openQuestionAt(terminalId) !== asked) return false;
   statuses().set(terminalId, { level: "clear", at, text: "" });
+  persistWaiting();
   pushListener?.({ terminalId, level: "clear", updatedAt: at });
   return true;
 }

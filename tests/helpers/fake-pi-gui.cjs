@@ -2,6 +2,8 @@
 const readline = require('node:readline');
 if (process.argv.includes('--version')) { process.stdout.write('1.4.0\n'); process.exit(0); }
 
+if (process.env.AYA_E2E_PI_ARGS_LOG) require('node:fs').appendFileSync(process.env.AYA_E2E_PI_ARGS_LOG, JSON.stringify(process.argv.slice(2)) + '\n');
+
 let busy = false;
 let lastArtifactId = '';
 let progressId = '';

@@ -752,3 +752,17 @@ test('unavailable recovery metadata shows a warning without stopping serving inp
  const after=applyPtyEvent(before,{type:'recovery-unavailable',ptyId:'pane',reason:'Automatic terminal host recovery is off'});
  assert.equal(after.pane.recoveryNotice,'Automatic terminal host recovery is off');assert.equal(after.pane.disconnected,undefined);assert.equal(after.pane.status,'waiting');assert.equal(after.pane.screenDialog,true);
 });
+
+test("agentWaitOutlasts: a Conversation's own status never replaces the agent's wait; a view request for an answer does", async () => {
+  const { agentWaitOutlasts } = await import("../dist-test/pty-event-reducer.js");
+  const status = (level, extra = {}) => ({ externalStatus: { level, text: "t", updatedAt: 1, ...extra } });
+  for (const view of ["clear", "done", "active", "error"]) {
+    assert.equal(agentWaitOutlasts(status("waiting", { byAgent: true }), view), true, `question, view ${view}`);
+    assert.equal(agentWaitOutlasts(status("waiting-on", { byAgent: true, on: "tester" }), view), true, `teammate, view ${view}`);
+    // The view's own waiting (an approval) and the agent's other statuses give way.
+    assert.equal(agentWaitOutlasts(status("waiting"), view), false);
+    assert.equal(agentWaitOutlasts(status("active", { byAgent: true }), view), false);
+  }
+  assert.equal(agentWaitOutlasts(status("waiting", { byAgent: true }), "waiting"), false);
+  assert.equal(agentWaitOutlasts({}, "done"), false);
+});

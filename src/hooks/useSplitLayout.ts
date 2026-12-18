@@ -30,6 +30,7 @@ import {
 } from "../split-tree";
 import type { Preset, ProjectConfig, TerminalState } from "../types";
 import { uuid } from "../uuid";
+import { saveProjectTabs } from "../project-persistence";
 
 interface SplitLayoutOptions {
   projectsRef: RefObject<ProjectConfig[]>;
@@ -66,7 +67,7 @@ export function useSplitLayout({
 }: SplitLayoutOptions) {
   const pendingResizes = useRef(new Map<string, { timer: ReturnType<typeof setTimeout> }>());
   useEffect(() => { const pending = pendingResizes.current; return () => {
-    for (const [slug, { timer }] of pending) { clearTimeout(timer); const project = projectsRef.current.find(p => p.slug === slug); if (project) void window.aya.updateProject(project).catch(console.error); }
+    for (const [slug, { timer }] of pending) { clearTimeout(timer); const project = projectsRef.current.find(p => p.slug === slug); if (project) void saveProjectTabs(project).catch(console.error); }
     pending.clear();
   }; }, [projectsRef]);
   /** The single write funnel for a project's pane layout. `updater` gets a
@@ -112,9 +113,9 @@ export function useSplitLayout({
       const pending = pendingResizes.current.get(slug);
       if (pending) { clearTimeout(pending.timer); pendingResizes.current.delete(slug); }
       if (deferSave) {
-        const timer = setTimeout(() => { pendingResizes.current.delete(slug); const latest = projectsRef.current.find(p => p.slug === slug); if (latest) void window.aya.updateProject(latest).catch(console.error); }, 250);
+        const timer = setTimeout(() => { pendingResizes.current.delete(slug); const latest = projectsRef.current.find(p => p.slug === slug); if (latest) void saveProjectTabs(latest).catch(console.error); }, 250);
         pendingResizes.current.set(slug, { timer });
-      } else void window.aya.updateProject(updated);
+      } else void saveProjectTabs(updated);
       // The requested pane may have been collapsed away by normalization, so
       // resolve against the tree that actually survived.
       const nextActive = resolveActiveLeafId(

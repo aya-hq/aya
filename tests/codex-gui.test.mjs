@@ -683,3 +683,50 @@ test('a Codex subagent approval outlives the main turn and names the subagent', 
   await wait(() => events.some(e => e.method === 'fixture/child-answered'));
   assert.equal(events.find(e => e.method === 'fixture/child-answered').params.decision, 'accept');
 });
+
+// What main confirmed for a pane (pane-brief guiStart) reaches Claude and Pi as the terminal gives it: the startup text
+// on --append-system-prompt, and that pane's identity alone in the agent's env, never one Aya inherited.
+const identityWrapper = path.join(isolatedHome, 'identity-wrapper.cjs');
+await writeFile(identityWrapper, `const fs = require('node:fs');
+const [fixturePath, ...rest] = process.argv.slice(2);
+const keys = ['AYA_TERMINAL_ID', 'AYA_PROJECT_SLUG', 'AYA_PRESET_ID', 'AYA_PROJECT_DIR', 'AYA_SOCKET'];
+fs.appendFileSync(process.env.IDENTITY_LOG, JSON.stringify({ args: rest, env: Object.fromEntries(keys.map(k => [k, process.env[k] ?? null])) }) + '\\n');
+process.argv = [process.argv[0], fixturePath, ...rest];
+require(fixturePath);
+`);
+for (const [name, SessionClass, fixturePath] of [['Pi', PiGuiSession, piFixture], ['Claude', ClaudeGuiSession, claudeFixture]]) {
+  test(`${name} GUI: the confirmed pane's startup text and identity, and none inherited`, async t => {
+    const log = path.join(isolatedHome, `identity-${name}.log`);
+    const saved = { IDENTITY_LOG: process.env.IDENTITY_LOG, AYA_TERMINAL_ID: process.env.AYA_TERMINAL_ID };
+    Object.assign(process.env, { IDENTITY_LOG: log, AYA_TERMINAL_ID: 'outer-pane' });
+    t.after(() => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
+    const launch = async startup => {
+      const session = new SessionClass(() => {}, process.execPath, [identityWrapper, fixturePath]);
+      if (startup) session.setStartup(startup);
+      try { await session.connect(process.cwd(), ''); } finally { session.close(); }
+      return JSON.parse((await readFile(log, 'utf8')).trim().split('\n').at(-1));
+    };
+    const plain = await launch(null);
+    assert.equal(plain.env.AYA_TERMINAL_ID, null, 'an inherited pane id never reaches the agent');
+    assert.equal(plain.args.filter(a => a === '--append-system-prompt').length, name === 'Claude' ? 1 : 0);
+
+    const told = await launch({ instructions: 'You are the tester in the Aya team ux-review.', pane: { ptyId: 'pane-1', projectSlug: 'proj', presetId: 'preset-1' } });
+    assert.deepEqual({ ...told.env, AYA_PROJECT_DIR: !!told.env.AYA_PROJECT_DIR, AYA_SOCKET: !!told.env.AYA_SOCKET }, { AYA_TERMINAL_ID: 'pane-1', AYA_PROJECT_SLUG: 'proj', AYA_PRESET_ID: 'preset-1', AYA_PROJECT_DIR: true, AYA_SOCKET: true });
+    const flags = told.args.flatMap((a, i) => (a === '--append-system-prompt' ? [told.args[i + 1]] : []));
+    assert.equal(flags.length, 1, 'one channel carries everything Claude or Pi is told at launch');
+    assert.match(flags[0], name === 'Claude' ? /Aya GUI[\s\S]*\n\nYou are the tester in the Aya team ux-review\.$/ : /^You are the tester in the Aya team ux-review\.$/);
+  });
+}
+
+test('Codex GUI: its app-server gets no pane identity, none inherited either, even with a role to tell', async t => {
+  const log = path.join(isolatedHome, 'identity-Codex.log');
+  const keys = ['IDENTITY_LOG', 'AYA_TERMINAL_ID', 'AYA_PROJECT_SLUG', 'AYA_PRESET_ID', 'AYA_PROJECT_DIR', 'AYA_SOCKET'];
+  const saved = Object.fromEntries(keys.map(k => [k, process.env[k]]));
+  Object.assign(process.env, { IDENTITY_LOG: log, AYA_TERMINAL_ID: 'outer-pane', AYA_PROJECT_SLUG: 'outer', AYA_PRESET_ID: 'outer-preset', AYA_PROJECT_DIR: '/outer', AYA_SOCKET: '/outer.sock' });
+  t.after(() => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
+  const session = new CodexGuiSession(() => {}, process.execPath, [identityWrapper, fixture]);
+  session.setStartup({ instructions: 'You are the tester in the Aya team ux-review.', pane: null });
+  try { await session.connect(process.cwd(), ''); } finally { session.close(); }
+  const { env } = JSON.parse((await readFile(log, 'utf8')).trim().split('\n').at(-1));
+  assert.deepEqual(env, { AYA_TERMINAL_ID: null, AYA_PROJECT_SLUG: null, AYA_PRESET_ID: null, AYA_PROJECT_DIR: null, AYA_SOCKET: null });
+});

@@ -8,7 +8,8 @@ import { oneAtATime } from "./keyed-queue";
 import { runnableTeamNames, teamFile } from "./team-files";
 import { teamLiveness } from "./team-progress";
 import { STALL_AFTER_MIN } from "./team-times";
-import { openTeamStore, readText, type TeamStore } from "./team-store";
+import { HOLD_CONVERSATION, HOLD_CONVERSATION_STOPPED, HOLD_NOT_RUNNING, NO_PANE_HOLD } from "./pane-holds";
+import { goesStale, openTeamStore, readText, type TeamStore } from "./team-store";
 import {
   MUST_NOT_FIELD,
   SECTION_MARKER,
@@ -61,10 +62,20 @@ export async function listTeams(
       const roleIds = definition && new Set(definition.roles.map((r) => r.id));
       const fullLog = await store.annotatedLog();
       const state = await store.state();
+      const paneHolds = await perLivePane(assignments, project, holdReason);
       const log = fullLog.slice(-LOG_TAIL).map((m): TeamMessage => {
         // A role renamed or removed by a Save takes its inbox with it: say so instead of waiting for ever.
         const gone = !m.delivered && roleIds && !roleIds.has(m.to);
-        return gone ? { ...m, held: `${m.to} is no longer a role of this team; this will not be delivered` } : m;
+        if (gone) return { ...m, held: `${m.to} is no longer a role of this team; this will not be delivered` };
+        // A pending report may outlive its recipient's assignment or a switch to Conversation.
+        const heldByConversation = m.held === HOLD_CONVERSATION || m.held === HOLD_CONVERSATION_STOPPED;
+        if (!m.delivered && !m.typedOnly && !goesStale(m) && (m.held === HOLD_NOT_RUNNING || heldByConversation || m.held === NO_PANE_HOLD)) {
+          if (!project.tabs.some(t => t.id === assignments[m.to])) return { ...m, held: `${m.to} has no pane assigned in this team` };
+          if (paneHolds[m.to]) return { ...m, held: `${m.to} ${paneHolds[m.to]}` };
+          // The pane is a Terminal again: "Switch to Terminal" is done, and only the team's state is left to say.
+          if (heldByConversation) return { ...m, held: state.running ? `${m.to} can receive messages again; Aya will deliver this` : "the team is not running; Aya will deliver this after Start" };
+        }
+        return m;
       });
       return {
         name,
@@ -78,7 +89,7 @@ export async function listTeams(
         ...state,
         agentAuthored: await store.agentAuthored(),
         assignments,
-        paneHolds: await perLivePane(assignments, project, holdReason),
+        paneHolds,
         paneNotes: await perLivePane(assignments, project, launchNote),
         ...(roleNoteReport ? await roleNoteReport(project, name, assignments, { running: state.running, read: await store.rolesRead() }) : { roleNotes: {}, restartable: [], staleNotes: [] }),
         olderRoles: Object.fromEntries(Object.entries(await store.olderRoles()).filter(([role]) => role in assignments)),

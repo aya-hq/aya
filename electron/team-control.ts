@@ -407,6 +407,8 @@ export async function handleTeamRequest(
   } catch (err) {
     console.warn("[aya] team progress not updated by the inbox read:", err instanceof Error ? err.message : err);
   }
-  // The reply may never reach the CLI (killed, its pane closed): then the messages are owed again.
-  return { output: formatInbox(m.team.name, waiting), undo: giveBack };
+  // Read here, a report ends the wait on its sender just as one typed into a terminal does.
+  const waitsEnded = callerId ? [...new Set(waiting.map((u) => u.from))].flatMap((from) => teammateAnswered(callerId, from) ?? []) : [];
+  // The reply may never reach the CLI (killed, its pane closed): then the messages are owed again, and the waits hold.
+  return { output: formatInbox(m.team.name, waiting), undo: async () => { await giveBack(); for (const wait of waitsEnded) wait(); } };
 }

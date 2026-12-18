@@ -169,6 +169,19 @@ test("a role's status: no pane, ready, or why its pane would not take a message"
   assert.deepEqual(roleStatus({ assignments: { a: "p1" }, paneHolds: { a: why } }, "a", tabs), { text: why, tone: "held" });
 });
 
+test("a role's status: a wait on a teammate shows through a Conversation's lasting hold, not through a passing one", async () => {
+  const { roleStatus, HOLD_CONVERSATION } = await import("../dist-test/team-view.js");
+  const tabs = [{ id: "p1" }];
+  const waiting = { p1: { on: "tester", since: Date.UTC(2026, 0, 1, 9, 5) } };
+  const status = (hold) => roleStatus({ assignments: { a: "p1" }, paneHolds: { a: hold } }, "a", tabs, waiting);
+  // Both the wait and why Aya types nothing there (it also holds Start).
+  assert.match(status(HOLD_CONVERSATION).text, /^waiting on tester since .*; is in Conversation mode/);
+  assert.equal(status(HOLD_CONVERSATION).tone, "held");
+  assert.match(status(null).text, /^waiting on tester since /);
+  assert.deepEqual(status("shows an approval prompt"), { text: "shows an approval prompt", tone: "held" });
+  assert.deepEqual(roleStatus({ assignments: { a: "p1" }, paneHolds: { a: HOLD_CONVERSATION } }, "a", tabs, {}), { text: HOLD_CONVERSATION, tone: "held" });
+});
+
 test("a role's note: what Aya widened for its pane, only while it has one", async () => {
   const { roleNote } = await import("../dist-test/team-view.js");
   const tabs = [{ id: "p1" }, { id: "p2" }];
@@ -234,6 +247,21 @@ for (const [label, stored, hasPane, hold, shown] of NR_ROWS) {
     assert.equal(view.notReachedLine(team, "fixer", [{ id: "p1" }], stored), shown);
   });
 }
+
+test("notReachedLine | a Conversation held for good: shown until the pane knows its role, then gone", async () => {
+  const { HOLD_CONVERSATION: hold } = await import("../dist-test/team-view.js");
+  const team = (note) => ({ assignments: { fixer: "p1" }, paneHolds: { fixer: hold }, roleNotes: { fixer: note } });
+  const restart = { text: "This agent started before it had this role. To give it the role, click Restart.", severity: "action" };
+  assert.equal(view.notReachedLine(team(restart), "fixer", [{ id: "p1" }], hold), hold);
+  assert.equal(view.notReachedLine(team(null), "fixer", [{ id: "p1" }], hold), null);
+  // Another hold than the one Apply met is news: it stays.
+  assert.equal(view.notReachedLine(team(null), "fixer", [{ id: "p1" }], "shows an approval prompt"), "shows an approval prompt");
+  // A terminal's passing hold stays even when the pane knows its role: Start still needs it freed.
+  const approval = "shows an approval prompt";
+  assert.equal(view.notReachedLine({ assignments: { fixer: "p1" }, paneHolds: { fixer: approval }, roleNotes: { fixer: null } }, "fixer", [{ id: "p1" }], approval), approval);
+  // No role notes known: kept.
+  assert.equal(view.notReachedLine({ assignments: { fixer: "p1" }, paneHolds: { fixer: hold } }, "fixer", [{ id: "p1" }], hold), hold);
+});
 
 test("notReachedLine | a pane that left the project counts as no pane", () => {
   assert.equal(view.notReachedLine({ assignments: { fixer: "gone" }, paneHolds: {} }, "fixer", [{ id: "p1" }], "no pane assigned"), "no pane assigned");

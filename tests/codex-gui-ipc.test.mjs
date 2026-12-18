@@ -28,8 +28,10 @@ const electron = {
 const load = Module._load;
 Module._load = function (request, ...rest) { return request === "electron" ? electron : load.call(this, request, ...rest); };
 const opened = [];
-const { isGuiSessionBusy, registerCodexGuiIpc } = require("../dist-electron/codex-gui-ipc.js");
-registerCodexGuiIpc(async (url) => void opened.push(url), () => null);
+const { guiPanePid, isGuiSessionBusy, registerCodexGuiIpc } = require("../dist-electron/codex-gui-ipc.js");
+/** What main tells a connecting pane's agent (pane-brief guiStart); a test swaps it in and puts it back. */
+let startup = async () => null;
+registerCodexGuiIpc(async (url) => void opened.push(url), () => null, undefined, (paneId, binding) => startup(paneId, binding));
 Module._load = load;
 // The fake agents stop as on a quit.
 test.after(() => quit.forEach((fn) => fn({ defaultPrevented: false })));
@@ -270,4 +272,125 @@ test("a Stop sent with a message still on its way reaches the turn it starts: Pi
   for (let tries = 0; tries < 300 && !ended(); tries++) await new Promise((wake) => setTimeout(wake, 10));
   const order = events.filter((event) => event.id === "stop-while-sending" && ["fixture/turn", "turn/completed"].includes(event.method)).map((event) => event.method);
   assert.deepEqual(order, ["fixture/turn", "turn/completed"]);
+});
+
+test("every connect (a first open, the header's Reconnect, a Restart) asks main what the agent is told and records it only once connected", async () => {
+  const id = "told";
+  const asked = [];
+  const recorded = [];
+  startup = async (paneId, binding) => (asked.push({ paneId, ...binding }), { instructions: "ROLE NOTE", pane: null, connected: async (thread) => void recorded.push(paneId, thread) });
+  try {
+    const from = events.length;
+    const { threadId } = await call(id, "connect", { cwd, agent: "codex" });
+    assert.deepEqual(asked, [{ paneId: id, cwd, agent: "codex", resumes: false, window: undefined }]);
+    // The record names the thread the agent opened: a Codex record follows the thread.
+    assert.ok(threadId);
+    assert.deepEqual(recorded, [id, threadId]);
+    assert.equal(guiPanePid(id), undefined, "a Codex app-server cannot speak as a pane");
+    const config = events.slice(from).find((e) => e.id === id && e.method === "fixture/config");
+    assert.match(config.params.developerInstructions, /Aya GUI[\s\S]*\n\nROLE NOTE$/);
+    await call(id, "reconnect", { view: { messages: [{ type: "user", text: "hi" }] } });
+    assert.deepEqual(asked.at(-1), { paneId: id, cwd, agent: "codex", resumes: true, window: undefined });
+    assert.deepEqual(recorded, [id, threadId, id, threadId]);
+  } finally {
+    startup = async () => null;
+    await call(id, "close");
+  }
+});
+
+test("a connect that fails records nothing; a startup lookup that fails still connects, telling the agent nothing", async () => {
+  const recorded = [];
+  startup = async () => ({ instructions: "ROLE NOTE", pane: null, connected: async () => void recorded.push("failed") });
+  try {
+    assert.match((await answer("told-fail", "connect", { cwd: join(cwd, "missing"), agent: "codex" })).error, /ENOENT|no such file/);
+    assert.deepEqual(recorded, []);
+    startup = async () => { throw new Error("projects unreadable"); };
+    const from = events.length;
+    await call("told-none", "connect", { cwd, agent: "codex" });
+    const config = events.slice(from).find((e) => e.id === "told-none" && e.method === "fixture/config");
+    assert.doesNotMatch(config.params.developerInstructions, /ROLE NOTE/);
+  } finally {
+    startup = async () => null;
+    await call("told-none", "close");
+  }
+});
+
+test("a stopped Claude drops its pane identity until reconnect and a reply clears the question", async () => {
+  const { isGuiPaneConnected, isGuiPaneStopped } = require("../dist-electron/codex-gui-ipc.js");
+  const { recordAgentStatus, openQuestionAt } = require("../dist-electron/agent-status.js");
+  const id = "agent-exit";
+  process.env.AYA_E2E_CLAUDE_BIN = resolve("tests/helpers/fake-claude-gui.cjs");
+  startup = async () => ({ instructions: "", pane: { ptyId: id }, connected: async () => {} });
+  try {
+    await call(id, "connect", { cwd, agent: "claude" });
+    recordAgentStatus(id, "waiting", Date.now(), "Which option?");
+    assert.ok(openQuestionAt(id));
+    await call(id, "send", { text: "suggest", attachmentIds: [] });
+    assert.equal(openQuestionAt(id), null);
+    const pid = guiPanePid(id);
+    assert.ok(pid > 1);
+    process.kill(pid, "SIGTERM");
+    for (let tries = 0; tries < 300 && !isGuiPaneStopped(id); tries++) await new Promise((wake) => setTimeout(wake, 10));
+    assert.equal(isGuiPaneStopped(id), true);
+    assert.equal(isGuiPaneConnected(id), false);
+    assert.equal(guiPanePid(id), undefined);
+    await call(id, "reconnect", { view: { messages: [] } });
+    assert.equal(isGuiPaneConnected(id), true);
+    assert.equal(isGuiPaneStopped(id), false);
+    assert.ok(guiPanePid(id) > 1);
+  } finally {
+    startup = async () => null;
+    await call(id, "close");
+  }
+});
+
+test("a message answers the pane's open question only if the user wrote it after the question, in the pane's own Conversation", async () => {
+  const { recordAgentStatus, openQuestionAt } = require("../dist-electron/agent-status.js");
+  const id = "asked";
+  const ask = () => { recordAgentStatus(id, "waiting", Date.now(), "Which option?"); return openQuestionAt(id); };
+  const send = (writtenAt) => call(id, "send", { text: "go on", attachmentIds: [], ...(writtenAt === undefined ? {} : { writtenAt }) });
+  const turnOver = async () => { for (let tries = 0; tries < 300 && isGuiSessionBusy(id); tries++) await new Promise((wake) => setTimeout(wake, 10)); };
+  startup = async () => null;
+  try {
+    // A Conversation whose pane main could not verify answers nothing for the pane.
+    await call(id, "connect", { cwd, agent: "codex" });
+    ask();
+    await send();
+    assert.ok(openQuestionAt(id));
+    await turnOver();
+    await call(id, "close");
+    startup = async () => ({ instructions: "", pane: null, connected: async () => {} });
+    await call(id, "connect", { cwd, agent: "codex" });
+    const asked = ask();
+    // Queued before the question, or automatic ("continue" after a usage limit): the question stays open.
+    await send(asked - 1);
+    assert.equal(openQuestionAt(id), asked);
+    await turnOver();
+    await send(0);
+    assert.equal(openQuestionAt(id), asked);
+    await turnOver();
+    // Written after it: answered.
+    await send(asked + 1);
+    assert.equal(openQuestionAt(id), null);
+    await turnOver();
+  } finally {
+    startup = async () => null;
+    recordAgentStatus(id, "clear", Date.now());
+    await call(id, "close");
+  }
+});
+
+test("a pane id is matched whole: a Conversation for \"other:review\" lends no pid to \"review\"", async () => {
+  const id = "other:review";
+  process.env.AYA_E2E_CLAUDE_BIN = resolve("tests/helpers/fake-claude-gui.cjs");
+  startup = async () => ({ instructions: "", pane: { ptyId: id }, connected: async () => {} });
+  try {
+    await call(id, "connect", { cwd, agent: "claude" });
+    assert.ok(guiPanePid(id) > 1);
+    assert.equal(guiPanePid("review"), undefined);
+    assert.equal(isGuiSessionBusy("review"), false);
+  } finally {
+    startup = async () => null;
+    await call(id, "close");
+  }
 });

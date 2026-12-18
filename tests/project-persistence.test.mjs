@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   hydrateProjectActiveTabs,
   hydrateProjectTerminalStates,
+  pendingProjectSave,
+  saveProjectTabs,
 } from "../dist-test/project-persistence.js";
 
 const tab = (id, extra = {}) => ({ id, presetId: "claude", name: "Claude", ...extra });
@@ -98,4 +100,20 @@ test("an empty project gets a null active selection without clearing other proje
   assert.deepEqual(hydrateProjectActiveTabs({ aya: "deleted", other: "other-tab" }, project([])), {
     aya: null, other: "other-tab",
   });
+});
+
+test("a GUI connection waits only for its own project's latest write, including a failed save", async t => {
+  const before = globalThis.window;
+  t.after(() => { if (before === undefined) delete globalThis.window; else globalThis.window = before; });
+  const writes = [];
+  globalThis.window = { aya: { updateProject: () => new Promise((resolve, reject) => writes.push({ resolve, reject })) } };
+  const first = saveProjectTabs(project([tab("a")]));
+  const last = saveProjectTabs(project([tab("a", { interfaceMode: "gui" })]));
+  assert.equal(pendingProjectSave("other"), undefined);
+  writes[0].resolve();
+  await first;
+  assert.equal(pendingProjectSave("aya"), last);
+  writes[1].reject(Error("disk full"));
+  await assert.rejects(last, /disk full/);
+  assert.equal(pendingProjectSave("aya"), undefined);
 });

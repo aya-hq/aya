@@ -54,7 +54,7 @@ function Entry({ entry, pane }: { entry: ChatEntry; pane: (role: string) => stri
         </span>
       </div>
       <div className="aya-chat-text">{m.text}</div>
-      {entry.abnormal ? <Alert message={m} /> : <div className="aya-chat-foot">{[m.commit, "written"].filter(Boolean).join(" · ")}</div>}
+      {entry.abnormal ? <Alert message={m} /> : <div className="aya-chat-foot">{[m.commit, messageDeliveryText(m)].filter(Boolean).join(" · ")}</div>}
     </div>
   );
 }

@@ -92,3 +92,39 @@ for (const [label, act] of [
     assert.deepEqual(await t.shown(), ["not typed: shows an approval prompt"]);
   });
 }
+
+viaTest("the inbox only clears a wait on the teammate whose report was read", async (t) => {
+  const { recordAgentStatus, teammateWaits } = await import("../dist-electron/agent-status.js");
+  recordAgentStatus("pane-w", "waiting", Date.now(), "reply", undefined, undefined, "lead");
+  await t.inbox("pane-w");
+  assert.equal(teammateWaits()["pane-w"].on, "lead");
+  await t.send("pane-l", "worker", "report");
+  await t.inbox("pane-w");
+  assert.equal(teammateWaits()["pane-w"], undefined);
+});
+
+viaTest("an inbox read whose reply never reached the CLI gives the report back and keeps the wait on its sender", async (t) => {
+  const { recordAgentStatus, teammateWaits } = await import("../dist-electron/agent-status.js");
+  recordAgentStatus("pane-w", "waiting", Date.now(), "reply", undefined, undefined, "lead");
+  await t.send("pane-l", "worker", "report");
+  const read = await t.inbox("pane-w");
+  assert.equal(teammateWaits()["pane-w"], undefined);
+  await read.undo();
+  assert.equal(teammateWaits()["pane-w"].on, "lead");
+  assert.equal((await t.store.owed("worker")).length, 1);
+  // A status the agent set after the read stays: the undo restores only the wait the read ended.
+  const again = await t.inbox("pane-w");
+  recordAgentStatus("pane-w", "working", Date.now());
+  await again.undo();
+  assert.equal(teammateWaits()["pane-w"], undefined);
+});
+
+viaTest("a waiting report no longer advises switching after the pane is back in Terminal", async (t) => {
+  const { HOLD_CONVERSATION } = await import("../dist-electron/pane-holds.js");
+  t.w.held["pane-w"] = HOLD_CONVERSATION;
+  await t.send("pane-l", "worker", "report");
+  const [team] = await listTeams(t.teamHome, t.project, async () => null);
+  assert.match(team.log[0].held, /can receive messages again/);
+  assert.equal(team.log[0].delivered, false);
+  assert.equal((await t.store.owed("worker")).length, 1);
+});

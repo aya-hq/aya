@@ -95,6 +95,24 @@ const ACCOUNT_PREFIXES: [RegExp, AgentKind][] = [
 ];
 const AGENT_BINARIES: Partial<Record<string, AgentKind>> = { "cursor-agent": "cursor" };
 
+// src/agentPreset.ts AGENT_SPECS binary for the agents a Conversation runs: the command's first word, quotes after it
+// allowed (preflightBinary refuses them).
+const CONVERSATION_BINARIES: [RegExp, AgentKind][] = [
+  [/^claude(?:\s|$)/, "claude"],
+  [/^codex(?:\s|$)/, "codex"],
+  [/^pi(?:\s|$)/, "pi"],
+  [/^agy(?:\s|$)/, "antigravity"],
+];
+
+/** The agent a Conversation on this preset runs, as src/agentPreset.ts guiSupportedAgent reads it: there "custom" is
+ *  no answer, and the command decides. A terminal keeps "custom" (presetAgent): its CLI is started as the user wrote it. */
+export function conversationAgent(preset: Preset): AgentKind {
+  if (preset.agent && preset.agent !== "custom") return preset.agent;
+  const command = preset.command.trim();
+  const named = [...ACCOUNT_PREFIXES, ...CONVERSATION_BINARIES].find(([re]) => re.test(command));
+  return named ? named[1] : presetAgent({ ...preset, agent: undefined });
+}
+
 /** The preset's agent as src/agentPreset.ts inferAgent reads it. */
 export function presetAgent(preset: Preset): AgentKind {
   if (preset.agent) return preset.agent;

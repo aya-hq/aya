@@ -10,6 +10,7 @@ import {
   clearedTerminalStatus,
   controlLevelToTerminalStatus,
   controlStatusEventTitle,
+  agentWaitOutlasts,
 } from "./pty-event-reducer";
 import {
   applyExternalProjectEdits,
@@ -516,7 +517,7 @@ export function App() {
         if (entries.length === 0) return prev;
         const next = { ...prev };
         for (const [id, { text, since, restart }] of entries) {
-          next[id] = applyReportedStatus(prev[id], { level: "waiting", text, updatedAt: since, restart });
+          next[id] = applyReportedStatus(prev[id], { level: "waiting", text, updatedAt: since, restart, byAgent: true });
         }
         return next;
       });
@@ -528,6 +529,7 @@ export function App() {
     setTerminals((prev) => {
       const terminal = prev[terminalId];
       if (!terminal) return prev;
+      if (agentWaitOutlasts(terminal, status === "clear" ? "clear" : status.level)) return prev;
       if (status === "clear") return terminal.externalStatus ? { ...prev, [terminalId]: clearedTerminalStatus(terminal) } : prev;
       const updatedAt = Date.now();
       const next = applyReportedStatus(terminal, { level: status.level, text: status.text, updatedAt });
@@ -559,7 +561,7 @@ export function App() {
         }
         const text = update.text?.trim();
         if (!text) return prev;
-        const next = applyReportedStatus(terminal, { level: update.level, text, updatedAt: update.updatedAt, restart: update.restart, on: update.on });
+        const next = applyReportedStatus(terminal, { level: update.level, text, updatedAt: update.updatedAt, restart: update.restart, on: update.on, byAgent: true });
         // A dialog still on screen: the pane did not finish, so no "finished" row either.
         if (next.status === controlLevelToTerminalStatus(update.level)) {
           appendProjectEvent({

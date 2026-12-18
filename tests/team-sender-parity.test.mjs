@@ -53,3 +53,9 @@ test("the team line names an out-of-credits role in main's usage-limit hold word
   const holds = await import("../dist-electron/pane-holds.js");
   assert.equal(view.HOLD_USAGE_LIMIT, holds.HOLD_USAGE_LIMIT);
 });
+
+test("the role status reads main's Conversation hold in main's words", async () => {
+  const view = await import("../dist-test/team-view.js");
+  const holds = await import("../dist-electron/pane-holds.js");
+  assert.equal(view.HOLD_CONVERSATION, holds.HOLD_CONVERSATION);
+});

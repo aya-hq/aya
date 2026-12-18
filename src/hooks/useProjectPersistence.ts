@@ -3,7 +3,7 @@ import { useCallback,useEffect,useLayoutEffect,useRef,useState } from "react";
 import { PROJECT_STATE_VERSION } from "../main-mirrors";
 import type { MissingDirEntry } from "../project-helpers";
 import { compactRecord,dedupeSlugs,mergeGitInfo,withFirstTab } from "../project-helpers";
-import { hydrateProjectActiveTabs,hydrateProjectTerminalStates } from "../project-persistence";
+import { hydrateProjectActiveTabs,hydrateProjectTerminalStates,saveProjectTabs } from "../project-persistence";
 import { compactTree,normalizeTreeForTabs,projectSplitTree } from "../split-tree";
 import type {
 	Preset,
@@ -211,7 +211,7 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
 
       const seededProjects = loadedProjects.map((project) => {
         const seeded = withFirstTab(project, fallbackPreset);
-        if (seeded !== project) void window.aya.updateProject(seeded);
+        if (seeded !== project) void saveProjectTabs(seeded);
         return seeded;
       });
       setAllProjects(seededProjects);
@@ -350,7 +350,7 @@ export function useProjectPersistence(options: ProjectPersistenceOptions) {
       projectsRef.current = projectsRef.current.map(p => p.slug === slug ? updated : p);
       setAllProjects((ps) => ps.map((p) => (p.slug === slug ? updated : p)));
       setProjects((ps) => ps.map((p) => (p.slug === slug ? updated : p)));
-      return window.aya.updateProject(updated);
+      return saveProjectTabs(updated);
     },
     [],
   );

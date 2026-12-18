@@ -3,6 +3,7 @@
 // by the code that uses it. The payload and result types are in gui-actions.d.cts.
 const string = v => typeof v === 'string';
 const number = v => typeof v === 'number';
+const finite = v => Number.isFinite(v);
 const boolean = v => typeof v === 'boolean';
 const object = v => !!v && typeof v === 'object' && !Array.isArray(v);
 const none = v => v === undefined;
@@ -46,7 +47,7 @@ const PAYLOADS = {
   models: none,
   skills: none,
   'prompt-suggestions': boolean,
-  steer: string,
+  steer: v => string(v) || shape({ text: string, writtenAt: optional(finite) })(v),
   'set-permission-mode': string,
   'pick-attachments': none,
   'adopt-attachments': shape({ from: string, ids: strings }),
@@ -56,7 +57,7 @@ const PAYLOADS = {
   'paste-text': shape({ text: string }),
   'workspace-files': none,
   'harness-commands': none,
-  send: shape({ text: string, model: optional(string), effort: optional(string), plan: optional(boolean), attachmentIds: optional(strings) }),
+  send: shape({ text: string, model: optional(string), effort: optional(string), plan: optional(boolean), attachmentIds: optional(strings), writtenAt: optional(finite) }),
   'edit-from-here': shape({ phase: string, target: object, revertFiles: optional(boolean) }),
   interrupt: none,
   'stop-subagent': string,

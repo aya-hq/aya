@@ -146,8 +146,11 @@ export class TeamStore {
     });
   }
 
-  assignments(): Promise<Record<string, string>> {
-    return readJson(this.file(TEAM_FILES.assignments), {});
+  /** Role id -> pane id. The file is on disk where agents can write: a key that is no role id (one could carry text into
+   *  an agent's instructions as its "role") is not an assignment. */
+  async assignments(): Promise<Record<string, string>> {
+    const saved = stringRecord(await readJson<unknown>(this.file(TEAM_FILES.assignments), {}));
+    return Object.fromEntries(Object.entries(saved).filter(([role]) => ID_RE.test(role)));
   }
 
   /** One pane per role and one role per pane; taking one gives up the other. A pane given a role later has its own
