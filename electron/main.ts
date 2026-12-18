@@ -99,9 +99,9 @@ import {
 	createPaneBriefDeps,
 	guiStart,
 	loginShellEnv,
-	paneInConversation,
 	removePaneBrief,
 	roleNoteReport,
+	savedPane,
 	sweepPaneBriefs,
 	withAgentBrief,
 } from "./pane-brief";
@@ -155,7 +155,7 @@ import { refreshStatusCodexHookScript } from "./status-hook-codex";
 import { withLaunchHolds,withSpawnHolds,type TeamControlDeps } from "./team-control";
 import { watchDebugSwitch } from "./team-debug";
 import { debugPane } from "./team-debug-route";
-import { askProjectWindow,askWindowToOpenPanes,conversationAgent,newPaneId,paneAliveOf,presetAgent,RendererRequests,teamPaneDeps,type PaneHost } from "./team-panes";
+import { askProjectWindow,askWindowToOpenPanes,newPaneId,paneAliveOf,presetAgent,RendererRequests,teamPaneDeps,type PaneHost } from "./team-panes";
 import type { TeamRunner } from "./team-runner";
 import { openTeamStore } from "./team-store";
 import type {
@@ -329,10 +329,7 @@ async function paneScreen(terminalId: string): Promise<string | null> {
 }
 /** The agent a pane runs, from its tab's preset. */
 async function paneAgent(terminalId: string): Promise<AgentKind | undefined> {
-  const tab = (await listProjects()).flatMap((p) => p.tabs).find((t) => t.id === terminalId);
-  const preset = tab && (await listPresets()).find((p) => p.id === tab.presetId);
-  // A Conversation names its agent as the renderer does (a custom preset that runs claude is Claude there).
-  return preset ? (isGuiPaneConnected(terminalId) ? conversationAgent(preset) : presetAgent(preset)) : undefined;
+  return (await savedPane(terminalId, { listProjects, listPresets }))?.agent;
 }
 // Restarts that stop a turn, a shell's command or background tasks warn first, and the resumed team agents are told.
 const relaunchDeps: RelaunchDeps = {
@@ -375,7 +372,7 @@ const teamPaneHost: PaneHost = {
   roleLaunch: (preset, project) =>
     roleLaunchCheck(preset.command, project?.directory ?? os.homedir(), process.env, CONTROL_SOCKET_PATH, userShell()),
   // A Conversation has no terminal launch: "Restart terminal to check again" would send the user the wrong way.
-  launchBlock: async (terminalId) => (await paneInConversation(terminalId, paneBriefDeps).catch(() => false)) ? null : launchBlockOf(await ptyHost.launch(terminalId)),
+  launchBlock: async (terminalId) => (await savedPane(terminalId, paneBriefDeps).catch(() => null))?.conversation ? null : launchBlockOf(await ptyHost.launch(terminalId)),
   launchNote,
   launchUncertain: async (terminalId) => launchUnsure(await ptyHost.launch(terminalId), await reachedAya.has(terminalId)),
   // A pane still in its spawn preflight has no PTY yet but is live all the same.

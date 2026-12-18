@@ -40,7 +40,7 @@ function createGuiSession(agent: GuiAgentKind, emit: (event: GuiEvent) => void):
 }
 let prepareRecovery: (ownerId: number) => void = () => {};
 export function prepareGuiRendererRecovery(ownerId: number) { prepareRecovery(ownerId); }
-let activeGuiSessions = new Map<string, { session: GuiSessionInstance; cwd: string; agent: GuiAgentKind; ownsPane?: boolean }>();
+let activeGuiSessions: GuiPanelState['sessions'] = new Map();
 
 /** Sends still on their way to the agent, by pane key, each settled once the agent has the message. The renderer shows the
  *  turn as running as soon as it sends, but the session only reports `running` once the snapshots are taken and the agent is called. */
@@ -93,14 +93,19 @@ const paneOf = (key: string) => key.slice(key.indexOf(':') + 1);
 const startedSessions = new WeakSet<GuiSessionInstance>();
 const agentStopped = (session: GuiSessionInstance) => startedSessions.has(session) && !session.alive;
 
+/** The pane's Conversations in any window; `owned`: only those main verified for the pane as they connected, which alone
+ *  count as the pane's (its hold, its pid). */
+const paneSessions = (id: string, owned = false) =>
+  [...activeGuiSessions].filter(([key, entry]) => paneOf(key) === id && (!owned || entry.ownsPane === true)).map(([key, entry]) => ({ key, ...entry }));
+
 /** Whether a Conversation runs for the pane in any window; one whose agent has exited does not. */
 export function isGuiPaneConnected(id: string): boolean {
-  return [...activeGuiSessions].some(([key, entry]) => paneOf(key) === id && entry.ownsPane === true && !agentStopped(entry.session));
+  return paneSessions(id, true).some(entry => !agentStopped(entry.session));
 }
 
 /** Whether the pane's Conversation is still open but its agent has exited. */
 export function isGuiPaneStopped(id: string): boolean {
-  return !isGuiPaneConnected(id) && [...activeGuiSessions].some(([key, entry]) => paneOf(key) === id && entry.ownsPane === true && agentStopped(entry.session));
+  return !isGuiPaneConnected(id) && paneSessions(id, true).some(entry => agentStopped(entry.session));
 }
 
 /** Delivers the user's message; once it is in, it answers the question the agent had open when it was sent, if the
@@ -115,8 +120,7 @@ async function answering<T>(id: string, owned: boolean, writtenAt: number | unde
 
 /** The pid of the agent a Conversation runs for the pane, which its own `aya` calls descend from; else undefined. */
 export function guiPanePid(id: string): number | undefined {
-  for (const [key, entry] of activeGuiSessions) if (paneOf(key) === id && entry.ownsPane === true && entry.session.panePid && !agentStopped(entry.session)) return entry.session.panePid;
-  return undefined;
+  return paneSessions(id, true).find(entry => entry.session.panePid && !agentStopped(entry.session))?.session.panePid;
 }
 
 /** What a pane's agent is told as it connects (main checks the pane id the renderer sent), else null. */
@@ -124,11 +128,11 @@ type PrepareGuiStart = (paneId: string, binding: { cwd: string; agent: GuiAgentK
 
 /** Whether the pane's Conversation works now: a turn, or subagents its agent left running in the background. */
 export function isGuiPaneWorking(id: string): boolean {
-  return isGuiSessionBusy(id) || [...activeGuiSessions].some(([key, entry]) => paneOf(key) === id && !!entry.session.subagents?.list().agents.some(a => a.status === 'starting' || a.status === 'running'));
+  return paneSessions(id).some(entry => sessionBusy(entry.key, entry) || !!entry.session.subagents?.list().agents.some(a => a.status === 'starting' || a.status === 'running'));
 }
 
 export function isGuiSessionBusy(id: string): boolean {
-  return [...activeGuiSessions].some(([key, entry]) => paneOf(key) === id && sessionBusy(key, entry));
+  return paneSessions(id).some(entry => sessionBusy(entry.key, entry));
 }
 
 export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>, createWindow: (options: Electron.BrowserWindowConstructorOptions) => Electron.BrowserWindow, assertConnectAllowed: () => void = () => {}, startup: PrepareGuiStart = async () => null) {

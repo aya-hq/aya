@@ -257,15 +257,22 @@ const GUI_AGENTS: ReadonlySet<string> = new Set([...GUI_TOLD_AGENTS, "antigravit
 /** Whether the pane runs as a Conversation: its own mode, else its preset's; a remote project's panes are terminals. */
 const inConversation = (tab: WorkingTab, preset: Preset, remote: boolean) =>
   !remote && GUI_AGENTS.has(conversationAgent(preset)) && (tab.interfaceMode ?? preset.interfaceMode) === "gui";
-/** Whether the saved pane runs as a Conversation (no PTY: no terminal launch to check). */
-export async function paneInConversation(paneId: string, deps: Pick<PaneBriefDeps, "listProjects" | "listPresets">): Promise<boolean> {
+const paneAgent = (tab: WorkingTab, preset: Preset, remote: boolean) =>
+  inConversation(tab, preset, remote) ? conversationAgent(preset) : presetAgent(preset);
+
+type ProjectsAndPresets = Pick<PaneBriefDeps, "listProjects" | "listPresets">;
+
+/** A saved pane: its project, tab and preset, whether it runs as a Conversation (no PTY, no terminal launch to check)
+ *  and its agent (a Conversation names it as the renderer does: a custom preset running claude is Claude); else null. */
+export async function savedPane(paneId: string, deps: ProjectsAndPresets) {
   const project = (await deps.listProjects()).find((p) => p.tabs.some((t) => t.id === paneId));
   const tab = project?.tabs.find((t) => t.id === paneId);
   const preset = tab && (await deps.listPresets()).find((p) => p.id === tab.presetId);
-  return !!project && !!tab && !!preset && inConversation(tab, preset, !!project.remote);
+  if (!project || !tab || !preset) return null;
+  const remote = !!project.remote;
+  return { project, tab, preset, conversation: inConversation(tab, preset, remote), agent: paneAgent(tab, preset, remote) };
 }
-const paneAgent = (tab: WorkingTab, preset: Preset, remote: boolean) =>
-  inConversation(tab, preset, remote) ? conversationAgent(preset) : presetAgent(preset);
+
 /** Hex chars of a `told` digest; records on disk carry it, so another length flags every pane as told an older brief. */
 export const TOLD_DIGEST_HEX_CHARS = 12;
 const digest = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, TOLD_DIGEST_HEX_CHARS);
@@ -457,15 +464,13 @@ export async function guiStart(paneId: string, binding: GuiBinding, deps: PaneBr
 }
 
 async function checkedGuiStart(paneId: string, binding: GuiBinding, deps: PaneBriefDeps): Promise<GuiStart | null> {
-  const project = (await deps.listProjects()).find((p) => p.tabs.some((t) => t.id === paneId));
-  const tab = project?.tabs.find((t) => t.id === paneId);
-  const preset = tab && (await deps.listPresets()).find((p) => p.id === tab.presetId);
-  if (!project || !tab || !preset || !inConversation(tab, preset, !!project.remote)) return null;
+  const pane = await savedPane(paneId, deps);
+  if (!pane?.conversation) return null;
+  const { project, tab, preset, agent } = pane;
   // Another window's pane: its id is not this renderer's to speak as. A project no window claims yet (a window still
   // loading) is left to the checks below.
   const shownIn = deps.windowsOf?.(project.slug) ?? [];
   if (shownIn.length && binding.window !== undefined && !shownIn.includes(binding.window)) return null;
-  const agent = conversationAgent(preset);
   if (agent !== binding.agent || (await realDir(binding.cwd)) !== (await realDir(deps.expand(tab.cwd ?? project.directory)))) return null;
   const role = await deps.paneRole({ ptyId: tab.id, projectSlug: project.slug });
   const keepsFirstNote = agent === "codex" && binding.resumes;
