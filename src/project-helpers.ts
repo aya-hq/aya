@@ -58,10 +58,7 @@ export function compactRecord(
   return out;
 }
 
-export interface GitInfo {
-  branch: string | null;
-  dirty: number;
-}
+export type GitInfo = ProjectGitInfo;
 
 export interface NewProjectModalState {
   defaults?: { directory?: string };
@@ -123,7 +120,8 @@ export function mergeGitInfo(
   info: ProjectGitInfo,
 ): Record<string, ProjectGitInfo> {
   const cur = g[directory];
-  return cur && cur.branch === info.branch && cur.dirty === info.dirty
+  return cur && cur.branch === info.branch && cur.dirty === info.dirty &&
+    cur.lines?.added === info.lines?.added && cur.lines?.removed === info.lines?.removed
     ? g
     : { ...g, [directory]: info };
 }

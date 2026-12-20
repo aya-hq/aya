@@ -12,7 +12,9 @@ import type {
 	GitChangedFile,
 	GitHubLink,
 	GitPublishStatus,
+	LineCounts,
 	ProjectConfig,
+	ProjectGitInfo,
 	PullRequestChecks,
 	TerminalState,
 	WorktreeStatus,
@@ -24,10 +26,7 @@ import { MachinesStatus } from "./MachinesStatus";
 // Material Symbols small icon size (px) used for status-bar glyphs
 const ICON_SIZE_SM_PX = 13;
 
-interface GitInfo {
-  branch: string | null;
-  dirty: number;
-}
+type GitInfo = ProjectGitInfo;
 
 interface Props {
   onOpenUsage?: () => void;
@@ -874,6 +873,7 @@ function StatusBarImpl({
                     >
                       {w.prunable ? "stale" : w.dirty > 0 ? `${w.dirty} dirty` : "clean"}
                     </span>
+                    {!w.prunable && w.dirty > 0 && <LineCountBadge lines={w.lines} />}
                   </button>
                   );
                 })}
@@ -901,7 +901,7 @@ function StatusBarImpl({
           <button
             className={`aya-statusbar-item aya-statusbar-button ${git.dirty > 0 ? "aya-statusbar-item--warn" : ""}`}
             type="button"
-            title={git.dirty > 0 ? "Show changed files" : "Show changes and publishing actions"}
+            title={git.dirty > 0 ? `Show changed files${git.lines ? ` (${lineCountText(git.lines)})` : ""}` : "Show changes and publishing actions"}
             style={git.dirty === 0 ? { color: "var(--status-active)" } : undefined}
             // Inline dropdown — keep terminal focus (same as the top-bar ones).
             onMouseDown={(e) => e.preventDefault()}
@@ -911,6 +911,7 @@ function StatusBarImpl({
               {git.dirty > 0 ? "edit_note" : "check_circle"}
             </span>
             {git.dirty > 0 ? `${git.dirty} dirty` : "clean"}
+            {git.dirty > 0 && <LineCountBadge lines={git.lines} />}
           </button>
           {showDirtyFiles && (
             <div
@@ -1116,6 +1117,23 @@ function StatusBarImpl({
         </div>
       ) : null}
     </footer>
+  );
+}
+
+/** "12 lines added, 3 removed": the counts in words, for titles and screen readers. */
+function lineCountText({ added, removed }: LineCounts): string {
+  return `${added} ${added === 1 ? "line" : "lines"} added, ${removed} removed`;
+}
+
+/** The checkout's diff size against HEAD: added lines green with "+", removed red with "−" (the signs carry it without
+ *  colour). Nothing while the count is unknown. */
+function LineCountBadge({ lines }: { lines: LineCounts | undefined }) {
+  if (!lines) return null;
+  return (
+    <span className="aya-line-counts" data-testid="line-counts" aria-label={lineCountText(lines)} title={lineCountText(lines)}>
+      <span className="aya-line-counts-added" aria-hidden="true">+{lines.added}</span>
+      <span className="aya-line-counts-removed" aria-hidden="true">−{lines.removed}</span>
+    </span>
   );
 }
 

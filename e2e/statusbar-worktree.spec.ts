@@ -20,6 +20,22 @@ test("status bar git follows the active terminal's worktree", async ({ window })
   await expect(statusbar.locator(".aya-statusbar-item", { hasText: "feature/foo" })).toBeVisible();
   await expect(dirtyBtn).toContainText("2 dirty");
   await expect(statusbar.locator(".aya-statusbar-worktree")).toHaveCount(0);
+  // Lines against that checkout's HEAD: committed.txt +1 -1, the new added.txt +1.
+  const counts = dirtyBtn.getByTestId("line-counts");
+  await expect(counts).toHaveAccessibleName("2 lines added, 1 removed");
+  await expect(counts.locator(".aya-line-counts-added")).toHaveText("+2");
+  await expect(counts.locator(".aya-line-counts-removed")).toHaveText("−1");
+  // Green and red: the theme's diff colours, the ones the diff view uses for + and - lines.
+  const themeColor = (name: string) => window.evaluate((v) => {
+    const probe = document.createElement("span");
+    probe.style.color = `var(${v})`;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, name);
+  await expect(counts.locator(".aya-line-counts-added")).toHaveCSS("color", await themeColor("--aya-diff-add-fg"));
+  await expect(counts.locator(".aya-line-counts-removed")).toHaveCSS("color", await themeColor("--aya-diff-del-fg"));
 
   // shell 2 is bound to the worktree -> branch, dirty count and the worktree
   // chip all switch over.
@@ -27,6 +43,8 @@ test("status bar git follows the active terminal's worktree", async ({ window })
   await expect(statusbar.locator(".aya-statusbar-item", { hasText: "wt/bar" })).toBeVisible();
   await expect(dirtyBtn).toContainText("1 dirty");
   await expect(statusbar.locator(".aya-statusbar-worktree")).toContainText("wt-bar");
+  // The worktree's own lines (committed.txt +1 -1), not the project directory's.
+  await expect(counts).toHaveAccessibleName("1 line added, 1 removed");
 
   // The diff is the worktree's ("twoWT"), not the project directory's ("twoX").
   await dirtyBtn.click();
@@ -43,6 +61,7 @@ test("status bar git follows the active terminal's worktree", async ({ window })
   await expect(statusbar.locator(".aya-statusbar-item", { hasText: "feature/foo" })).toBeVisible();
   await expect(popover).toHaveCount(0);
   await expect(dirtyBtn).toContainText("2 dirty");
+  await expect(counts).toHaveAccessibleName("2 lines added, 1 removed");
 });
 
 // The case this was actually built for: nobody bound a tab to anything. You run
@@ -63,9 +82,16 @@ test("status bar follows a `cd` into a worktree", async ({ window, seeded }) => 
     timeout: GIT_TICKS_TIMEOUT_MS,
   });
   await expect(statusbar.locator(".aya-statusbar-worktree")).toContainText("wt-bar");
-  await expect(
-    window.locator(".aya-statusbar-button", { hasText: "dirty" }),
-  ).toContainText("1 dirty");
+  const dirtyBtn = window.locator(".aya-statusbar-button", { hasText: "dirty" });
+  await expect(dirtyBtn).toContainText("1 dirty");
+  await expect(dirtyBtn.getByTestId("line-counts")).toHaveAccessibleName("1 line added, 1 removed");
+
+  // The agent keeps working in the worktree: the count follows within a poll.
+  await window.keyboard.insertText("printf 'a\\nb\\nc\\n' > fresh.txt");
+  await window.keyboard.press("Enter");
+  await expect(dirtyBtn.getByTestId("line-counts")).toHaveAccessibleName("4 lines added, 1 removed", {
+    timeout: GIT_TICKS_TIMEOUT_MS,
+  });
 
   // And back: the console leaves, the status bar leaves with it.
   await window.keyboard.insertText(`cd ${seeded.projectDir}`);
@@ -73,6 +99,7 @@ test("status bar follows a `cd` into a worktree", async ({ window, seeded }) => 
   await expect(statusbar.locator(".aya-statusbar-item", { hasText: "feature/foo" })).toBeVisible({
     timeout: GIT_TICKS_TIMEOUT_MS,
   });
+  await expect(dirtyBtn.getByTestId("line-counts")).toHaveAccessibleName("2 lines added, 1 removed");
 });
 
 test("the checkout picker pins a worktree until you follow the terminal again", async ({
@@ -91,6 +118,9 @@ test("the checkout picker pins a worktree until you follow the terminal again", 
   await expect(rows.filter({ hasText: "wt-bar" })).toContainText("wt/bar");
   await expect(rows.filter({ hasText: "wt-bar" })).toContainText("1 dirty");
   await expect(rows.filter({ hasText: "feature/foo" })).toContainText("2 dirty");
+  // ...and its own line counts.
+  await expect(rows.filter({ hasText: "wt-bar" }).getByTestId("line-counts")).toHaveAccessibleName("1 line added, 1 removed");
+  await expect(rows.filter({ hasText: "feature/foo" }).getByTestId("line-counts")).toHaveAccessibleName("2 lines added, 1 removed");
 
   // Pin the worktree while the console stays in the project directory.
   await rows.filter({ hasText: "wt-bar" }).click();

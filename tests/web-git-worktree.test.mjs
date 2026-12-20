@@ -65,6 +65,7 @@ test("the web bridge reads a worktree directory, not just the project dir", asyn
       assert.deepEqual(await invoke(1, "env:git", repo), {
         branch: "feature/foo",
         dirty: 1,
+        lines: { added: 1, removed: 1 },
       });
       assert.match(await invoke(2, "env:git-diff", repo), /twoMAIN/);
 
@@ -72,6 +73,7 @@ test("the web bridge reads a worktree directory, not just the project dir", asyn
       assert.deepEqual(await invoke(3, "env:git", worktree), {
         branch: "wt/bar",
         dirty: 1,
+        lines: { added: 1, removed: 1 },
       });
       const worktreeDiff = await invoke(4, "env:git-diff", worktree);
       assert.match(worktreeDiff, /twoWT/);

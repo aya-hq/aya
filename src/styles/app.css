@@ -1078,6 +1078,9 @@ body {
   color: var(--fg-tertiary);
 }
 .aya-checkout-dirty--warn { color: var(--status-waiting); }
+.aya-line-counts { display: inline-flex; gap: 4px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.aya-line-counts-added { color: var(--aya-diff-add-fg); }
+.aya-line-counts-removed { color: var(--aya-diff-del-fg); }
 .aya-statusbar-worktree {
   padding: 1px 5px;
   border-radius: 999px;
