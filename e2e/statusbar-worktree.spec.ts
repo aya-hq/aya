@@ -19,14 +19,11 @@ test("status bar git follows the active terminal's worktree", async ({ window })
   // shell 1 runs in the project directory: its branch, its 2 dirty files.
   await expect(statusbar.locator(".aya-statusbar-item", { hasText: "feature/foo" })).toBeVisible();
   await expect(dirtyBtn).toContainText("2 dirty");
-  // The checkout's folder shows without a click, the main checkout's too.
   await expect(statusbar.locator(".aya-statusbar-worktree")).toHaveText("⑂ project");
-  // Lines against that checkout's HEAD: committed.txt +1 -1, the new added.txt +1.
   const counts = dirtyBtn.getByTestId("line-counts");
   await expect(counts).toHaveAccessibleName("2 lines added, 1 removed");
   await expect(counts.locator(".aya-line-counts-added")).toHaveText("+2");
   await expect(counts.locator(".aya-line-counts-removed")).toHaveText("−1");
-  // Green and red: the theme's diff colours, the ones the diff view uses for + and - lines.
   const themeColor = (name: string) => window.evaluate((v) => {
     const probe = document.createElement("span");
     probe.style.color = `var(${v})`;
@@ -44,7 +41,6 @@ test("status bar git follows the active terminal's worktree", async ({ window })
   await expect(statusbar.locator(".aya-statusbar-item", { hasText: "wt/bar" })).toBeVisible();
   await expect(dirtyBtn).toContainText("1 dirty");
   await expect(statusbar.locator(".aya-statusbar-worktree")).toContainText("wt-bar");
-  // The worktree's own lines (committed.txt +1 -1), not the project directory's.
   await expect(counts).toHaveAccessibleName("1 line added, 1 removed");
 
   // The diff is the worktree's ("twoWT"), not the project directory's ("twoX").
@@ -88,7 +84,6 @@ test("status bar follows a `cd` into a worktree", async ({ window, seeded }) => 
   await expect(dirtyBtn).toContainText("1 dirty");
   await expect(dirtyBtn.getByTestId("line-counts")).toHaveAccessibleName("1 line added, 1 removed");
 
-  // The agent keeps working in the worktree: the count follows within a poll.
   await window.keyboard.insertText("printf 'a\\nb\\nc\\n' > fresh.txt");
   await window.keyboard.press("Enter");
   await expect(dirtyBtn.getByTestId("line-counts")).toHaveAccessibleName("4 lines added, 1 removed", {
@@ -120,7 +115,6 @@ test("the checkout picker pins a worktree until you follow the terminal again", 
   await expect(rows.filter({ hasText: "wt-bar" })).toContainText("wt/bar");
   await expect(rows.filter({ hasText: "wt-bar" })).toContainText("1 dirty");
   await expect(rows.filter({ hasText: "feature/foo" })).toContainText("2 dirty");
-  // ...and its own line counts.
   await expect(rows.filter({ hasText: "wt-bar" }).getByTestId("line-counts")).toHaveAccessibleName("1 line added, 1 removed");
   await expect(rows.filter({ hasText: "feature/foo" }).getByTestId("line-counts")).toHaveAccessibleName("2 lines added, 1 removed");
 

@@ -86,11 +86,17 @@ test("samePollPayload compares nested serialized contents", () => {
   assert.equal(samePollPayload({ a: undefined }, {}), true);
 });
 
-test("mergeGitInfo preserves identity until branch or dirty count changes", () => {
+test("mergeGitInfo preserves identity until branch, dirty count or line counts change", () => {
   const other = { branch: "other", dirty: 0 };
-  const state = { "/src/aya": { branch: "main", dirty: 2 }, "/src/other": other };
-  assert.equal(mergeGitInfo(state, "/src/aya", { branch: "main", dirty: 2 }), state);
-  for (const info of [{ branch: null, dirty: 2 }, { branch: "main", dirty: 3 }]) {
+  const state = { "/src/aya": { branch: "main", dirty: 2, lines: { added: 4, removed: 1 } }, "/src/other": other };
+  assert.equal(mergeGitInfo(state, "/src/aya", { branch: "main", dirty: 2, lines: { added: 4, removed: 1 } }), state);
+  for (const info of [
+    { branch: null, dirty: 2, lines: { added: 4, removed: 1 } },
+    { branch: "main", dirty: 3, lines: { added: 4, removed: 1 } },
+    { branch: "main", dirty: 2, lines: { added: 5, removed: 1 } },
+    { branch: "main", dirty: 2, lines: { added: 4, removed: 0 } },
+    { branch: "main", dirty: 2 },
+  ]) {
     const next = mergeGitInfo(state, "/src/aya", info);
     assert.notEqual(next, state);
     assert.equal(next["/src/aya"], info);
@@ -98,7 +104,7 @@ test("mergeGitInfo preserves identity until branch or dirty count changes", () =
   }
   const added = { branch: "worktree", dirty: 0 };
   assert.equal(mergeGitInfo(state, "/worktree", added)["/worktree"], added);
-  assert.deepEqual(state["/src/aya"], { branch: "main", dirty: 2 });
+  assert.deepEqual(state["/src/aya"], { branch: "main", dirty: 2, lines: { added: 4, removed: 1 } });
   assert.equal(Object.hasOwn(state, "/worktree"), false);
 });
 

@@ -23,7 +23,7 @@ process.env.PATH = root + path.delimiter + previousPath;
 const { getGitInfo, listWorktreeStatus } = await import('../dist-electron/git.js');
 test.after(() => { process.env.PATH = previousPath; rmSync(root, { recursive: true, force: true }); });
 const events = () => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
-// A dirty checkout's read also counts its lines (two more Git processes, after status): count the status reads.
+/** A dirty checkout's read also counts its lines with two more Git processes, so only status reads are counted. */
 const statusReads = () => events().filter(event => event.event === 'start' && event.status).length;
 test('many simultaneous consumers share one Git process, while the next poll observes new state', async () => {
   const results = await Promise.all(Array.from({ length: 20 }, () => getGitInfo(root)));

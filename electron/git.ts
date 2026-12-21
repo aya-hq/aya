@@ -88,12 +88,12 @@ export function getGitInfo(directory: string): Promise<ProjectGitInfo> {
   }
   return reading.then(info => ({ ...info }));
 }
+/** Runs on the status-bar poll (every 3s while visible), so a clean checkout costs one process: --branch folds the
+ *  branch header into the porcelain output. Only a dirty checkout with a HEAD (an unborn one reports branch null) has
+ *  lines to count. */
 async function readGitInfo(directory: string): Promise<ProjectGitInfo> {
   let info: ProjectGitInfo;
   try {
-    // This runs on the status-bar poll (every 3s while visible), so a clean
-    // checkout costs ONE process: --branch folds the branch header into the
-    // porcelain output, and execFile skips the /bin/sh wrapper exec() would fork.
     const { stdout } = await execFileAsync(
       "git",
       [NO_LOCKS, "status", "--porcelain", "--branch"],
@@ -103,7 +103,6 @@ async function readGitInfo(directory: string): Promise<ProjectGitInfo> {
   } catch {
     return { branch: null, dirty: 0 };
   }
-  // Only a dirty checkout with a HEAD (an unborn one reports branch null) has lines to count.
   if (info.dirty === 0 || !info.branch) return info;
   const lines = await readLineCounts(directory).catch(() => null);
   return lines ? { ...info, lines } : info;
@@ -130,14 +129,13 @@ export function countTextLines(text: Buffer): number {
   return text[text.length - 1] === 0x0a ? lines : lines + 1;
 }
 
-// Untracked files the counter reads per poll at most; past it the count stops short (a checkout full of generated
-// files must not turn the 3s poll into a scan).
+/** Untracked files counted per poll at most, so a checkout full of generated files does not turn the poll into a scan. */
 const UNTRACKED_COUNTED_MAX_FILES = 500;
-// Lines of untracked files already read, by path and the identity of what was read there; cleared when it grows past
-// the bound, so a long session does not keep every file it ever saw.
+/** Lines of untracked files already read, by path and file identity; cleared when it outgrows its bound. */
 const untrackedLineCache = new Map<string, { stamp: string; lines: number }>();
 const UNTRACKED_LINE_CACHE_MAX = 5000;
 
+/** An untracked file's lines; one over the size cap or binary has none, as the diff panel shows none for it. */
 async function untrackedLines(fullPath: string): Promise<number> {
   let stamp: string;
   try {
@@ -148,7 +146,6 @@ async function untrackedLines(fullPath: string): Promise<number> {
   }
   const known = untrackedLineCache.get(fullPath);
   if (known?.stamp === stamp) return known.lines;
-  // Over the size cap or binary: no lines, as the diff panel shows none for it.
   const head = await readUntrackedHead(fullPath);
   const lines = head && "text" in head ? countTextLines(head.text) : 0;
   if (untrackedLineCache.size >= UNTRACKED_LINE_CACHE_MAX) untrackedLineCache.clear();
@@ -157,12 +154,11 @@ async function untrackedLines(fullPath: string): Promise<number> {
 }
 
 /** Lines added and removed in the whole checkout against HEAD, staged or not; an untracked text file counts as added
- *  (the diff panel shows it as a new file). Binary files, and untracked files over the diff panel's size cap, count
- *  nothing. */
+ *  (the diff panel shows it as a new file). Git runs one process at a time, so a worktree refresh keeps its bound on
+ *  simultaneous Git processes; ":/" lists untracked files of the whole checkout, as diff reports it, from any
+ *  subdirectory. */
 async function readLineCounts(directory: string): Promise<LineCounts> {
-  // One Git process at a time, so a worktree refresh stays within its bound on simultaneous Git processes.
   const { stdout: numstat } = await execFileAsync("git", [NO_LOCKS, "diff", "--no-ext-diff", "--numstat", "HEAD", "--"], { cwd: directory, ...DIFF_OPTS });
-  // ":/" lists the whole checkout even from a subdirectory, as status and diff report it; paths stay relative to cwd.
   const { stdout: others } = await execFileAsync("git", [NO_LOCKS, "ls-files", "--others", "--exclude-standard", "-z", "--", ":/"], { cwd: directory, ...DIFF_OPTS });
   const tracked = parseNumstat(numstat);
   const files = others.split("\0").filter(Boolean).slice(0, UNTRACKED_COUNTED_MAX_FILES);

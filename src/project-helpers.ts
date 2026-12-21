@@ -120,10 +120,7 @@ export function mergeGitInfo(
   info: ProjectGitInfo,
 ): Record<string, ProjectGitInfo> {
   const cur = g[directory];
-  return cur && cur.branch === info.branch && cur.dirty === info.dirty &&
-    cur.lines?.added === info.lines?.added && cur.lines?.removed === info.lines?.removed
-    ? g
-    : { ...g, [directory]: info };
+  return cur && samePollPayload(cur, info) ? g : { ...g, [directory]: info };
 }
 
 export function shellQuote(s: string): string {

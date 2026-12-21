@@ -1,5 +1,4 @@
-// The status bar shows how many lines the checkout an agent works in adds and removes against that checkout's own
-// HEAD. These tests pin the count for each repository state, per worktree, and the cases that count nothing.
+/** Lines a checkout adds and removes against its own HEAD, for each repository state and per worktree. */
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -117,12 +116,10 @@ test("line counts: each worktree counts its own changes against its own HEAD", a
   const tree = `${dir}-agent`;
   try {
     await git(dir, "worktree", "add", "-q", "-b", "agent", tree);
-    // The agent's worktree: one more commit, then work on top of it.
     await writeFile(path.join(tree, "a.txt"), lines(10));
     await commitAll(tree);
     await writeFile(path.join(tree, "a.txt"), lines(12));
     await writeFile(path.join(tree, "new.txt"), lines(3));
-    // The main checkout: its own, different edit.
     await unlink(path.join(dir, "b.txt"));
 
     assert.deepEqual((await getGitInfo(tree)).lines, { added: 5, removed: 0 }, "the agent's commit is not counted again");
