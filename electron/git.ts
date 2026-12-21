@@ -9,7 +9,7 @@ import { isUtf8 } from "node:buffer";
 import { exec,execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import { lstat,mkdir,open,realpath } from "node:fs/promises";
+import { type FileHandle,lstat,mkdir,open,realpath } from "node:fs/promises";
 import * as path from "node:path";
 import { promisify } from "node:util";
 import type { LineCounts,ProjectGitInfo,Worktree,WorktreeStatus } from "./types";
@@ -121,39 +121,59 @@ export function parseNumstat(stdout: string): LineCounts {
   return { added, removed };
 }
 
-/** Lines in a text, as git counts a new file's: a last line without a newline still counts. */
-export function countTextLines(text: Buffer): number {
-  if (text.length === 0) return 0;
-  let lines = 0;
-  for (const byte of text) if (byte === 0x0a) lines += 1;
-  return text[text.length - 1] === 0x0a ? lines : lines + 1;
+/** New files counted per poll at most: a safety bound for an unignored tree of generated files, far above a real
+ *  change; past it the count is marked partial. */
+const UNTRACKED_COUNTED_MAX_FILES = 50_000;
+/** Git's binary test: a NUL byte in a file's first 8000 bytes. */
+const BINARY_PROBE_BYTES = 8000;
+const LINE_COUNT_CHUNK_BYTES = 64 * 1024;
+/** Per checkout, the lines of each new file already counted and the file identity they were counted for. Each poll keeps
+ *  only the files it listed, so the cache never outgrows the checkout. */
+const untrackedLineCache = new Map<string, Map<string, { stamp: string; lines: number }>>();
+
+/** Lines in a new file as git counts them: none for a binary file, else its newlines plus an unterminated last line;
+ *  null when it could not be read. Read in chunks, whatever its size. */
+async function countFileLines(fullPath: string, stat: FileStat): Promise<number | null> {
+  let handle: FileHandle | null = null;
+  try {
+    handle = await openRegularFile(fullPath, stat);
+    if (!handle) return null;
+    const chunk = Buffer.alloc(LINE_COUNT_CHUNK_BYTES);
+    let lines = 0;
+    let offset = 0;
+    let last = 0x0a;
+    for (;;) {
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, offset);
+      if (bytesRead <= 0) break;
+      const bytes = chunk.subarray(0, bytesRead);
+      if (offset < BINARY_PROBE_BYTES && bytes.subarray(0, BINARY_PROBE_BYTES - offset).includes(0)) return 0;
+      for (let at = bytes.indexOf(0x0a); at !== -1; at = bytes.indexOf(0x0a, at + 1)) lines += 1;
+      last = bytes[bytesRead - 1];
+      offset += bytesRead;
+    }
+    return last === 0x0a ? lines : lines + 1;
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
 }
 
-/** Untracked files counted per poll at most, so a checkout full of generated files does not turn the poll into a scan;
- *  past it the count is marked partial. */
-const UNTRACKED_COUNTED_MAX_FILES = 500;
-/** Lines of untracked files already read, by path and file identity; cleared when it outgrows its bound. */
-const untrackedLineCache = new Map<string, { stamp: string; lines: number }>();
-const UNTRACKED_LINE_CACHE_MAX = 5000;
-
-/** An untracked file's lines; one over the size cap or binary has none, as the diff panel shows none for it. A file that
- *  could not be read counts none this poll and is read again on the next. */
-async function untrackedLines(fullPath: string): Promise<number> {
+/** A new file's lines, from the cache while the file is unchanged. Symlinks and other non-regular files count none; a
+ *  file that could not be read counts none this poll and is read again on the next. */
+async function untrackedLines(fullPath: string, known: Map<string, { stamp: string; lines: number }> | undefined, seen: Map<string, { stamp: string; lines: number }>): Promise<number> {
   const stat = await lstat(fullPath).catch(() => null);
-  if (!stat) return 0;
+  if (!stat?.isFile() || stat.size === 0) return 0;
   const stamp = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`;
-  const known = untrackedLineCache.get(fullPath);
-  if (known?.stamp === stamp) return known.lines;
-  const head = await readUntrackedHead(fullPath, stat);
-  if (!head) return 0;
-  const lines = "text" in head ? countTextLines(head.text) : 0;
-  if (untrackedLineCache.size >= UNTRACKED_LINE_CACHE_MAX) untrackedLineCache.clear();
-  untrackedLineCache.set(fullPath, { stamp, lines });
+  const cached = known?.get(fullPath);
+  const lines = cached?.stamp === stamp ? cached.lines : await countFileLines(fullPath, stat);
+  if (lines === null) return 0;
+  seen.set(fullPath, { stamp, lines });
   return lines;
 }
 
-/** Lines added and removed in the whole checkout against HEAD, staged or not; an untracked text file counts as added
- *  (the diff panel shows it as a new file). Git runs one process at a time, so a worktree refresh keeps its bound on
+/** Lines added and removed in the whole checkout against HEAD, staged or not, with every new file's lines added, as
+ *  `git add -A && git diff --cached --numstat HEAD` would count them. Git runs one process at a time, so a worktree refresh keeps its bound on
  *  simultaneous Git processes; ":/" lists untracked files of the whole checkout, as diff reports it, from any
  *  subdirectory. */
 async function readLineCounts(directory: string): Promise<LineCounts> {
@@ -161,7 +181,10 @@ async function readLineCounts(directory: string): Promise<LineCounts> {
   const { stdout: others } = await execFileAsync("git", [NO_LOCKS, "ls-files", "--others", "--exclude-standard", "-z", "--", ":/"], { cwd: directory, ...DIFF_OPTS });
   const tracked = parseNumstat(numstat);
   const listed = others.split("\0").filter(Boolean);
-  const counts = await mapConcurrent(listed.slice(0, UNTRACKED_COUNTED_MAX_FILES), 8, file => untrackedLines(path.join(directory, file)));
+  const known = untrackedLineCache.get(directory);
+  const seen = new Map<string, { stamp: string; lines: number }>();
+  const counts = await mapConcurrent(listed.slice(0, UNTRACKED_COUNTED_MAX_FILES), 8, file => untrackedLines(path.join(directory, file), known, seen));
+  untrackedLineCache.set(directory, seen);
   const added = tracked.added + counts.reduce((sum, n) => sum + n, 0);
   return { added, removed: tracked.removed, ...(listed.length > UNTRACKED_COUNTED_MAX_FILES && { partial: true as const }) };
 }
@@ -734,37 +757,52 @@ function utf8Prefix(text: string, maxBytes: number): string {
   return bytes.subarray(0, end).toString("utf8");
 }
 
-/** A regular untracked file's text, or why it is left out (over the size cap, or binary); null when it is not a regular
- *  file or changed while read. Only a bounded head is read; lstat and the inode check refuse a symlink that appears
- *  between status and open. */
-type UntrackedHead = { text: Buffer } | { omitted: "large" | "binary" };
-async function readUntrackedHead(fullPath: string, stat?: Awaited<ReturnType<typeof lstat>>): Promise<UntrackedHead | null> {
+type FileStat = Awaited<ReturnType<typeof lstat>>;
+
+/** Opens a regular file read-only without following a symlink; null when it is none, or is no longer the file `before`
+ *  described (lstat and the inode check refuse a symlink that appears between listing and opening). */
+async function openRegularFile(fullPath: string, before: FileStat): Promise<FileHandle | null> {
+  if (before.isSymbolicLink() || !before.isFile()) return null;
+  const handle = await open(fullPath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
+  const [opened, current] = await Promise.all([handle.stat(), lstat(fullPath)]).catch(async (error) => {
+    await handle.close().catch(() => {});
+    throw error;
+  });
+  if (
+    current.isSymbolicLink() || !current.isFile() || !opened.isFile() ||
+    opened.dev !== before.dev || opened.ino !== before.ino || current.dev !== before.dev || current.ino !== before.ino
+  ) {
+    await handle.close().catch(() => {});
+    return null;
+  }
+  return handle;
+}
+
+/** Read only a bounded head from a regular untracked file. lstat and the inode
+ * check prevent following a symlink that appears between status and open. */
+async function untrackedFileDiff(
+  directory: string,
+  file: GitChangedFile,
+): Promise<string | null> {
+  const fullPath = path.join(directory, file.path);
   let before: Awaited<ReturnType<typeof lstat>>;
   try {
-    before = stat ?? await lstat(fullPath);
+    before = await lstat(fullPath);
   } catch {
     return null;
   }
   if (before.isSymbolicLink() || !before.isFile()) return null;
-  if (before.size > UNTRACKED_FILE_HEAD_MAX_BYTES) return { omitted: "large" };
-
-  let handle: Awaited<ReturnType<typeof open>> | undefined;
-  try {
-    handle = await open(
-      fullPath,
-      fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK,
+  if (before.size > UNTRACKED_FILE_HEAD_MAX_BYTES) {
+    return syntheticUntrackedPlaceholder(
+      file,
+      `Large untracked file omitted (over ${UNTRACKED_FILE_HEAD_MAX_BYTES / 1024} KiB).`,
     );
-    const [opened, current] = await Promise.all([handle.stat(), lstat(fullPath)]);
-    if (
-      current.isSymbolicLink() ||
-      !current.isFile() ||
-      !opened.isFile() ||
-      opened.dev !== before.dev ||
-      opened.ino !== before.ino ||
-      current.dev !== before.dev ||
-      current.ino !== before.ino
-    ) return null;
-    if (opened.size > UNTRACKED_FILE_HEAD_MAX_BYTES) return { omitted: "large" };
+  }
+
+  let handle: FileHandle | null = null;
+  try {
+    handle = await openRegularFile(fullPath, before);
+    if (!handle) return null;
 
     const head = Buffer.alloc(UNTRACKED_FILE_HEAD_MAX_BYTES + 1);
     let bytesRead = 0;
@@ -773,30 +811,22 @@ async function readUntrackedHead(fullPath: string, stat?: Awaited<ReturnType<typ
       if (result.bytesRead <= 0) break;
       bytesRead += result.bytesRead;
     }
-    if (bytesRead > UNTRACKED_FILE_HEAD_MAX_BYTES) return { omitted: "large" };
+    if (bytesRead > UNTRACKED_FILE_HEAD_MAX_BYTES) {
+      return syntheticUntrackedPlaceholder(
+        file,
+        `Large untracked file omitted (over ${UNTRACKED_FILE_HEAD_MAX_BYTES / 1024} KiB).`,
+      );
+    }
     const contentBytes = head.subarray(0, bytesRead);
-    if (contentBytes.includes(0) || !isUtf8(contentBytes)) return { omitted: "binary" };
-    return { text: contentBytes };
+    if (contentBytes.includes(0) || !isUtf8(contentBytes)) {
+      return syntheticUntrackedPlaceholder(file, "Binary untracked file omitted from text diff.");
+    }
+    return syntheticNewFileDiff(file, contentBytes.toString("utf8"));
   } catch {
     return null;
   } finally {
     await handle?.close().catch(() => {});
   }
-}
-
-async function untrackedFileDiff(
-  directory: string,
-  file: GitChangedFile,
-): Promise<string | null> {
-  const head = await readUntrackedHead(path.join(directory, file.path));
-  if (!head) return null;
-  if ("text" in head) return syntheticNewFileDiff(file, head.text.toString("utf8"));
-  return syntheticUntrackedPlaceholder(
-    file,
-    head.omitted === "large"
-      ? `Large untracked file omitted (over ${UNTRACKED_FILE_HEAD_MAX_BYTES / 1024} KiB).`
-      : "Binary untracked file omitted from text diff.",
-  );
 }
 
 /** The working tree's diff against HEAD, or against `against` (a full commit

@@ -7,7 +7,7 @@ import { chmod, mkdtemp, rm, writeFile, mkdir, symlink, unlink, rename, realpath
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { countTextLines, getGitInfo, listWorktreeStatus, parseNumstat } from "../dist-electron/git.js";
+import { getGitInfo, listWorktreeStatus, parseNumstat } from "../dist-electron/git.js";
 
 const run = promisify(execFile);
 const git = (cwd, ...args) => run("git", args, { cwd });
@@ -54,7 +54,9 @@ const CASES = [
   ["untracked file without a final newline", async (d) => writeFile(path.join(d, "n.txt"), "one\ntwo"), { added: 2, removed: 0 }],
   ["empty untracked file adds nothing", async (d) => writeFile(path.join(d, "empty.txt"), ""), { added: 0, removed: 0 }],
   ["untracked binary adds nothing", async (d) => writeFile(path.join(d, "x.bin"), Buffer.from([0, 1, 2, 10, 0])), { added: 0, removed: 0 }],
-  ["untracked file over the diff panel's cap adds nothing", async (d) => writeFile(path.join(d, "big.txt"), lines(30000, "line-")), { added: 0, removed: 0 }],
+  ["large untracked file counts every line, across read chunks", async (d) => writeFile(path.join(d, "big.txt"), lines(30000, "line-")), { added: 30000, removed: 0 }],
+  ["untracked text that is not UTF-8 counts, as in git", async (d) => writeFile(path.join(d, "latin1.txt"), Buffer.from([0xe9, 0x0a, 0xe8, 0x0a])), { added: 2, removed: 0 }],
+  ["a NUL past git's 8000-byte probe leaves a file text", async (d) => writeFile(path.join(d, "late-nul.txt"), Buffer.concat([Buffer.from(`${"a".repeat(8000)}\n`), Buffer.from([0, 0x0a])])), { added: 2, removed: 0 }],
   ["ignored file is not counted, the edit beside it is", async (d) => {
     await writeFile(path.join(d, "debug.log"), lines(50));
     await writeFile(path.join(d, "a.txt"), lines(4));
@@ -140,14 +142,28 @@ test("line counts: each worktree counts its own changes against its own HEAD", a
   }
 });
 
-test("line counts: past the untracked-file limit the count is a marked lower bound", async () => {
+test("line counts: hundreds of new files all count, exactly", async () => {
   const dir = await seeded();
   try {
     await mkdir(path.join(dir, "gen"));
-    await Promise.all(Array.from({ length: 501 }, (_, i) => writeFile(path.join(dir, "gen", `f${i}.txt`), "x\n")));
-    assert.deepEqual((await getGitInfo(dir)).lines, { added: 500, removed: 0, partial: true });
+    await Promise.all(Array.from({ length: 5001 }, (_, i) => writeFile(path.join(dir, "gen", `f${i}.txt`), "x\n")));
+    assert.deepEqual((await getGitInfo(dir)).lines, { added: 5001, removed: 0 });
     await unlink(path.join(dir, "gen", "f0.txt"));
-    assert.deepEqual((await getGitInfo(dir)).lines, { added: 500, removed: 0 });
+    await writeFile(path.join(dir, "gen", "f1.txt"), "x\ny\n");
+    assert.deepEqual((await getGitInfo(dir)).lines, { added: 5001, removed: 0 });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("line counts: past 50 000 new files the count is a marked lower bound", async () => {
+  const dir = await seeded();
+  try {
+    await mkdir(path.join(dir, "gen"));
+    for (let start = 0; start <= 50_000; start += 2000) {
+      await Promise.all(Array.from({ length: Math.min(2000, 50_001 - start) }, (_, i) => writeFile(path.join(dir, "gen", `e${start + i}`), "")));
+    }
+    assert.deepEqual((await getGitInfo(dir)).lines, { added: 0, removed: 0, partial: true });
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -171,12 +187,4 @@ test("line counts: an untracked file that could not be read is counted once it c
 test("parseNumstat sums text files and skips binary ones", () => {
   assert.deepEqual(parseNumstat("3\t1\ta.txt\n-\t-\timg.png\n10\t0\told => new\n\n"), { added: 13, removed: 1 });
   assert.deepEqual(parseNumstat(""), { added: 0, removed: 0 });
-});
-
-test("countTextLines counts a last line without a newline", () => {
-  assert.equal(countTextLines(Buffer.from("")), 0);
-  assert.equal(countTextLines(Buffer.from("a")), 1);
-  assert.equal(countTextLines(Buffer.from("a\n")), 1);
-  assert.equal(countTextLines(Buffer.from("a\nb")), 2);
-  assert.equal(countTextLines(Buffer.from("\n\n")), 2);
 });
