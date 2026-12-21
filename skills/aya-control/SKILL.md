@@ -21,7 +21,7 @@ Use Aya's CLI for user-visible coordination while working in an Aya terminal.
 - `aya capabilities`: every command below as JSON, straight from the installed CLI.
 - `aya pane read "reviewer"`: print another pane's recent output as plain text.
 - `aya pane send "reviewer" "run the tests"`: type text into another pane and press Enter.
-- `aya compute [--json]`: the user's Ollama machines (GPU, memory, hot models, who claimed them). Read it before a timed run.
+- `aya compute [--json]`: the user's machines (GPU, memory, their Ollama or API models, who claimed them). Read it before a timed run.
 - `aya compute claim athena "run5 timed collection"` / `aya compute release athena`: say you use a machine; refused while someone else holds it.
 - `aya compute add "athena and this machine"`: propose machines in one sentence; only the user's Add in Aya saves them.
 

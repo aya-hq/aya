@@ -2,6 +2,9 @@
 // the CLI it describes (#117); tests/aya-capabilities.test.mjs pins `aya help` to it.
 
 import { PRIORITY_VALUES } from "../shared/board-priorities.cjs";
+import { TEAM_MESSAGE_MAX_CHARS } from "./control-protocol";
+import { DEFAULT_OLLAMA_PORT, PURPOSE_MAX_CHARS } from "./machines";
+import { TEAM_SENDS_PER_MINUTE } from "./team-control";
 
 /** The priorities as a usage lists them. */
 const PRIORITY_CHOICES = PRIORITY_VALUES.join("|");
@@ -179,12 +182,17 @@ export const AYA_CAPABILITIES: readonly Capability[] = [
     usage: "aya team send role text",
     summary: "Send a message to the pane playing role; the recipient sees who sent it, when, at which commit.",
     example: 'aya team send implementer "Update 5: the alert freezes at zero"',
-    notes: ["Only roles listed in your send-to work.", "Written to the pane does not mean read."],
+    notes: [
+      "Only roles listed in your send-to work. Written to the pane does not mean read.",
+      "If the role has no pane or its pane is busy, the command exits 1 but the message is kept for aya team inbox and typed later: do not send it again. A paused team refuses the send and keeps nothing.",
+      `At most ${TEAM_MESSAGE_MAX_CHARS} characters, and ${TEAM_SENDS_PER_MINUTE} messages a minute from one role; line breaks become spaces. Put a longer text in a file in the repository and send its path.`,
+    ],
   },
   {
     command: "team inbox",
     usage: "aya team inbox",
     summary: "Print messages for your role that could not be typed into your pane.",
+    notes: ["Printing marks them read, so each is shown once: act on it now."],
   },
   {
     command: "team pause",
@@ -211,6 +219,7 @@ export const AYA_CAPABILITIES: readonly Capability[] = [
     notes: [
       "Prints each role and who it sends to, or the problem; a refused file saves nothing.",
       "An existing team needs --replace; ask the user first.",
+      "It writes .aya/teams/<team>.md in the project and names the roles without a pane: give them one with aya team open.",
     ],
   },
   {
@@ -236,7 +245,7 @@ export const AYA_CAPABILITIES: readonly Capability[] = [
     notes: [
       "Start a team only when the user asks for it; ask the user for the task first.",
       "Never run it to give a teammate work: that is aya team send. From a pane of one of the team's roles it is refused while the team runs, and on a pause the user made; the lead may resume only its own aya team pause.",
-      "It prints who got the task.",
+      `It prints who got the task, which is at most ${TEAM_MESSAGE_MAX_CHARS} characters.`,
       "If a role's pane is missing or busy, nothing is sent and each such role is named.",
     ],
   },
@@ -297,14 +306,14 @@ export const AYA_CAPABILITIES: readonly Capability[] = [
   {
     command: "presets",
     usage: "aya presets [--json]",
-    summary: "List this Aya's presets: id, name, the agent it runs, and whether its CLI is installed.",
-    notes: ["Run it before aya team open, to propose installed presets for the roles."],
+    summary: "List this Aya's presets: id, name, the agent it runs, whether its CLI is installed, and whether a role's pane of it reaches Aya.",
+    notes: ["Run it before aya team open, to propose presets for the roles: installed, and not \"no\" under reaches aya."],
   },
   {
     command: "compute",
     usage: "aya compute [--json]",
     summary:
-      "Show model servers, read-only: host/GPU telemetry, Ollama loaded models or OpenAI-compatible API served models, and claims. API availability is independent of GPU telemetry.",
+      "Show the user's machines (Compute), read-only: GPU, CPU and memory, the models Ollama has loaded or an OpenAI-compatible API serves, and who claimed each. An API can answer while its GPU telemetry is unavailable.",
     notes: [
       "Read it before starting a timed run or choosing where a model runs: a hot model on a slower machine is not a fast alternative.",
       "Aya never loads, unloads or calls a model; unloading one (keep_alive 0) needs the user's explicit yes every time.",
@@ -329,30 +338,35 @@ export const AYA_CAPABILITIES: readonly Capability[] = [
   {
     command: "compute configure ollama",
     usage: "aya compute configure id ollama [port]",
-    summary: "Select Ollama and edit its port; switching from an API removes that API's stored token. Asks the user in Aya first.",
+    summary: "Select Ollama and set its port; switching from an API removes that API's stored token. Asks the user in Aya first; Cancel changes nothing.",
+    notes: [`Without a port it sets ${DEFAULT_OLLAMA_PORT}, not the port the machine had.`],
   },
   {
     command: "compute configure openai-compatible",
     usage: "aya compute configure id openai-compatible url [--token-stdin | --clear-token]",
-    summary: "Choose a machine's backend and edit its endpoint. Bearer tokens come only from stdin, are stored privately and are never returned in status/setup/JSON. Changing the URL never transfers the saved token. Asks the user in Aya first; Cancel changes nothing.",
+    summary: "Choose a machine's backend and edit its endpoint. Bearer tokens come only from stdin, are stored privately and are never returned in status/setup/JSON. Asks the user in Aya first; Cancel changes nothing.",
+    notes: ["Without a flag the saved token stays only for the same URL, never for a new one; --clear-token removes it."],
     example: "aya compute configure darwine openai-compatible http://192.168.0.203:8080 --token-stdin",
   },
   {
     command: "compute remove",
     usage: "aya compute remove id",
-    summary: "Remove a machine (asks in Aya); nothing on the machine changes.",
+    summary: "Remove a machine and its saved API token from Aya (asks the user in Aya); nothing on the machine changes.",
   },
   {
     command: "compute claim",
     usage: 'aya compute claim id "purpose" [--replace]',
     summary: "Say you are using a machine and for what; Aya shows it in aya compute and in the Compute popover of its status bar. Refused while someone else holds the claim.",
     example: 'aya compute claim athena "run5 timed collection until 23:45"',
-    notes: ["Advisory: Ollama is not blocked. Never pass --replace without the user's yes."],
+    notes: [
+      "Advisory: nothing is blocked. Never pass --replace without the user's yes.",
+      `The purpose is one line, at most ${PURPOSE_MAX_CHARS} characters.`,
+    ],
   },
   {
     command: "compute release",
     usage: "aya compute release id",
-    summary: "Clear a machine's claim when your work on it ends.",
+    summary: "Clear a machine's claim, whoever holds it. Release only your own, when your work on the machine ends.",
   },
   {
     command: "machines",
@@ -474,6 +488,8 @@ export function capabilitiesDocument(caller: {
       "Panes are named by their Aya tab name, resolved within your own project; a name two panes share is rejected, not guessed.",
       "status and notify attach to your own pane through AYA_TERMINAL_ID, which Aya sets in every pane.",
       "Every command exits non-zero with the reason on stderr when Aya rejects it.",
+      "To set up a team in a local project: aya team new prints the format, aya team save saves your file, aya presets and aya pane list show what can play its roles, aya team open gives the roles panes after the user's yes, and aya team start begins the work on the user's word.",
+      "In a team: aya team whoami prints your job, aya team send reaches a teammate by role, aya status waiting --on names a teammate you wait for, and only the lead ends the work with aya team pause.",
     ],
   };
 }

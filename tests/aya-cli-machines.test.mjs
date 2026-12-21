@@ -408,6 +408,8 @@ test("claim and release: advisory, records who and when, shown in the status; so
   const released = await aya("release", "athena");
   assert.match(released.stdout, /athena released \(was: reviewer, by ola\)/);
   assert.equal(registry().machines[0].claim, undefined);
+  assert.equal((await aya("claim", "athena", "run6")).status, 0);
+  assert.match((await ayaWith({ USER: "ola" }, "release", "athena")).stdout, /athena released \(was: run6, by justi\)/, "release clears anyone's claim");
   assert.equal((await aya("claim", "athena")).status, 1, "a purpose is required");
 });
 
