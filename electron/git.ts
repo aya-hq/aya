@@ -129,25 +129,24 @@ export function countTextLines(text: Buffer): number {
   return text[text.length - 1] === 0x0a ? lines : lines + 1;
 }
 
-/** Untracked files counted per poll at most, so a checkout full of generated files does not turn the poll into a scan. */
+/** Untracked files counted per poll at most, so a checkout full of generated files does not turn the poll into a scan;
+ *  past it the count is marked partial. */
 const UNTRACKED_COUNTED_MAX_FILES = 500;
 /** Lines of untracked files already read, by path and file identity; cleared when it outgrows its bound. */
 const untrackedLineCache = new Map<string, { stamp: string; lines: number }>();
 const UNTRACKED_LINE_CACHE_MAX = 5000;
 
-/** An untracked file's lines; one over the size cap or binary has none, as the diff panel shows none for it. */
+/** An untracked file's lines; one over the size cap or binary has none, as the diff panel shows none for it. A file that
+ *  could not be read counts none this poll and is read again on the next. */
 async function untrackedLines(fullPath: string): Promise<number> {
-  let stamp: string;
-  try {
-    const stat = await lstat(fullPath);
-    stamp = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`;
-  } catch {
-    return 0;
-  }
+  const stat = await lstat(fullPath).catch(() => null);
+  if (!stat) return 0;
+  const stamp = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`;
   const known = untrackedLineCache.get(fullPath);
   if (known?.stamp === stamp) return known.lines;
-  const head = await readUntrackedHead(fullPath);
-  const lines = head && "text" in head ? countTextLines(head.text) : 0;
+  const head = await readUntrackedHead(fullPath, stat);
+  if (!head) return 0;
+  const lines = "text" in head ? countTextLines(head.text) : 0;
   if (untrackedLineCache.size >= UNTRACKED_LINE_CACHE_MAX) untrackedLineCache.clear();
   untrackedLineCache.set(fullPath, { stamp, lines });
   return lines;
@@ -161,9 +160,10 @@ async function readLineCounts(directory: string): Promise<LineCounts> {
   const { stdout: numstat } = await execFileAsync("git", [NO_LOCKS, "diff", "--no-ext-diff", "--numstat", "HEAD", "--"], { cwd: directory, ...DIFF_OPTS });
   const { stdout: others } = await execFileAsync("git", [NO_LOCKS, "ls-files", "--others", "--exclude-standard", "-z", "--", ":/"], { cwd: directory, ...DIFF_OPTS });
   const tracked = parseNumstat(numstat);
-  const files = others.split("\0").filter(Boolean).slice(0, UNTRACKED_COUNTED_MAX_FILES);
-  const counts = await mapConcurrent(files, 8, file => untrackedLines(path.join(directory, file)));
-  return { added: tracked.added + counts.reduce((sum, n) => sum + n, 0), removed: tracked.removed };
+  const listed = others.split("\0").filter(Boolean);
+  const counts = await mapConcurrent(listed.slice(0, UNTRACKED_COUNTED_MAX_FILES), 8, file => untrackedLines(path.join(directory, file)));
+  const added = tracked.added + counts.reduce((sum, n) => sum + n, 0);
+  return { added, removed: tracked.removed, ...(listed.length > UNTRACKED_COUNTED_MAX_FILES && { partial: true as const }) };
 }
 
 /** A checkout's branch for a terminal's label: the branch, or the short SHA of a detached HEAD, the repository's
@@ -738,10 +738,10 @@ function utf8Prefix(text: string, maxBytes: number): string {
  *  file or changed while read. Only a bounded head is read; lstat and the inode check refuse a symlink that appears
  *  between status and open. */
 type UntrackedHead = { text: Buffer } | { omitted: "large" | "binary" };
-async function readUntrackedHead(fullPath: string): Promise<UntrackedHead | null> {
+async function readUntrackedHead(fullPath: string, stat?: Awaited<ReturnType<typeof lstat>>): Promise<UntrackedHead | null> {
   let before: Awaited<ReturnType<typeof lstat>>;
   try {
-    before = await lstat(fullPath);
+    before = stat ?? await lstat(fullPath);
   } catch {
     return null;
   }

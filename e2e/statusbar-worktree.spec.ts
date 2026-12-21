@@ -21,7 +21,7 @@ test("status bar git follows the active terminal's worktree", async ({ window })
   await expect(dirtyBtn).toContainText("2 dirty");
   await expect(statusbar.locator(".aya-statusbar-worktree")).toHaveText("⑂ project");
   const counts = dirtyBtn.getByTestId("line-counts");
-  await expect(counts).toHaveAccessibleName("2 lines added, 1 removed");
+  await expect(dirtyBtn).toHaveAccessibleName(/2 dirty ?, 2 lines added, 1 removed since the last commit$/);
   await expect(counts.locator(".aya-line-counts-added")).toHaveText("+2");
   await expect(counts.locator(".aya-line-counts-removed")).toHaveText("−1");
   const themeColor = (name: string) => window.evaluate((v) => {
@@ -41,7 +41,7 @@ test("status bar git follows the active terminal's worktree", async ({ window })
   await expect(statusbar.locator(".aya-statusbar-item", { hasText: "wt/bar" })).toBeVisible();
   await expect(dirtyBtn).toContainText("1 dirty");
   await expect(statusbar.locator(".aya-statusbar-worktree")).toContainText("wt-bar");
-  await expect(counts).toHaveAccessibleName("1 line added, 1 removed");
+  await expect(dirtyBtn).toHaveAccessibleName(/1 dirty ?, 1 line added, 1 removed since the last commit$/);
 
   // The diff is the worktree's ("twoWT"), not the project directory's ("twoX").
   await dirtyBtn.click();
@@ -59,7 +59,7 @@ test("status bar git follows the active terminal's worktree", async ({ window })
   await expect(popover).toHaveCount(0);
   await expect(statusbar.locator(".aya-statusbar-worktree")).toHaveText("⑂ project");
   await expect(dirtyBtn).toContainText("2 dirty");
-  await expect(counts).toHaveAccessibleName("2 lines added, 1 removed");
+  await expect(dirtyBtn).toHaveAccessibleName(/2 dirty ?, 2 lines added, 1 removed since the last commit$/);
 });
 
 // The case this was actually built for: nobody bound a tab to anything. You run
@@ -82,11 +82,11 @@ test("status bar follows a `cd` into a worktree", async ({ window, seeded }) => 
   await expect(statusbar.locator(".aya-statusbar-worktree")).toContainText("wt-bar");
   const dirtyBtn = window.locator(".aya-statusbar-button", { hasText: "dirty" });
   await expect(dirtyBtn).toContainText("1 dirty");
-  await expect(dirtyBtn.getByTestId("line-counts")).toHaveAccessibleName("1 line added, 1 removed");
+  await expect(dirtyBtn).toHaveAccessibleName(/1 line added, 1 removed since the last commit$/);
 
   await window.keyboard.insertText("printf 'a\\nb\\nc\\n' > fresh.txt");
   await window.keyboard.press("Enter");
-  await expect(dirtyBtn.getByTestId("line-counts")).toHaveAccessibleName("4 lines added, 1 removed", {
+  await expect(dirtyBtn).toHaveAccessibleName(/4 lines added, 1 removed since the last commit$/, {
     timeout: GIT_TICKS_TIMEOUT_MS,
   });
 
@@ -96,7 +96,7 @@ test("status bar follows a `cd` into a worktree", async ({ window, seeded }) => 
   await expect(statusbar.locator(".aya-statusbar-item", { hasText: "feature/foo" })).toBeVisible({
     timeout: GIT_TICKS_TIMEOUT_MS,
   });
-  await expect(dirtyBtn.getByTestId("line-counts")).toHaveAccessibleName("2 lines added, 1 removed");
+  await expect(dirtyBtn).toHaveAccessibleName(/2 lines added, 1 removed since the last commit$/);
 });
 
 test("the checkout picker pins a worktree until you follow the terminal again", async ({
@@ -115,8 +115,8 @@ test("the checkout picker pins a worktree until you follow the terminal again", 
   await expect(rows.filter({ hasText: "wt-bar" })).toContainText("wt/bar");
   await expect(rows.filter({ hasText: "wt-bar" })).toContainText("1 dirty");
   await expect(rows.filter({ hasText: "feature/foo" })).toContainText("2 dirty");
-  await expect(rows.filter({ hasText: "wt-bar" }).getByTestId("line-counts")).toHaveAccessibleName("1 line added, 1 removed");
-  await expect(rows.filter({ hasText: "feature/foo" }).getByTestId("line-counts")).toHaveAccessibleName("2 lines added, 1 removed");
+  await expect(rows.filter({ hasText: "wt-bar" })).toHaveAccessibleName(/1 dirty ?, 1 line added, 1 removed since the last commit$/);
+  await expect(rows.filter({ hasText: "feature/foo" })).toHaveAccessibleName(/2 dirty ?, 2 lines added, 1 removed since the last commit$/);
 
   // Pin the worktree while the console stays in the project directory.
   await rows.filter({ hasText: "wt-bar" }).click();

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile, mkdir, symlink, unlink, rename, realpath } from "node:fs/promises";
+import { chmod, mkdtemp, rm, writeFile, mkdir, symlink, unlink, rename, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -136,6 +136,34 @@ test("line counts: each worktree counts its own changes against its own HEAD", a
     assert.equal(clean.lines, undefined, "a clean worktree shows no count");
   } finally {
     await rm(tree, { recursive: true, force: true });
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("line counts: past the untracked-file limit the count is a marked lower bound", async () => {
+  const dir = await seeded();
+  try {
+    await mkdir(path.join(dir, "gen"));
+    await Promise.all(Array.from({ length: 501 }, (_, i) => writeFile(path.join(dir, "gen", `f${i}.txt`), "x\n")));
+    assert.deepEqual((await getGitInfo(dir)).lines, { added: 500, removed: 0, partial: true });
+    await unlink(path.join(dir, "gen", "f0.txt"));
+    assert.deepEqual((await getGitInfo(dir)).lines, { added: 500, removed: 0 });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("line counts: an untracked file that could not be read is counted once it can be", { skip: process.getuid?.() === 0 }, async () => {
+  const dir = await seeded();
+  const file = path.join(dir, "locked.txt");
+  try {
+    await writeFile(file, lines(3));
+    await chmod(file, 0o000);
+    assert.deepEqual((await getGitInfo(dir)).lines, { added: 0, removed: 0 });
+    await chmod(file, 0o644);
+    assert.deepEqual((await getGitInfo(dir)).lines, { added: 3, removed: 0 });
+  } finally {
+    await chmod(file, 0o644).catch(() => {});
     await rm(dir, { recursive: true, force: true });
   }
 });
