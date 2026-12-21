@@ -1,6 +1,6 @@
 import type { KnownHost } from '../shared/ipc-types';
 export type { KnownHost } from '../shared/ipc-types';
-// `aya machines`: the registry, the one-sentence add, claims and the status text (docs/machines.md).
+// `aya compute`: the registry, the one-sentence add, claims and the status text (docs/machines.md).
 // Read-only towards every machine: nothing here loads, unloads or calls a model.
 
 import { promises as fs } from "node:fs";
@@ -75,7 +75,7 @@ export interface MachinesDeps {
   confirmConfigure?: (ask: ConfigureAsk, signal?: AbortSignal) => Promise<boolean>;
 }
 
-/** What `aya machines configure` would change, shown to the user before anything is saved. */
+/** What `aya compute configure` would change, shown to the user before anything is saved. */
 export interface ConfigureAsk {
   id: string;
   backend: "ollama" | "openai-compatible";
@@ -411,7 +411,7 @@ function modelLines(s: MachineStatus, port: number, now: Date): string[] {
 }
 
 export function formatMachines(views: MachineView[], now = new Date()): string {
-  if (views.length === 0) return 'no machines yet; add one in Settings > Compute or with aya machines add "<sentence>"\n';
+  if (views.length === 0) return 'no machines yet; add one in Settings > Compute or with aya compute add "<sentence>"\n';
   const idWidth = Math.max(...views.map((v) => v.id.length));
   const pad = " ".repeat(idWidth + 2);
   const lines: string[] = [];
@@ -448,7 +448,7 @@ function formatDraft(draft: SentenceDraft): string {
     lines.push("Nothing to add from that sentence.");
   }
   for (const w of draft.alreadyAdded) lines.push(`  ${w}: already added`);
-  for (const w of draft.unknown) lines.push(`  ${w}: no such Host in ~/.ssh/config and no known host (aya machines hosts lists them)`);
+  for (const w of draft.unknown) lines.push(`  ${w}: no such Host in ~/.ssh/config and no known host (aya compute hosts lists them)`);
   for (const w of draft.unclear) lines.push(`  Did you mean this machine by "${w}"? Say local to add it, or name its ssh alias.`);
   return `${lines.join("\n")}\n`;
 }
@@ -467,9 +467,9 @@ export interface MachinesAnswer {
 }
 
 const USAGE =
-  'usage: aya machines [--json] | hosts [--json] | add "<sentence>" | remove <id> | configure <id> ollama [port] | configure <id> openai-compatible <url> [--token-stdin | --clear-token] | claim <id> "<purpose>" [--replace] | release <id>';
+  'usage: aya compute [--json] | hosts [--json] | add "<sentence>" | remove <id> | configure <id> ollama [port] | configure <id> openai-compatible <url> [--token-stdin | --clear-token] | claim <id> "<purpose>" [--replace] | release <id>';
 
-const ADD_TAKES_A_SENTENCE = 'aya machines add takes one sentence, not options: for example aya machines add "athena", or "this machine, port 11435"; nothing was added';
+const ADD_TAKES_A_SENTENCE = 'aya compute add takes one sentence, not options: for example aya compute add "athena", or "this machine, port 11435"; nothing was added';
 
 /** Probes the draft read-only, asks the user in Aya, and saves only on the dialog's Add; the caller is never asked. */
 async function addMachines(drafted: DraftMachine[], deps: MachinesDeps, pane: string | undefined, before: string, callerGone?: AbortSignal): Promise<MachinesAnswer> {
@@ -495,7 +495,7 @@ async function addMachines(drafted: DraftMachine[], deps: MachinesDeps, pane: st
 
 function findMachine(registry: Registry, id: string | undefined): Machine {
   const machine = registry.machines.find((m) => m.id === id);
-  if (!machine) throw new Error(`no machine "${id ?? ""}"; aya machines lists them`);
+  if (!machine) throw new Error(`no machine "${id ?? ""}"; aya compute lists them`);
   return machine;
 }
 
@@ -605,7 +605,7 @@ export async function handleMachinesRequest(request: MachinesRequest, deps: Mach
     const replace = rest.includes("--replace");
     const [id, ...words] = rest.filter((a) => a !== "--replace");
     const purpose = words.join(" ").trim();
-    if (!purpose) throw new Error(`say what it is for: aya machines claim ${id ?? "<id>"} "<purpose>"`);
+    if (!purpose) throw new Error(`say what it is for: aya compute claim ${id ?? "<id>"} "<purpose>"`);
     if (CONTROL_CHARS.test(purpose)) throw new Error("the purpose must be one line of plain text");
     if (purpose.length > PURPOSE_MAX_CHARS) throw new Error(`the purpose is ${purpose.length} characters, the most is ${PURPOSE_MAX_CHARS}`);
     const by = request.user || "unknown";

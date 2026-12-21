@@ -1,4 +1,4 @@
-// aya machines end to end: the real CLI, the real control server on a tmp socket, a temp AYA_HOME and HOME,
+// aya compute end to end: the real CLI, the real control server on a tmp socket, a temp AYA_HOME and HOME,
 // a fake ssh on PATH and a fake Ollama for the local machine. No test reaches a real host or a real Ollama.
 
 import { test } from "node:test";
@@ -93,8 +93,12 @@ function aya(...args) {
 }
 
 function ayaWith(env, ...args) {
+  return runCli("compute", env, ...args);
+}
+
+function runCli(command, env, ...args) {
   return new Promise((done, fail) => {
-    const child = spawn(cli, ["machines", ...args], { env: { ...envWithoutAya(), AYA_SOCKET: socket, USER: "justi", ...env } });
+    const child = spawn(cli, [command, ...args], { env: { ...envWithoutAya(), AYA_SOCKET: socket, USER: "justi", ...env } });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (c) => (stdout += c));
@@ -121,6 +125,22 @@ test("no machines: says how to add one", async () => {
   const r = await aya();
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /no machines yet/);
+});
+
+test("aya machines, the earlier name, still runs every compute command, and its messages name compute", async () => {
+  reset();
+  fake.setMode("athena", "down");
+  const added = await runCli("machines", {}, "add", "athena");
+  assert.equal(added.status, 0, added.stderr);
+  assert.deepEqual(registry().machines.map((m) => m.id), ["athena"]);
+  // Each command leaves the registry as a second run of it finds it, so both names must answer alike.
+  for (const args of [["hosts", "--json"], ["claim", "athena", "run5"], ["claim", "athena"], ["unload"]]) {
+    const old = await runCli("machines", {}, ...args);
+    const now = await aya(...args);
+    assert.deepEqual(old, now, args.join(" "));
+    assert.doesNotMatch(old.stdout + old.stderr, /aya machines/);
+  }
+  assert.equal((await runCli("machines", {}, "release", "athena")).stdout, "athena released (was: run5, by justi)\n");
 });
 
 const sentenceAnswers = [
@@ -203,7 +223,7 @@ for (const args of optionForms) {
     reset();
     const r = await aya("add", ...args);
     assert.equal(r.status, 1);
-    assert.match(r.stderr, /aya machines add takes one sentence, not options: for example aya machines add "athena"/);
+    assert.match(r.stderr, /aya compute add takes one sentence, not options: for example aya compute add "athena"/);
     assert.throws(() => statSync(registryFile), /ENOENT/);
     assert.equal(dialog.asked.length, 0, "refused before the dialog");
   });
@@ -296,7 +316,7 @@ test("CLI keeps the SSH host-key hint when its API is also down", () => {
   assert.match(output, /API authentication failed/);
 });
 for (const row of statusRows) {
-  test(`aya machines: ${row.name}`, async () => {
+  test(`aya compute: ${row.name}`, async () => {
     reset();
     fake.setMode("athena", row.mode);
     await aya("add", "athena");
@@ -445,7 +465,7 @@ test("there is no load or unload command", async () => {
   for (const sub of ["unload", "load", "stop"]) {
     const r = await aya(sub, "athena");
     assert.equal(r.status, 1);
-    assert.match(r.stderr, /usage: aya machines/);
+    assert.match(r.stderr, /usage: aya compute/);
   }
 });
 

@@ -1,5 +1,5 @@
 // Remote IPC: directories, presets, health and projects on another computer over ssh, and the machines the status
-// bar and Settings > Compute manage (the same functions `aya machines` runs).
+// bar and Settings > Compute manage (the same functions `aya compute` runs).
 
 import { createProjectCatalog } from "../remote-project-catalog";
 import * as os from "node:os";
@@ -107,7 +107,7 @@ export function registerRemoteIpc(deps: RemoteIpcDeps): void {
   );
 
   // A click in Aya is the user's own yes, so these adds, removes and backend changes ask no dialog; an agent's
-  // `aya machines add`, `remove` and `configure` do.
+  // `aya compute add`, `remove` and `configure` do.
   const machinesDeps = {
     ...ayaMachinesDeps(deps.ayaHome, os.homedir(), () => null, () => listProjects()),
     confirmAdd: async () => true,

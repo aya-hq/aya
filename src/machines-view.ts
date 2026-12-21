@@ -1,4 +1,4 @@
-// Text for the machines status bar item and Settings > Compute: the facts `aya machines` prints, so color is never the only signal.
+// Text for the machines status bar item and Settings > Compute: the facts `aya compute` prints, so color is never the only signal.
 
 import type { MachineClaim, MachineReach, MachineStatus, MachineView } from "./types";
 import { gib, gibFromMiB } from "./units";

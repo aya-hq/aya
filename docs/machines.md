@@ -18,7 +18,7 @@ So the first need is to see every machine at a glance and to say who is using on
 1. **App-level.** Machines are not part of teams and are not tied to roles.
 2. **Ollama by default.** A machine is `local`, or reached over ssh by a `Host` alias from `~/.ssh/config`, a remote project's target, or `user@host`. Nothing is installed on the host. An optional API backend uses a URL supplied by the user.
 3. **Read-only probes.** Status comes from a fixed read-only script, run over ssh with no forwards and no tunnels, and with no writes on the host.
-4. **Only the user adds a machine.** In Aya, the click is the yes. `aya machines add` from a pane asks in Aya's own dialog, and the caller has no flag that saves.
+4. **Only the user adds a machine.** In Aya, the click is the yes. `aya compute add` from a pane asks in Aya's own dialog, and the caller has no flag that saves.
 5. **No model control.** Aya never loads, unloads or calls a model. A claim is advisory and never counts as approval to unload.
 6. **Facts only.** Messages state facts. A refusal never suggests "use the laptop": a hot model on a slower machine is not a fast alternative.
 7. **Versioned JSON.** Fields are added when a feature ships, not reserved in advance.
@@ -54,8 +54,10 @@ Adding and removing machines takes effect immediately. If a backend edit has not
 
 ## CLI
 
+`aya machines` is the earlier name of `aya compute`. Every command below still works under it.
+
 ```
-$ aya machines
+$ aya compute
 athena  RTX 4090 GPU 97% VRAM 21.0/24.0 GiB  CPU 3.2/32  RAM 41.0/125.7 GiB  ssh:athena
         ollama 0.12.3
           qwen3:32b 19.6 GiB (reported by Ollama) hot until 23:12 (14 min)
@@ -68,19 +70,19 @@ mini    unreachable  ssh:mini  ssh: connect to host mini port 22: Operation time
 checked 23:01:05
 ```
 
-- `aya machines --json` returns the same data as JSON.
-- `aya machines hosts [--json]` lists the known ssh hosts and which of them are added.
-- `aya machines add "athena is the 4090 box, and this machine"` drafts by deterministic matching, with no model involved:
+- `aya compute --json` returns the same data as JSON.
+- `aya compute hosts [--json]` lists the known ssh hosts and which of them are added.
+- `aya compute add "athena is the 4090 box, and this machine"` drafts by deterministic matching, with no model involved:
   - a known host or `user@host` becomes an ssh machine;
   - `local` or "this machine" becomes this machine; a `Host local` alias wins over the word `local`, never over "this machine";
   - `port N` sets the port of the machine named right before it; after a word Aya asks about or an unknown host, it sets nothing;
   - a word like "laptop" is asked about, never taken as local.
 
   Aya then probes the drafted machines and asks in its own Add / Cancel dialog. If the CLI stops waiting, Aya closes the dialog and adds nothing. Options such as `--ssh` are refused.
-- `aya machines remove <id>` asks in Aya, like add.
-- `aya machines configure <id> ...` asks in Aya before it changes the backend, naming the URL or port and what happens to the saved API token. Cancel changes nothing. In Settings, Save backend is the yes.
-- `aya machines claim <id> "<purpose>"` records who claimed the machine and when. The purpose is one line of plain text, at most 200 characters. It is refused while someone else holds the claim, unless `--replace` is given; agents never pass `--replace` without the user's yes. The holder may change its own claim.
-- `aya machines release <id>` clears the claim.
+- `aya compute remove <id>` asks in Aya, like add.
+- `aya compute configure <id> ...` asks in Aya before it changes the backend, naming the URL or port and what happens to the saved API token. Cancel changes nothing. In Settings, Save backend is the yes.
+- `aya compute claim <id> "<purpose>"` records who claimed the machine and when. The purpose is one line of plain text, at most 200 characters. It is refused while someone else holds the claim, unless `--replace` is given; agents never pass `--replace` without the user's yes. The holder may change its own claim.
+- `aya compute release <id>` clears the claim.
 
 There is no load or unload command.
 
@@ -96,7 +98,7 @@ Selecting OpenAI-compatible API with an empty URL starts read-only endpoint disc
 
 A valid HTTP200 model list confirms an endpoint. HTTP401/403 is an unconfirmed candidate requiring authentication, not proof of API compatibility. One candidate of either kind automatically fills an untouched empty URL, without an extra selection click; an authentication candidate remains labelled compatibility unconfirmed and asks for a bearer token. Multiple results, or results arriving after credential edits, offer a choice. Editing the URL, changing backend/machine or closing settings ignores old results; editing credentials prevents automatic filling. A saved URL stays intact. Search again optionally retries discovery, and manual URL entry remains available. Discovery writes nothing: only Save backend applies the configuration.
 
-Configure an existing machine with `aya machines configure darwine openai-compatible http://192.168.0.203:8080 --token-stdin`, piping the token into stdin from a trusted secret source. Never put it in the command arguments. Without `--token-stdin`, an existing token is kept only for the same normalized URL; a new URL starts without a token. `--clear-token` removes it. `aya machines configure darwine ollama 11434` restores Ollama.
+Configure an existing machine with `aya compute configure darwine openai-compatible http://192.168.0.203:8080 --token-stdin`, piping the token into stdin from a trusted secret source. Never put it in the command arguments. Without `--token-stdin`, an existing token is kept only for the same normalized URL; a new URL starts without a token. `--clear-token` removes it. `aya compute configure darwine ollama 11434` restores Ollama.
 
 Tokens are stored in `machines-auth.json` in the Aya config home, written atomically with mode 0600. They are bound to the machine and normalized API URL, absent from `machines.json`, setup, status and JSON replies, and removed when the machine is removed. The settings password field never receives a saved token. Local desktop setup metadata includes a masked `Saved token` preview generated in main: the first four characters followed by eight mask dots; tokens shorter than eight characters show only the fixed mask. The preview does not reveal the full token or its length, disappears for an edited URL, a different backend or a pending clear, and updates after replacing the token on Save. Public/windowless Web setup returns only whether a token is configured; the preview never enters the registry, status, CLI JSON, logs or cache keys. API probes have a timeout and response-size limit, follow no redirects, and report sanitized errors rather than response bodies.
 

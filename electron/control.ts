@@ -131,7 +131,7 @@ export interface ControlServerOptions {
   teamPanes?: TeamPaneDeps;
   /** The process a pane runs: null when it has none, undefined when the host cannot say (it predates the request). */
   panePid?: (terminalId: string) => Promise<number | null | undefined>;
-  /** Where aya machines keeps its registry, finds ~/.ssh/config and asks the user; by default the Aya config home, the user's home and Aya's dialog. */
+  /** Where aya compute keeps its registry, finds ~/.ssh/config and asks the user; by default the Aya config home, the user's home and Aya's dialog. */
   machines?: MachinesDeps;
   /** Where aya board keeps user-level boards; defaults to AYA_HOME. */
   boardHome?: string;

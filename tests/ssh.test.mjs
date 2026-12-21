@@ -1,4 +1,4 @@
-// The ssh layer of aya machines (electron/ssh.ts) against a fake ssh on PATH.
+// The ssh layer of aya compute (electron/ssh.ts) against a fake ssh on PATH.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";

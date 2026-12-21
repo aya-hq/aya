@@ -1,4 +1,4 @@
-// The native dialogs that are the user's yes for aya machines add, remove and configure, with
+// The native dialogs that are the user's yes for aya compute add, remove and configure, with
 // Electron's dialog replaced by a recorder: Cancel must be the default and the
 // Escape answer, only the action button may say yes, and a destroyed window must
 // not take the dialog down with it.

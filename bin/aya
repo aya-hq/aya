@@ -105,19 +105,20 @@ Usage:
                                      written one, never overwrites without --replace
   aya presets [--json]               List presets, whether each is installed and
                                      whether a role's pane of it reaches Aya
-  aya machines [--json]              Show machines: GPU, CPU, memory, API or
+  aya compute [--json]               Show machines: GPU, CPU, memory, API or
                                      Ollama models and who claimed each
-  aya machines hosts [--json]        List known ssh hosts and which are added
-  aya machines add "sentence"        Propose machines; the user adds them in Aya
-  aya machines remove id             Remove a machine (asks in Aya)
-  aya machines configure id ollama [port]
-  aya machines configure id openai-compatible url [--token-stdin | --clear-token]
+  aya compute hosts [--json]         List known ssh hosts and which are added
+  aya compute add "sentence"         Propose machines; the user adds them in Aya
+  aya compute remove id              Remove a machine (asks in Aya)
+  aya compute configure id ollama [port]
+  aya compute configure id openai-compatible url [--token-stdin | --clear-token]
                                      Configure the backend; a token comes only
                                      from stdin, never from command arguments
-  aya machines claim id "purpose" [--replace]
+  aya compute claim id "purpose" [--replace]
                                      Say you use a machine (advisory; refused while
                                      someone else holds it, unless --replace)
-  aya machines release id            Clear a machine's claim
+  aya compute release id             Clear a machine's claim
+  aya machines ...                   The earlier name of aya compute; still works
   aya board [--json] [--project slug]
                                      Show the project's Kanban board
   aya board search query [--archive|--active] [--json] [--project slug]
@@ -868,7 +869,7 @@ case "$command" in
   capabilities)
     send_control capabilities
     ;;
-  machines)
+  compute|machines)
     shift
     send_control machines "$@" 3<&0
     ;;

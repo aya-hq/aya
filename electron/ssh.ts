@@ -1,4 +1,4 @@
-// The non-interactive ssh commands `aya machines` runs (docs/machines.md), and the same runner for its local probe.
+// The non-interactive ssh commands `aya compute` runs (docs/machines.md), and the same runner for its local probe.
 
 import { StringDecoder } from "node:string_decoder";
 import { spawn } from "node:child_process";

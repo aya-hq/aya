@@ -52,7 +52,7 @@ test.describe("none added", () => {
     expect(calls[0]).toContain("-o ClearAllForwardings=yes");
     expect(calls[0]).toMatch(/ -- gpu-box sh -s$/);
 
-    // The typed form takes the same sentence as `aya machines add`, a port included.
+    // The typed form takes the same sentence as `aya compute add`, a port included.
     await panel.getByLabel("Machine to add").fill("mini-lab port 11435, and the laptop");
     await panel.getByRole("button", { name: "Add", exact: true }).click();
     await expect(panel.getByRole("status")).toHaveText('Added mini-lab. Did you mean this machine by "laptop"? Say local to add it, or name its ssh alias.');

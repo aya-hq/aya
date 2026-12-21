@@ -301,8 +301,8 @@ export const AYA_CAPABILITIES: readonly Capability[] = [
     notes: ["Run it before aya team open, to propose installed presets for the roles."],
   },
   {
-    command: "machines",
-    usage: "aya machines [--json]",
+    command: "compute",
+    usage: "aya compute [--json]",
     summary:
       "Show model servers, read-only: host/GPU telemetry, Ollama loaded models or OpenAI-compatible API served models, and claims. API availability is independent of GPU telemetry.",
     notes: [
@@ -311,48 +311,53 @@ export const AYA_CAPABILITIES: readonly Capability[] = [
     ],
   },
   {
-    command: "machines hosts",
-    usage: "aya machines hosts [--json]",
+    command: "compute hosts",
+    usage: "aya compute hosts [--json]",
     summary: "List the ssh hosts Aya knows (Host aliases in ~/.ssh/config, remote project targets) and which are added as machines.",
   },
   {
-    command: "machines add",
-    usage: 'aya machines add "sentence"',
+    command: "compute add",
+    usage: 'aya compute add "sentence"',
     summary:
       "Propose machines in one sentence: known ssh hosts, user@host, and local or \"this machine\". Aya probes them read-only and asks the user in its own Add / Cancel dialog.",
-    example: 'aya machines add "athena is the 4090 box, and this machine"',
+    example: 'aya compute add "athena is the 4090 box, and this machine"',
     notes: [
       "Only the user's click in Aya adds a machine; no flag or answer adds one from the command line.",
       "\"port N\" right after a machine sets Ollama's port on it (11434 by default).",
     ],
   },
   {
-    command: "machines configure ollama",
-    usage: "aya machines configure id ollama [port]",
+    command: "compute configure ollama",
+    usage: "aya compute configure id ollama [port]",
     summary: "Select Ollama and edit its port; switching from an API removes that API's stored token. Asks the user in Aya first.",
   },
   {
-    command: "machines configure openai-compatible",
-    usage: "aya machines configure id openai-compatible url [--token-stdin | --clear-token]",
+    command: "compute configure openai-compatible",
+    usage: "aya compute configure id openai-compatible url [--token-stdin | --clear-token]",
     summary: "Choose a machine's backend and edit its endpoint. Bearer tokens come only from stdin, are stored privately and are never returned in status/setup/JSON. Changing the URL never transfers the saved token. Asks the user in Aya first; Cancel changes nothing.",
-    example: "aya machines configure darwine openai-compatible http://192.168.0.203:8080 --token-stdin",
+    example: "aya compute configure darwine openai-compatible http://192.168.0.203:8080 --token-stdin",
   },
   {
-    command: "machines remove",
-    usage: "aya machines remove id",
+    command: "compute remove",
+    usage: "aya compute remove id",
     summary: "Remove a machine (asks in Aya); nothing on the machine changes.",
   },
   {
-    command: "machines claim",
-    usage: 'aya machines claim id "purpose" [--replace]',
-    summary: "Say you are using a machine and for what; Aya shows it in aya machines and in the machines popover of its status bar. Refused while someone else holds the claim.",
-    example: 'aya machines claim athena "run5 timed collection until 23:45"',
+    command: "compute claim",
+    usage: 'aya compute claim id "purpose" [--replace]',
+    summary: "Say you are using a machine and for what; Aya shows it in aya compute and in the Compute popover of its status bar. Refused while someone else holds the claim.",
+    example: 'aya compute claim athena "run5 timed collection until 23:45"',
     notes: ["Advisory: Ollama is not blocked. Never pass --replace without the user's yes."],
   },
   {
-    command: "machines release",
-    usage: "aya machines release id",
+    command: "compute release",
+    usage: "aya compute release id",
     summary: "Clear a machine's claim when your work on it ends.",
+  },
+  {
+    command: "machines",
+    usage: "aya machines ...",
+    summary: "The earlier name of `aya compute`; every subcommand still works.",
   },
   {
     command: "board",

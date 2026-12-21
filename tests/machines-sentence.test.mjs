@@ -1,4 +1,4 @@
-// aya machines add "<sentence>": deterministic matching against ~/.ssh/config aliases; an ambiguous word is asked.
+// aya compute add "<sentence>": deterministic matching against ~/.ssh/config aliases; an ambiguous word is asked.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
