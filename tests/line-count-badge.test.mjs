@@ -9,13 +9,13 @@ import { LineCountBadge, lineCountText } from "../dist-test/components/LineCount
 const render = (lines) => renderToStaticMarkup(createElement(LineCountBadge, { lines }));
 const visible = (markup) => [...markup.matchAll(/aria-hidden="true">([^<]*(?:<!-- -->[^<]*)*)</g)].map((m) => m[1].replaceAll("<!-- -->", ""));
 
-test("[US-1.2.1 US-1.8.1] the badge shows +N and −N and reads the counts in words", () => {
+test("[US-1.2.1@7fd6da US-1.8.1@8fdd46] the badge shows +N and −N and reads the counts in words", () => {
   const markup = render({ added: 12, removed: 3 });
   assert.deepEqual(visible(markup), ["+12", "−3"]);
   assert.match(markup, /class="aya-sr-only">, 12 lines added, 3 removed since the last commit</);
   assert.equal(lineCountText({ added: 1, removed: 1 }), "1 line added, 1 removed since the last commit");
 });
 
-test("[US-1.2.2] no badge while the count is unknown", () => {
+test("[US-1.2.2@8f5d26] no badge while the count is unknown", () => {
   assert.equal(render(undefined), "");
 });

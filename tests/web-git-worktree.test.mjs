@@ -40,7 +40,7 @@ function makeRepoWithWorktree() {
   return { root, repo, worktree };
 }
 
-test("[US-1.9.1] the web bridge reads a worktree directory, not just the project dir", async () => {
+test("[US-1.9.1@0f4ddd] the web bridge reads a worktree directory, not just the project dir", async () => {
   const { root, repo, worktree } = makeRepoWithWorktree();
   const { base, cleanup } = await startTestServer();
   try {
