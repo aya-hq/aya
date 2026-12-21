@@ -266,6 +266,11 @@ export const AYA_CAPABILITIES: readonly Capability[] = [
     ],
   },
   {
+    command: "teams",
+    usage: "aya teams ...",
+    summary: "Another name of `aya team`; every subcommand works.",
+  },
+  {
     command: "debug",
     usage: "aya debug on|off|status",
     summary: "Turn writing every team decision to the team's debug log on or off, with no restart; off by default.",

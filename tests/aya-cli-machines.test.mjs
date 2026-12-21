@@ -63,8 +63,15 @@ const stop = startControlServerOn(socket, {
       dialog.answered?.();
       return answer;
     },
-    confirmConfigure: async (ask) => {
+    confirmConfigure: async (ask, signal) => {
       dialog.configureAsked.push(ask);
+      if (dialog.holdMs) {
+        await new Promise((r) => {
+          const timer = setTimeout(r, dialog.holdMs);
+          signal?.addEventListener("abort", () => (clearTimeout(timer), r()));
+        });
+      }
+      dialog.answered?.();
       return dialog.configureAnswer;
     },
     confirmAdd: async (ask, signal) => {
@@ -450,6 +457,21 @@ test("configure: asks in Aya, Cancel keeps the backend; Change saves it", async 
     { id: "athena", backend: "ollama", target: "11435", token: "none" },
   ]);
   assert.equal(registry().machines[0].ollama.port, 11435);
+});
+
+test("the CLI gives up before the user answers Configure: nothing is changed, and the CLI says so", async () => {
+  reset();
+  fake.setMode("athena", "down");
+  assert.equal((await aya("add", "athena")).status, 0);
+  dialog.configureAnswer = true;
+  dialog.holdMs = 5000;
+  const answered = new Promise((r) => (dialog.answered = r));
+  const r = await ayaWith({ AYA_REPLY_TIMEOUT_MS: "1000" }, "configure", "athena", "ollama", "11435");
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /no answer from Aya after 1 s; nothing was changed, and answering Aya's dialog now changes nothing\. Run the configure again/);
+  await answered;
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(registry().machines[0].ollama.port, 11434, "a late yes changes nothing");
 });
 
 test("a registry from a newer Aya is read as an error and never rewritten", async () => {

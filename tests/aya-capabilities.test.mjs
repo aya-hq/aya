@@ -176,3 +176,14 @@ test("capabilities give the order of the team commands, and every command they n
     assert.ok(known.some((k) => k === `${group} ${sub}` || k.startsWith(`${group} ${sub} `)), `aya ${group} ${sub}`);
   }
 });
+
+test("aya teams is aya team: the same request, the same answer", async () => {
+  const run = async (command, ...args) => {
+    const { status, stdout, stderr, seen } = await runAgainstServer([command, ...args], {});
+    return { status, stdout, stderr, requests: seen.map((s) => s.request) };
+  };
+  for (const args of [["new", "a review team"], ["show", "ux-fix", "--json"], ["send", "tester", "hi"], []]) {
+    assert.deepEqual(await run("teams", ...args), await run("team", ...args), args.join(" "));
+  }
+  assert.equal((await run("teams", "new", "a review team")).requests[0].type, "team-guide");
+});
