@@ -12,7 +12,7 @@ const GIT_TICKS_TIMEOUT_MS = 5 * GIT_STATUS_POLL_INTERVAL_MS;
 
 test.use({ seedOptions: { gitRepo: true, gitWorktree: true, split: false } });
 
-test("status bar git follows the active terminal's worktree", async ({ window }) => {
+test("[US-1.1.1 US-1.1.2 US-1.1.4 US-1.2.1 US-1.8.1] status bar git follows the active terminal's worktree", async ({ window }) => {
   const statusbar = window.locator(".aya-statusbar");
   const dirtyBtn = window.locator(".aya-statusbar-button", { hasText: "dirty" });
 
@@ -66,7 +66,7 @@ test("status bar git follows the active terminal's worktree", async ({ window })
 // an agent (or yourself) in the project directory, a worktree gets created, and
 // the console moves into it. The status bar has to follow the console, because
 // the cwd Aya spawned the terminal with says nothing about where it is now.
-test("status bar follows a `cd` into a worktree", async ({ window, seeded }) => {
+test("[US-1.1.3 US-1.7.1] status bar follows a `cd` into a worktree", async ({ window, seeded }) => {
   const statusbar = window.locator(".aya-statusbar");
   await expect(statusbar.locator(".aya-statusbar-item", { hasText: "feature/foo" })).toBeVisible();
 
@@ -99,7 +99,7 @@ test("status bar follows a `cd` into a worktree", async ({ window, seeded }) => 
   await expect(dirtyBtn).toHaveAccessibleName(/2 lines added, 1 removed since the last commit$/);
 });
 
-test("the checkout picker pins a worktree until you follow the terminal again", async ({
+test("[US-1.4.1 US-1.8.1] the checkout picker pins a worktree until you follow the terminal again", async ({
   window,
 }) => {
   const statusbar = window.locator(".aya-statusbar");

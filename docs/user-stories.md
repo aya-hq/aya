@@ -1,0 +1,82 @@
+# User stories
+
+Each story says what a user needs and why. Tests, design docs and pull requests cite stories by ID, so an ID never changes.
+
+## IDs
+
+- A story is `US-<n>`, its sub-stories are `US-<n>.<m>`, and their cases are `US-<n>.<m>.<k>`. Deeper levels follow the same pattern.
+- A new story, sub-story or case takes the next free number at its level. Existing IDs are never renumbered or reused.
+- A case that no longer holds stays in the file, marked "Withdrawn." with the reason, and its tests are removed.
+- A test names the IDs it checks at the start of its title, for example `[US-1.5.2] staged edit`. A pull request lists the IDs it implements or changes, and a design doc lists the stories it serves.
+- `tests/user-stories.test.mjs` checks four things:
+  - IDs are unique and numbered without gaps.
+  - Every cited ID exists.
+  - Every case has a test.
+  - A withdrawn case has no test.
+
+## US-1 Line counts of a worktree's uncommitted changes
+
+As a user who runs agents in several worktrees, I want the status bar to show which checkout the active terminal is in and how many lines its uncommitted changes add and remove, so that I know the size of each agent's work before it is committed, without opening anything.
+
+### US-1.1 The status bar names the checkout the counts belong to
+
+- **US-1.1.1** A terminal in a worktree shows the worktree's folder name.
+- **US-1.1.2** A terminal in the main checkout shows that checkout's folder name too.
+- **US-1.1.3** When the terminal's shell `cd`s into another worktree and back, the bar follows it.
+- **US-1.1.4** Selecting another terminal switches the bar to that terminal's checkout.
+
+### US-1.2 The counts show as a green +N and a red −N next to the changed-file count
+
+- **US-1.2.1** Added lines show as a green `+N` and removed lines as a red `−N`, in the theme's diff colours.
+- **US-1.2.2** A clean checkout shows no counts.
+- **US-1.2.3** A repository with no commit yet shows no counts.
+
+### US-1.3 The counts belong to the checkout itself, measured against its own HEAD
+
+- **US-1.3.1** A worktree counts only its uncommitted changes against its own HEAD, not the commits it already made.
+- **US-1.3.2** The main checkout does not count a worktree's work, and a worktree does not count the main checkout's.
+- **US-1.3.3** A terminal in a subdirectory counts the whole checkout.
+- **US-1.3.4** A detached HEAD still counts.
+
+### US-1.4 The worktree picker shows each worktree's counts
+
+- **US-1.4.1** Each row with changes shows that worktree's own counts.
+- **US-1.4.2** A clean worktree's row shows no counts.
+
+### US-1.5 The counts are what committing everything (`git add -A`) would commit
+
+- **US-1.5.1** An unstaged edit counts.
+- **US-1.5.2** A staged edit counts.
+- **US-1.5.3** A staged file edited again counts both edits against HEAD.
+- **US-1.5.4** A deleted file's lines count as removed.
+- **US-1.5.5** A renamed file counts only its edits.
+- **US-1.5.6** Every line of a new file counts as added, in any folder.
+- **US-1.5.7** A last line without a final newline counts.
+- **US-1.5.8** An empty new file adds nothing.
+- **US-1.5.9** A new binary file adds nothing.
+- **US-1.5.10** A tracked file turned binary counts no lines.
+- **US-1.5.11** A file is binary only if a NUL byte falls in its first 8000 bytes, as in git.
+- **US-1.5.12** Text that is not UTF-8 counts.
+- **US-1.5.13** Ignored files do not count.
+- **US-1.5.14** A symlink adds nothing.
+
+### US-1.6 The counts are exact, whatever the number or size of the files
+
+- **US-1.6.1** Thousands of new files all count exactly, and stay exact as files are removed and edited.
+- **US-1.6.2** A file with tens of thousands of lines counts every line.
+- **US-1.6.3** Past 50 000 new files the count is a lower bound, and the bar marks it as `+N+`.
+
+### US-1.7 The counts keep up with the work
+
+- **US-1.7.1** A change made in the terminal shows in the bar within a few polls.
+- **US-1.7.2** A new file that grows between polls is counted again.
+- **US-1.7.3** A file that could not be read is counted once it can be.
+
+### US-1.8 The counts can be read without colour or sight
+
+- **US-1.8.1** The changed-files button and each picker row include the counts in words in their accessible names.
+- **US-1.8.2** A lower bound is read out as "at least".
+
+### US-1.9 Aya in the browser shows the same counts
+
+- **US-1.9.1** The web bridge returns each checkout's counts, the worktree's included.
