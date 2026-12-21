@@ -19,7 +19,8 @@ test("status bar git follows the active terminal's worktree", async ({ window })
   // shell 1 runs in the project directory: its branch, its 2 dirty files.
   await expect(statusbar.locator(".aya-statusbar-item", { hasText: "feature/foo" })).toBeVisible();
   await expect(dirtyBtn).toContainText("2 dirty");
-  await expect(statusbar.locator(".aya-statusbar-worktree")).toHaveCount(0);
+  // The checkout's folder shows without a click, the main checkout's too.
+  await expect(statusbar.locator(".aya-statusbar-worktree")).toHaveText("⑂ project");
   // Lines against that checkout's HEAD: committed.txt +1 -1, the new added.txt +1.
   const counts = dirtyBtn.getByTestId("line-counts");
   await expect(counts).toHaveAccessibleName("2 lines added, 1 removed");
@@ -60,6 +61,7 @@ test("status bar git follows the active terminal's worktree", async ({ window })
   await sidebarRow(window, "shell 1").click();
   await expect(statusbar.locator(".aya-statusbar-item", { hasText: "feature/foo" })).toBeVisible();
   await expect(popover).toHaveCount(0);
+  await expect(statusbar.locator(".aya-statusbar-worktree")).toHaveText("⑂ project");
   await expect(dirtyBtn).toContainText("2 dirty");
   await expect(counts).toHaveAccessibleName("2 lines added, 1 removed");
 });

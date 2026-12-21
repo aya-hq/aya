@@ -1169,8 +1169,8 @@ function BranchChip({
         fork_right
       </span>
       {branch}
-      {worktreeName && (
-        <span className="aya-statusbar-worktree">⑂ {worktreeName}</span>
+      {directory && (
+        <span className="aya-statusbar-worktree">⑂ {worktreeName ?? checkoutName(directory)}</span>
       )}
       {pinned && (
         <span
