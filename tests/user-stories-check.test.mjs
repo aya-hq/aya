@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { declared, storyProblems } from "./helpers/user-stories.mjs";
+import { declared, rulesFingerprint, storyProblems } from "./helpers/user-stories.mjs";
 
 const STORIES = ["## US-1 Story", "### US-1.1 Sub-story", "- **US-1.1.1** First case.", "- **US-1.1.2** Second case.", ""].join("\n");
 const ref = (stories, id) => `${id}@${declared(stories).find((e) => e.id === id).fingerprint}`;
@@ -70,4 +70,16 @@ test("duplicates, gaps, missing parents and unknown IDs are each caught", () => 
   assert.deepEqual(check({ stories: orphan, files: [titled(["US-1.1.1", "US-1.1.2", "US-1.2.1"], orphan)] }), ["US-1.2.1 has no parent"]);
   const unknown = { path: "tests/a.test.mjs", test: true, text: `test("[${ref(STORIES, "US-1.1.1")} ${ref(STORIES, "US-1.1.2")} US-1.1.7@abcdef] x")` };
   assert.deepEqual(check({ files: [unknown] }), ["tests/a.test.mjs: unknown US-1.1.7"]);
+});
+
+test("a commented-out test title is no test", () => {
+  const files = [titled(["US-1.1.1"]), { path: "tests/a.test.mjs", test: true, text: `// test("[${ref(STORIES, "US-1.1.2")}] gone")\n/* test("[${ref(STORIES, "US-1.1.2")}] gone too") */` }];
+  assert.deepEqual(check({ files }), ["US-1.1.2 has no test"]);
+});
+
+test("the rules fingerprint covers the Rules section only", () => {
+  const doc = (rules, story = STORIES) => `# User stories\n\n## Rules\n\n${rules}\n\n${story}`;
+  assert.match(rulesFingerprint(doc("- One rule.")), /^[0-9a-f]{6}$/);
+  assert.notEqual(rulesFingerprint(doc("- One rule.")), rulesFingerprint(doc("- One rule, changed.")));
+  assert.equal(rulesFingerprint(doc("- One rule.")), rulesFingerprint(doc("- One rule.", STORIES.replace("First case.", "Other."))));
 });

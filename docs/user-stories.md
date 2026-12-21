@@ -4,13 +4,15 @@ Each story says what a user needs and why. Tests, design docs and pull requests 
 
 ## Rules
 
-This section is the only definition of these rules. Other files point here and do not restate them. `tests/user-stories.test.mjs` enforces every rule below except the one about meaning, which is left to review.
+This section is the only definition of these rules. Other files point here and do not restate them. `tests/user-stories.test.mjs` enforces every rule below except two that need judgement, what an ID means and whether its tests prove it, which are left to review.
 
 - A story is `US-<n>`, its sub-stories are `US-<n>.<m>`, and their cases are `US-<n>.<m>.<k>`. Deeper levels follow the same pattern. Each ID has its parent.
 - A new story, sub-story or case takes the next free number at its level. Existing IDs are never renumbered, reused or removed, so siblings are numbered without gaps, and an ID declared on `origin/main` is still declared. The check against `origin/main` runs only where `origin/main` is fetched, not in the shallow CI checkout.
 - A case that no longer holds stays in the file, its text starting with "Withdrawn." and the reason, and it has no test.
 - Never change what an existing ID means. To narrow a case, add sub-cases or a new sibling case. A case keeps its own test when it gets sub-cases.
-- Every case has a test. A test cites each case it checks as `ID@fingerprint`, in brackets at the start of its title, for example `[US-1.5.2@1a2b3c] staged edit`. The fingerprint is the first six hex digits of the sha256 of the case's text. Only that bracketed list counts as a test; a comment naming an ID does not. When a case's text changes, its fingerprint changes, so every test citing the old text fails the check until someone confirms the test still proves the new text and updates the fingerprint. `npm run stories` prints every ID with its current fingerprint and text.
+- Every case has a test. A test cites each case it checks as `ID@fingerprint`, in brackets at the start of its title, for example `[US-1.5.2@1a2b3c] staged edit`. The fingerprint is the first six hex digits of the sha256 of the case's text. Only that bracketed list counts as a test; a comment naming an ID does not. When a case's text changes, its fingerprint changes, so every test citing the old text fails the check until someone confirms the test still proves the new text and updates the fingerprint.
+- The tests citing a case must together prove its whole text; a test that proves only part of a case still cites it. The check cannot judge this, so a reviewer does: `npm run stories` prints this section verbatim and then every case with the test titles citing it.
+- This section's fingerprint is `RULES_FINGERPRINT` in `tests/helpers/user-stories.mjs`, and the check's results carry it in their titles. When this section changes, the check fails until someone reviews the helper and its tests against the new text and updates the constant.
 - Every ID cited in tests, e2e specs and docs, and every ID written in this file, is declared here. A pull request lists the IDs it implements or changes, and a design doc lists the stories it serves.
 
 ## US-1 Line counts of a worktree's uncommitted changes
@@ -58,7 +60,7 @@ As a user who runs agents in several worktrees, I want the status bar to show wh
 - **US-1.5.11** Without a `.gitattributes` rule, a file is binary only if a NUL byte falls in its first 8000 bytes, as in git.
 - **US-1.5.12** Text that is not UTF-8 counts.
 - **US-1.5.13** Ignored files do not count.
-- **US-1.5.14** Withdrawn. A symlink does not add nothing: git counts its target path as one line (US-1.5.16).
+- **US-1.5.14** Withdrawn. It said a symlink adds nothing, but git counts a symlink's target path as one line (US-1.5.16).
 - **US-1.5.15** A file that `.gitattributes` marks as binary or `-diff` counts no lines, as in git.
 - **US-1.5.16** A symlink counts as one line, its target path, as in git.
 - **US-1.5.17** Counting changes nothing in the checkout: the real index stays as it was.

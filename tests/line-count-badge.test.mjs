@@ -16,6 +16,6 @@ test("[US-1.2.1@7fd6da US-1.8.1@8fdd46] the badge shows +N and −N and reads th
   assert.equal(lineCountText({ added: 1, removed: 1 }), "1 line added, 1 removed since the last commit");
 });
 
-test("[US-1.2.2@8f5d26] no badge while the count is unknown", () => {
+test("[US-1.2.2@8f5d26 US-1.2.3@7df3ce US-1.7.4@6efdfb] no badge while the count is unknown", () => {
   assert.equal(render(undefined), "");
 });

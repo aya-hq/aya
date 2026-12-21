@@ -54,7 +54,7 @@ const CASES = [
   ["[US-1.5.7@e5635d] line counts: untracked file without a final newline", async (d) => writeFile(path.join(d, "n.txt"), "one\ntwo"), { added: 2, removed: 0 }],
   ["[US-1.5.8@328b28] line counts: empty untracked file adds nothing", async (d) => writeFile(path.join(d, "empty.txt"), ""), { added: 0, removed: 0 }],
   ["[US-1.5.9@d848b2] line counts: untracked binary adds nothing", async (d) => writeFile(path.join(d, "x.bin"), Buffer.from([0, 1, 2, 10, 0])), { added: 0, removed: 0 }],
-  ["[US-1.6.2@f135bc] line counts: large untracked file counts every line, across read chunks", async (d) => writeFile(path.join(d, "big.txt"), lines(30000, "line-")), { added: 30000, removed: 0 }],
+  ["[US-1.6.2@f135bc] line counts: a 30 000-line untracked file counts every line", async (d) => writeFile(path.join(d, "big.txt"), lines(30000, "line-")), { added: 30000, removed: 0 }],
   ["[US-1.5.12@67cf21] line counts: untracked text that is not UTF-8 counts, as in git", async (d) => writeFile(path.join(d, "latin1.txt"), Buffer.from([0xe9, 0x0a, 0xe8, 0x0a])), { added: 2, removed: 0 }],
   ["[US-1.5.11@924ebf] line counts: a NUL past git's 8000-byte probe leaves a file text", async (d) => writeFile(path.join(d, "late-nul.txt"), Buffer.concat([Buffer.from(`${"a".repeat(8000)}\n`), Buffer.from([0, 0x0a])])), { added: 2, removed: 0 }],
   ["[US-1.5.13@6e0406] line counts: ignored file is not counted, the edit beside it is", async (d) => {
@@ -169,7 +169,7 @@ test("[US-1.3.1@cc492b US-1.3.2@402e46 US-1.4.1@25787c US-1.4.2@8e5f4c] line cou
   }
 });
 
-test("[US-1.6.1@b6c700] line counts: hundreds of new files all count, exactly", async () => {
+test("[US-1.6.1@b6c700] line counts: 5001 new files all count, exactly", async () => {
   const dir = await seeded();
   try {
     await mkdir(path.join(dir, "gen"));
