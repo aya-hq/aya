@@ -7,12 +7,13 @@ Each story says what a user needs and why. Tests, design docs and pull requests 
 - A story is `US-<n>`, its sub-stories are `US-<n>.<m>`, and their cases are `US-<n>.<m>.<k>`. Deeper levels follow the same pattern.
 - A new story, sub-story or case takes the next free number at its level. Existing IDs are never renumbered or reused.
 - A case that no longer holds stays in the file, marked "Withdrawn." with the reason, and its tests are removed.
-- A test names the IDs it checks at the start of its title, for example `[US-1.5.2] staged edit`. A pull request lists the IDs it implements or changes, and a design doc lists the stories it serves.
+- A test names the IDs it checks in brackets at the start of its title, for example `[US-1.5.2] staged edit`. Only that bracketed list counts; a comment naming an ID does not.
+- A case keeps its test when it gets sub-cases. To narrow a case, add sub-cases or a new sibling case; never change what an existing ID means. A pull request lists the IDs it implements or changes, and a design doc lists the stories it serves.
 - `tests/user-stories.test.mjs` checks four things:
-  - IDs are unique and numbered without gaps.
-  - Every cited ID exists.
-  - Every case has a test.
-  - A withdrawn case has no test.
+  - IDs are unique, numbered without gaps, and each has its parent.
+  - Every ID cited in tests, e2e specs and docs exists, and so does every ID written in this file.
+  - Every case has a test, and a withdrawn case has none.
+  - No ID declared on `origin/main` is gone. This runs only where `origin/main` is fetched, not in the shallow CI checkout.
 
 ## US-1 Line counts of a worktree's uncommitted changes
 
@@ -24,6 +25,7 @@ As a user who runs agents in several worktrees, I want the status bar to show wh
 - **US-1.1.2** A terminal in the main checkout shows that checkout's folder name too.
 - **US-1.1.3** When the terminal's shell `cd`s into another worktree and back, the bar follows it.
 - **US-1.1.4** Selecting another terminal switches the bar to that terminal's checkout.
+- **US-1.1.5** Picking a checkout in the worktree picker pins the bar to it until "Follow terminal" is chosen.
 
 ### US-1.2 The counts show as a green +N and a red −N next to the changed-file count
 
@@ -49,33 +51,37 @@ As a user who runs agents in several worktrees, I want the status bar to show wh
 - **US-1.5.2** A staged edit counts.
 - **US-1.5.3** A staged file edited again counts both edits against HEAD.
 - **US-1.5.4** A deleted file's lines count as removed.
-- **US-1.5.5** A renamed file counts only its edits.
+- **US-1.5.5** A moved or renamed file counts only its edits, staged or not.
 - **US-1.5.6** Every line of a new file counts as added, in any folder.
 - **US-1.5.7** A last line without a final newline counts.
 - **US-1.5.8** An empty new file adds nothing.
 - **US-1.5.9** A new binary file adds nothing.
 - **US-1.5.10** A tracked file turned binary counts no lines.
-- **US-1.5.11** A file is binary only if a NUL byte falls in its first 8000 bytes, as in git.
+- **US-1.5.11** Without a `.gitattributes` rule, a file is binary only if a NUL byte falls in its first 8000 bytes, as in git.
 - **US-1.5.12** Text that is not UTF-8 counts.
 - **US-1.5.13** Ignored files do not count.
-- **US-1.5.14** A symlink adds nothing.
+- **US-1.5.14** Withdrawn. A symlink does not add nothing: git counts its target path as one line (US-1.5.16).
+- **US-1.5.15** A file that `.gitattributes` marks as binary or `-diff` counts no lines, as in git.
+- **US-1.5.16** A symlink counts as one line, its target path, as in git.
+- **US-1.5.17** Counting changes nothing in the checkout: the real index stays as it was.
 
 ### US-1.6 The counts are exact, whatever the number or size of the files
 
 - **US-1.6.1** Thousands of new files all count exactly, and stay exact as files are removed and edited.
 - **US-1.6.2** A file with tens of thousands of lines counts every line.
-- **US-1.6.3** Past 50 000 new files the count is a lower bound, and the bar marks it as `+N+`.
+- **US-1.6.3** Withdrawn. Git now counts every file, so there is no bound and no lower bound to mark.
 
 ### US-1.7 The counts keep up with the work
 
 - **US-1.7.1** A change made in the terminal shows in the bar within a few polls.
 - **US-1.7.2** A new file that grows between polls is counted again.
 - **US-1.7.3** A file that could not be read is counted once it can be.
+- **US-1.7.4** While a changed file cannot be read, the bar shows no counts rather than a wrong number.
 
 ### US-1.8 The counts can be read without colour or sight
 
 - **US-1.8.1** The changed-files button and each picker row include the counts in words in their accessible names.
-- **US-1.8.2** A lower bound is read out as "at least".
+- **US-1.8.2** Withdrawn. There is no lower bound any more (US-1.6.3).
 
 ### US-1.9 Aya in the browser shows the same counts
 

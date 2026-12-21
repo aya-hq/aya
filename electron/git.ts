@@ -9,7 +9,8 @@ import { isUtf8 } from "node:buffer";
 import { exec,execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import { type FileHandle,lstat,mkdir,open,realpath } from "node:fs/promises";
+import { copyFile,lstat,mkdir,mkdtemp,open,realpath,rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { promisify } from "node:util";
 import type { LineCounts,ProjectGitInfo,Worktree,WorktreeStatus } from "./types";
@@ -121,72 +122,23 @@ export function parseNumstat(stdout: string): LineCounts {
   return { added, removed };
 }
 
-/** New files counted per poll at most: a safety bound for an unignored tree of generated files, far above a real
- *  change; past it the count is marked partial. */
-const UNTRACKED_COUNTED_MAX_FILES = 50_000;
-/** Git's binary test: a NUL byte in a file's first 8000 bytes. */
-const BINARY_PROBE_BYTES = 8000;
-const LINE_COUNT_CHUNK_BYTES = 64 * 1024;
-/** Per checkout, the lines of each new file already counted and the file identity they were counted for. Each poll keeps
- *  only the files it listed, so the cache never outgrows the checkout. */
-const untrackedLineCache = new Map<string, Map<string, { stamp: string; lines: number }>>();
-
-/** Lines in a new file as git counts them: none for a binary file, else its newlines plus an unterminated last line;
- *  null when it could not be read. Read in chunks, whatever its size. */
-async function countFileLines(fullPath: string, stat: FileStat): Promise<number | null> {
-  let handle: FileHandle | null = null;
-  try {
-    handle = await openRegularFile(fullPath, stat);
-    if (!handle) return null;
-    const chunk = Buffer.alloc(LINE_COUNT_CHUNK_BYTES);
-    let lines = 0;
-    let offset = 0;
-    let last = 0x0a;
-    for (;;) {
-      const { bytesRead } = await handle.read(chunk, 0, chunk.length, offset);
-      if (bytesRead <= 0) break;
-      const bytes = chunk.subarray(0, bytesRead);
-      if (offset < BINARY_PROBE_BYTES && bytes.subarray(0, BINARY_PROBE_BYTES - offset).includes(0)) return 0;
-      for (let at = bytes.indexOf(0x0a); at !== -1; at = bytes.indexOf(0x0a, at + 1)) lines += 1;
-      last = bytes[bytesRead - 1];
-      offset += bytesRead;
-    }
-    return last === 0x0a ? lines : lines + 1;
-  } catch {
-    return null;
-  } finally {
-    await handle?.close().catch(() => {});
-  }
-}
-
-/** A new file's lines, from the cache while the file is unchanged. Symlinks and other non-regular files count none; a
- *  file that could not be read counts none this poll and is read again on the next. */
-async function untrackedLines(fullPath: string, known: Map<string, { stamp: string; lines: number }> | undefined, seen: Map<string, { stamp: string; lines: number }>): Promise<number> {
-  const stat = await lstat(fullPath).catch(() => null);
-  if (!stat?.isFile() || stat.size === 0) return 0;
-  const stamp = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}`;
-  const cached = known?.get(fullPath);
-  const lines = cached?.stamp === stamp ? cached.lines : await countFileLines(fullPath, stat);
-  if (lines === null) return 0;
-  seen.set(fullPath, { stamp, lines });
-  return lines;
-}
-
-/** Lines added and removed in the whole checkout against HEAD, staged or not, with every new file's lines added, as
- *  `git add -A && git diff --cached --numstat HEAD` would count them. Git runs one process at a time, so a worktree refresh keeps its bound on
- *  simultaneous Git processes; ":/" lists untracked files of the whole checkout, as diff reports it, from any
- *  subdirectory. */
+/** Lines added and removed in the whole checkout against HEAD, exactly as `git add -A && git diff --cached --numstat -M
+ *  HEAD` would count them, without touching the real index: a copy of it marks every new file intent-to-add, which
+ *  writes no file content to the repository, so git itself counts new files, moves, attributes and binaries. It fails
+ *  while a changed file cannot be read, as `git add -A` would. Git runs one process at a time, so a worktree refresh
+ *  keeps its bound on simultaneous Git processes. */
 async function readLineCounts(directory: string): Promise<LineCounts> {
-  const { stdout: numstat } = await execFileAsync("git", [NO_LOCKS, "diff", "--no-ext-diff", "--numstat", "HEAD", "--"], { cwd: directory, ...DIFF_OPTS });
-  const { stdout: others } = await execFileAsync("git", [NO_LOCKS, "ls-files", "--others", "--exclude-standard", "-z", "--", ":/"], { cwd: directory, ...DIFF_OPTS });
-  const tracked = parseNumstat(numstat);
-  const listed = others.split("\0").filter(Boolean);
-  const known = untrackedLineCache.get(directory);
-  const seen = new Map<string, { stamp: string; lines: number }>();
-  const counts = await mapConcurrent(listed.slice(0, UNTRACKED_COUNTED_MAX_FILES), 8, file => untrackedLines(path.join(directory, file), known, seen));
-  untrackedLineCache.set(directory, seen);
-  const added = tracked.added + counts.reduce((sum, n) => sum + n, 0);
-  return { added, removed: tracked.removed, ...(listed.length > UNTRACKED_COUNTED_MAX_FILES && { partial: true as const }) };
+  const { stdout: index } = await execFileAsync("git", ["rev-parse", "--git-path", "index"], { cwd: directory, ...OPTS });
+  const scratch = await mkdtemp(path.join(tmpdir(), "aya-lines-"));
+  try {
+    const env = { ...GIT_ENV, GIT_INDEX_FILE: path.join(scratch, "index") };
+    await copyFile(path.resolve(directory, index.trim()), env.GIT_INDEX_FILE);
+    await execFileAsync("git", ["add", "--intent-to-add", "--", ":/"], { cwd: directory, ...DIFF_OPTS, env });
+    const { stdout } = await execFileAsync("git", [NO_LOCKS, "diff", "--no-ext-diff", "--numstat", "-M", "HEAD", "--"], { cwd: directory, ...DIFF_OPTS, env });
+    return parseNumstat(stdout);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 }
 
 /** A checkout's branch for a terminal's label: the branch, or the short SHA of a detached HEAD, the repository's
@@ -757,27 +709,6 @@ function utf8Prefix(text: string, maxBytes: number): string {
   return bytes.subarray(0, end).toString("utf8");
 }
 
-type FileStat = Awaited<ReturnType<typeof lstat>>;
-
-/** Opens a regular file read-only without following a symlink; null when it is none, or is no longer the file `before`
- *  described (lstat and the inode check refuse a symlink that appears between listing and opening). */
-async function openRegularFile(fullPath: string, before: FileStat): Promise<FileHandle | null> {
-  if (before.isSymbolicLink() || !before.isFile()) return null;
-  const handle = await open(fullPath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
-  const [opened, current] = await Promise.all([handle.stat(), lstat(fullPath)]).catch(async (error) => {
-    await handle.close().catch(() => {});
-    throw error;
-  });
-  if (
-    current.isSymbolicLink() || !current.isFile() || !opened.isFile() ||
-    opened.dev !== before.dev || opened.ino !== before.ino || current.dev !== before.dev || current.ino !== before.ino
-  ) {
-    await handle.close().catch(() => {});
-    return null;
-  }
-  return handle;
-}
-
 /** Read only a bounded head from a regular untracked file. lstat and the inode
  * check prevent following a symlink that appears between status and open. */
 async function untrackedFileDiff(
@@ -799,10 +730,28 @@ async function untrackedFileDiff(
     );
   }
 
-  let handle: FileHandle | null = null;
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
   try {
-    handle = await openRegularFile(fullPath, before);
-    if (!handle) return null;
+    handle = await open(
+      fullPath,
+      fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK,
+    );
+    const [opened, current] = await Promise.all([handle.stat(), lstat(fullPath)]);
+    if (
+      current.isSymbolicLink() ||
+      !current.isFile() ||
+      !opened.isFile() ||
+      opened.dev !== before.dev ||
+      opened.ino !== before.ino ||
+      current.dev !== before.dev ||
+      current.ino !== before.ino
+    ) return null;
+    if (opened.size > UNTRACKED_FILE_HEAD_MAX_BYTES) {
+      return syntheticUntrackedPlaceholder(
+        file,
+        `Large untracked file omitted (over ${UNTRACKED_FILE_HEAD_MAX_BYTES / 1024} KiB).`,
+      );
+    }
 
     const head = Buffer.alloc(UNTRACKED_FILE_HEAD_MAX_BYTES + 1);
     let bytesRead = 0;

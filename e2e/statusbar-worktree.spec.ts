@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { test, expect } from "./fixtures";
 import { sidebarRow } from "./helpers/sidebar";
 import { GIT_STATUS_POLL_INTERVAL_MS } from "../src/ui-timing";
@@ -99,8 +100,9 @@ test("[US-1.1.3 US-1.7.1] status bar follows a `cd` into a worktree", async ({ w
   await expect(dirtyBtn).toHaveAccessibleName(/2 lines added, 1 removed since the last commit$/);
 });
 
-test("[US-1.4.1 US-1.8.1] the checkout picker pins a worktree until you follow the terminal again", async ({
+test("[US-1.1.5 US-1.4.1 US-1.4.2 US-1.8.1] the checkout picker pins a worktree until you follow the terminal again", async ({
   window,
+  seeded,
 }) => {
   const statusbar = window.locator(".aya-statusbar");
   const picker = window.locator('[data-testid="checkout-picker"]');
@@ -130,4 +132,10 @@ test("[US-1.4.1 US-1.8.1] the checkout picker pins a worktree until you follow t
   await picker.click();
   await window.locator(".aya-statusbar-popover-action", { hasText: "Follow terminal" }).click();
   await expect(picker).toContainText("feature/foo");
+
+  execFileSync("git", ["-C", seeded.worktreeDir!, "checkout", "--", "committed.txt"]);
+  await picker.click();
+  const cleanRow = rows.filter({ hasText: "wt-bar" });
+  await expect(cleanRow).toContainText("clean", { timeout: GIT_TICKS_TIMEOUT_MS });
+  await expect(cleanRow.getByTestId("line-counts")).toHaveCount(0);
 });

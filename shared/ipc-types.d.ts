@@ -262,9 +262,8 @@ export interface BoardSnapshot {
 
 export interface CheckoutBranch { branch: string | null; detached: string | null; defaultBranch: string | null; worktree: boolean }
 
-/** Lines a checkout adds and removes against HEAD (untracked text files count as added); `partial` when some
- *  untracked files were not counted, so `added` is a lower bound. */
-export interface LineCounts { added: number; removed: number; partial?: true }
+/** Lines a checkout adds and removes against HEAD, as committing everything (`git add -A`) would. */
+export interface LineCounts { added: number; removed: number }
 
 export interface ProjectGitInfo {
   branch: string | null;
