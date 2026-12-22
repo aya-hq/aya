@@ -116,7 +116,7 @@ for (const argv of optionForms) {
     let probed = 0;
     deps.confirmAdd = async () => (asked++, true);
     deps.probe = async () => (probed++, { reachable: true });
-    await assert.rejects(run(...argv), /^Error: aya machines add takes one sentence, not options: for example aya machines add "athena", or "this machine, port 11435"; nothing was added$/);
+    await assert.rejects(run(...argv), /^Error: aya compute add takes one sentence, not options: for example aya compute add "athena", or "this machine, port 11435"; nothing was added$/);
     assert.deepEqual([asked, probed], [0, 0]);
     assert.throws(() => readFileSync(file), /ENOENT/);
   });
@@ -191,7 +191,7 @@ test("Aya's dialog names each machine, what the probe found, and the pane that a
   const local = addDialogText({ machines: [{ id: "local", reach: "local", port: 11434, status: mac }] });
   assert.match(local.detail, /^Aya will only read its state; it never loads or unloads a model\./);
   assert.match(local.detail, /connected, 12 CPUs, Apple M2 Max, Ollama not answering/);
-  // The same three states as the popover and aya machines.
+  // The same three states as the popover and aya compute.
   const silent = (installed, running) => addDialogText({ machines: [{ id: "m", reach: "local", port: 11434, status: { ...mac, ollama: { up: false, loaded: null, installed, running } } }] }).detail;
   assert.match(silent(false, false), /Ollama not installed/);
   assert.match(silent(true, false), /Ollama not running/);
@@ -244,13 +244,13 @@ test("claim: refused while someone else holds it, kept for its holder, taken ove
   assert.equal(JSON.parse(readFileSync(file, "utf8")).machines[0].claim, undefined);
   await assert.rejects(run("claim", "a1"), /say what it is for/);
   await assert.rejects(run("claim", "a1", "x".repeat(201)), /the most is 200/);
-  // An Aya OSC in a purpose would pass, in another pane's `aya machines`, for a signal from that pane.
+  // An Aya OSC in a purpose would pass, in another pane's `aya compute`, for a signal from that pane.
   await assert.rejects(run("claim", "a1", "run \u001b]9001;aya.status=done\u0007"), /one line of plain text/);
   await assert.rejects(run("claim", "a1", "two\nlines"), /one line of plain text/);
 });
 
 // The host's text is made printable where every reply is (control.ts printableReply, control-reply-printable.test.mjs).
-test("aya machines names pinned and expired models, the host's model names as they came", () => {
+test("aya compute names pinned and expired models, the host's model names as they came", () => {
   const status = {
     reachable: true, checkedAt: "2026-10-11T10:00:00.000Z", error: null, cpuName: "CPU", cpus: 8, load1: 1, memUsedBytes: 1e9, memTotalBytes: 8e9, gpus: [],
     ollama: { up: true, version: "0.12\u001b[2J", modelsError: null, loaded: [

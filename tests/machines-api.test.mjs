@@ -277,7 +277,7 @@ test("CLI reads the token from stdin, never argv or replies; public JSON stays r
   const stop = startControlServerOn(socket, { getWindow: () => null, openProject: () => {}, machines: deps, onRequest: (request) => observed.push(request) });
   t.after(stop);
   const cli = (args, input = "") => new Promise((resolveResult, reject) => {
-    const child = spawn(resolve("bin/aya"), ["machines", ...args], { env: { ...process.env, AYA_SOCKET: socket } });
+    const child = spawn(resolve("bin/aya"), ["compute", ...args], { env: { ...process.env, AYA_SOCKET: socket } });
     assert.ok(!child.spawnargs.join(" ").includes(TOKEN));
     let stdout = "", stderr = "";
     child.stdout.on("data", (c) => stdout += c); child.stderr.on("data", (c) => stderr += c);

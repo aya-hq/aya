@@ -11,6 +11,9 @@ import { envWithoutAya } from "./helpers/env.mjs";
 
 const { startControlServerOn } = await import("../dist-electron/control.js");
 const { AYA_CAPABILITIES } = await import("../dist-electron/capabilities.js");
+const { TEAM_MESSAGE_MAX_CHARS } = await import("../dist-electron/control-protocol.js");
+const { TEAM_SENDS_PER_MINUTE } = await import("../dist-electron/team-control.js");
+const { DEFAULT_OLLAMA_PORT, PURPOSE_MAX_CHARS } = await import("../dist-electron/machines.js");
 
 const cli = resolve("bin/aya");
 
@@ -129,4 +132,66 @@ test("aya help and aya capabilities list exactly the same commands", () => {
     [...commands].sort(),
     AYA_CAPABILITIES.map((c) => c.usage).sort(),
   );
+});
+
+/** Everything an agent reads about one command. */
+const told = (command) => {
+  const c = AYA_CAPABILITIES.find((x) => x.command === command);
+  assert.ok(c, command);
+  return [c.summary, ...(c.notes ?? [])].join(" ");
+};
+
+// [command, what an agent gets wrong without it, the words that tell it]
+const TOLD = [
+  ["compute", "what the command covers", /user's machines \(Compute\).*Ollama.*OpenAI-compatible/],
+  ["compute configure ollama", "no port resets the port", new RegExp(`Without a port it sets ${DEFAULT_OLLAMA_PORT}`)],
+  ["compute configure openai-compatible", "what happens to the token without a flag", /same URL.*--clear-token/],
+  ["compute remove", "the API token goes too", /saved API token/],
+  ["compute claim", "the longest purpose", new RegExp(`one line, at most ${PURPOSE_MAX_CHARS} characters`)],
+  ["compute release", "it clears anyone's claim", /whoever holds it.*only your own/],
+  ["team send", "which failed sends must not be repeated", /error that names a message number.*do not send it again/],
+  ["team send", "a kept message needs a pane to be typed", /kept for aya team inbox.*once the role has a free pane/],
+  ["team send", "which refusals keep nothing", /Any other error kept nothing: .*paused.*limit.*send-to/],
+  ["team send", "the longest message", new RegExp(`${TEAM_MESSAGE_MAX_CHARS} characters`)],
+  ["team send", "the rate limit", new RegExp(`${TEAM_SENDS_PER_MINUTE} messages a minute`)],
+  ["team inbox", "messages are printed once", /marks them read.*once/],
+  ["team save", "where the file goes and what is next", /\.aya\/teams\/<team>\.md.*without a pane/],
+  ["team start", "the longest task", new RegExp(`${TEAM_MESSAGE_MAX_CHARS} characters`)],
+  ["presets", "whether a role's pane reaches Aya", /reaches Aya/],
+];
+for (const [command, what, words] of TOLD) {
+  test(`capabilities tell an agent, for ${command}: ${what}`, () => assert.match(told(command), words));
+}
+
+test("capabilities give the order of the team commands, and every command they name exists", async () => {
+  const { stdout } = await runAgainstServer(["capabilities"], {});
+  const { conventions, commands } = JSON.parse(stdout);
+  const flow = conventions.find((c) => c.startsWith("To set up a team"));
+  assert.ok(flow, "a convention gives the order");
+  const at = ["team new", "team save", "presets", "team open", "team start"].map((c) => flow.indexOf(`aya ${c}`));
+  assert.ok(at.every((i) => i >= 0), String(at));
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
+  const known = commands.map((c) => c.command);
+  const text = JSON.stringify([conventions, commands.map((c) => [c.summary, c.notes ?? []])]);
+  for (const [, group, sub] of text.matchAll(/\baya (team|pane) ([a-z]+)/g)) {
+    assert.ok(known.some((k) => k === `${group} ${sub}` || k.startsWith(`${group} ${sub} `)), `aya ${group} ${sub}`);
+  }
+});
+
+test("aya compute and aya machines both send the request type machines, which an Aya of another version knows", async () => {
+  for (const command of ["compute", "machines"]) {
+    const { seen } = await runAgainstServer([command, "hosts", "--json"], {});
+    assert.deepEqual(seen.map((s) => [s.request.type, s.request.argv]), [["machines", ["hosts", "--json"]]], command);
+  }
+});
+
+test("aya teams is aya team: the same request, the same answer", async () => {
+  const run = async (command, ...args) => {
+    const { status, stdout, stderr, seen } = await runAgainstServer([command, ...args], {});
+    return { status, stdout, stderr, requests: seen.map((s) => s.request) };
+  };
+  for (const args of [["new", "a review team"], ["show", "ux-fix", "--json"], ["send", "tester", "hi"], []]) {
+    assert.deepEqual(await run("teams", ...args), await run("team", ...args), args.join(" "));
+  }
+  assert.equal((await run("teams", "new", "a review team")).requests[0].type, "team-guide");
 });

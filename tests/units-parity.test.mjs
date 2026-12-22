@@ -1,4 +1,4 @@
-// One size standard for all of Aya: electron/units.ts (aya machines) and src/units.ts (the machines popover) are the
+// One size standard for all of Aya: electron/units.ts (aya compute) and src/units.ts (the Compute popover) are the
 // same file, since electron/ never imports from src/. Absolute values too: both copies changed the same wrong way
 // would still agree with each other.
 

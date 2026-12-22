@@ -212,9 +212,12 @@ export function TeamsModal({ project, intelligence, waiting, terminals = {}, onC
           </div>
         ) : (
           <>
-            <div className="aya-modal-title">Teams · {project.name}</div>
+            <div className="aya-modal-title aya-teams-title">
+              <span className="aya-teams-title-icon" aria-hidden="true">groups</span>
+              {project.name}
+            </div>
             <div className="aya-modal-hint">
-              Defined by the project. Which pane plays which role stays on this machine.
+              Team files are in .aya/teams in the project folder. Which pane plays which role is saved only on this computer.
             </div>
             <ErrorLine error={listError.slug === project.slug ? listError.error : null} />
             {/* Only the cards scroll: the title and the buttons stay on screen. */}
