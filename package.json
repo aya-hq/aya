@@ -29,7 +29,6 @@
     "build": "npm run build:renderer && npm run build:electron",
     "test": "npm run typecheck:renderer && npm run build:electron && npm run build:test-src && node --import ./tests/helpers/preload-guard.mjs scripts/run-tests.cjs",
     "test:coverage": "npm run typecheck:renderer && npm run build:electron && npm run build:test-src && node --import ./tests/helpers/preload-guard.mjs scripts/run-tests.cjs --experimental-test-coverage --test-coverage-include=\"dist-electron/**/*.js\" --test-coverage-include=\"dist-test/**/*.js\"",
-    "stories": "node tests/helpers/user-stories.mjs",
     "test:file": "node --import ./tests/helpers/preload-guard.mjs --test",
     "test:e2e": "npm run build && npm run build:test-src && playwright test",
     "test:e2e:headed": "npm run build && npm run build:test-src && playwright test --headed",

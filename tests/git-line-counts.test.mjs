@@ -34,49 +34,49 @@ async function seeded() {
 }
 
 const CASES = [
-  ["[US-1.2.2@8f5d26] line counts: clean checkout: no count", async () => {}, undefined],
-  ["[US-1.5.1@51c985] line counts: unstaged edit", async (d) => writeFile(path.join(d, "a.txt"), "l0\nX\nl2\nY\n"), { added: 2, removed: 1 }],
-  ["[US-1.5.2@de0573] line counts: staged edit", async (d) => { await writeFile(path.join(d, "a.txt"), "l0\nl1\nl2\nnew\n"); await git(d, "add", "a.txt"); }, { added: 1, removed: 0 }],
-  ["[US-1.5.3@543c5f] line counts: staged then edited again: both against HEAD", async (d) => {
+  ["[US-1.2.2] line counts: clean checkout: no count", async () => {}, undefined],
+  ["[US-1.5.1] line counts: unstaged edit", async (d) => writeFile(path.join(d, "a.txt"), "l0\nX\nl2\nY\n"), { added: 2, removed: 1 }],
+  ["[US-1.5.2] line counts: staged edit", async (d) => { await writeFile(path.join(d, "a.txt"), "l0\nl1\nl2\nnew\n"); await git(d, "add", "a.txt"); }, { added: 1, removed: 0 }],
+  ["[US-1.5.3] line counts: staged then edited again: both against HEAD", async (d) => {
     await writeFile(path.join(d, "a.txt"), "l0\nl1\nl2\nnew\n"); await git(d, "add", "a.txt");
     await writeFile(path.join(d, "a.txt"), "l0\nl2\nnew\nnewer\n");
   }, { added: 2, removed: 1 }],
-  ["[US-1.5.4@38bd47] line counts: deleted file: its lines are removed", async (d) => unlink(path.join(d, "b.txt")), { added: 0, removed: 4 }],
-  ["[US-1.5.5@12c17c] line counts: staged rename with one edit counts the edit only", async (d) => {
+  ["[US-1.5.4] line counts: deleted file: its lines are removed", async (d) => unlink(path.join(d, "b.txt")), { added: 0, removed: 4 }],
+  ["[US-1.5.5] line counts: staged rename with one edit counts the edit only", async (d) => {
     await rename(path.join(d, "b.txt"), path.join(d, "c.txt"));
     await writeFile(path.join(d, "c.txt"), "l0\nl1\nl2\nl3\nl4\n");
     await git(d, "add", "-A");
   }, { added: 1, removed: 0 }],
-  ["[US-1.5.6@73401c] line counts: untracked file in a new folder counts as added", async (d) => {
+  ["[US-1.5.6] line counts: untracked file in a new folder counts as added", async (d) => {
     await mkdir(path.join(d, "src", "deep"), { recursive: true });
     await writeFile(path.join(d, "src", "deep", "new.ts"), lines(5));
   }, { added: 5, removed: 0 }],
-  ["[US-1.5.7@e5635d] line counts: untracked file without a final newline", async (d) => writeFile(path.join(d, "n.txt"), "one\ntwo"), { added: 2, removed: 0 }],
-  ["[US-1.5.8@328b28] line counts: empty untracked file adds nothing", async (d) => writeFile(path.join(d, "empty.txt"), ""), { added: 0, removed: 0 }],
-  ["[US-1.5.9@d848b2] line counts: untracked binary adds nothing", async (d) => writeFile(path.join(d, "x.bin"), Buffer.from([0, 1, 2, 10, 0])), { added: 0, removed: 0 }],
-  ["[US-1.6.2@f135bc] line counts: a 30 000-line untracked file counts every line", async (d) => writeFile(path.join(d, "big.txt"), lines(30000, "line-")), { added: 30000, removed: 0 }],
-  ["[US-1.5.12@67cf21] line counts: untracked text that is not UTF-8 counts, as in git", async (d) => writeFile(path.join(d, "latin1.txt"), Buffer.from([0xe9, 0x0a, 0xe8, 0x0a])), { added: 2, removed: 0 }],
-  ["[US-1.5.11@924ebf] line counts: a NUL past git's 8000-byte probe leaves a file text", async (d) => writeFile(path.join(d, "late-nul.txt"), Buffer.concat([Buffer.from(`${"a".repeat(8000)}\n`), Buffer.from([0, 0x0a])])), { added: 2, removed: 0 }],
-  ["[US-1.5.13@6e0406] line counts: ignored file is not counted, the edit beside it is", async (d) => {
+  ["[US-1.5.7] line counts: untracked file without a final newline", async (d) => writeFile(path.join(d, "n.txt"), "one\ntwo"), { added: 2, removed: 0 }],
+  ["[US-1.5.8] line counts: empty untracked file adds nothing", async (d) => writeFile(path.join(d, "empty.txt"), ""), { added: 0, removed: 0 }],
+  ["[US-1.5.9] line counts: untracked binary adds nothing", async (d) => writeFile(path.join(d, "x.bin"), Buffer.from([0, 1, 2, 10, 0])), { added: 0, removed: 0 }],
+  ["[US-1.6.2] line counts: a 30 000-line untracked file counts every line", async (d) => writeFile(path.join(d, "big.txt"), lines(30000, "line-")), { added: 30000, removed: 0 }],
+  ["[US-1.5.12] line counts: untracked text that is not UTF-8 counts, as in git", async (d) => writeFile(path.join(d, "latin1.txt"), Buffer.from([0xe9, 0x0a, 0xe8, 0x0a])), { added: 2, removed: 0 }],
+  ["[US-1.5.11] line counts: a NUL past git's 8000-byte probe leaves a file text", async (d) => writeFile(path.join(d, "late-nul.txt"), Buffer.concat([Buffer.from(`${"a".repeat(8000)}\n`), Buffer.from([0, 0x0a])])), { added: 2, removed: 0 }],
+  ["[US-1.5.13] line counts: ignored file is not counted, the edit beside it is", async (d) => {
     await writeFile(path.join(d, "debug.log"), lines(50));
     await writeFile(path.join(d, "a.txt"), lines(4));
   }, { added: 1, removed: 0 }],
-  ["[US-1.5.16@87b434] line counts: untracked symlink counts its target path as one line, as in git", async (d) => symlink("a.txt", path.join(d, "link.txt")), { added: 1, removed: 0 }],
-  ["[US-1.5.5@12c17c] line counts: unstaged move without an edit counts nothing", async (d) => rename(path.join(d, "b.txt"), path.join(d, "moved.txt")), { added: 0, removed: 0 }],
-  ["[US-1.5.5@12c17c] line counts: a move is found even where diff.renames is off", async (d) => {
+  ["[US-1.5.16] line counts: untracked symlink counts its target path as one line, as in git", async (d) => symlink("a.txt", path.join(d, "link.txt")), { added: 1, removed: 0 }],
+  ["[US-1.5.5] line counts: unstaged move without an edit counts nothing", async (d) => rename(path.join(d, "b.txt"), path.join(d, "moved.txt")), { added: 0, removed: 0 }],
+  ["[US-1.5.5] line counts: a move is found even where diff.renames is off", async (d) => {
     await git(d, "config", "diff.renames", "false");
     await rename(path.join(d, "b.txt"), path.join(d, "moved.txt"));
   }, { added: 0, removed: 0 }],
-  ["[US-1.5.5@12c17c] line counts: unstaged move with one edit counts the edit only", async (d) => {
+  ["[US-1.5.5] line counts: unstaged move with one edit counts the edit only", async (d) => {
     await rename(path.join(d, "b.txt"), path.join(d, "c.txt"));
     await writeFile(path.join(d, "c.txt"), "l0\nl1\nl2\nl3\nl4\n");
   }, { added: 1, removed: 0 }],
-  ["[US-1.5.15@ed06fa] line counts: a new file .gitattributes marks -diff counts no lines, as in git", async (d) => {
+  ["[US-1.5.15] line counts: a new file .gitattributes marks -diff counts no lines, as in git", async (d) => {
     await writeFile(path.join(d, ".gitattributes"), "*.lock -diff\n"); await commitAll(d);
     await writeFile(path.join(d, "deps.lock"), lines(7));
   }, { added: 0, removed: 0 }],
-  ["[US-1.5.10@ab427e] line counts: tracked file turned binary counts no lines", async (d) => writeFile(path.join(d, "a.txt"), Buffer.from([0, 0, 0])), { added: 0, removed: 0 }],
-  ["[US-1.3.4@1d333e] line counts: detached HEAD still counts", async (d) => { await git(d, "checkout", "-q", "--detach"); await writeFile(path.join(d, "a.txt"), lines(5)); }, { added: 2, removed: 0 }],
+  ["[US-1.5.10] line counts: tracked file turned binary counts no lines", async (d) => writeFile(path.join(d, "a.txt"), Buffer.from([0, 0, 0])), { added: 0, removed: 0 }],
+  ["[US-1.3.4] line counts: detached HEAD still counts", async (d) => { await git(d, "checkout", "-q", "--detach"); await writeFile(path.join(d, "a.txt"), lines(5)); }, { added: 2, removed: 0 }],
 ];
 
 for (const [name, change, expected] of CASES) {
@@ -91,7 +91,7 @@ for (const [name, change, expected] of CASES) {
   });
 }
 
-test("[US-1.5.17@b9725f] line counts: counting leaves the real index as it was", async () => {
+test("[US-1.5.17] line counts: counting leaves the real index as it was", async () => {
   const dir = await seeded();
   try {
     await writeFile(path.join(dir, "new.txt"), lines(2));
@@ -105,7 +105,7 @@ test("[US-1.5.17@b9725f] line counts: counting leaves the real index as it was",
   }
 });
 
-test("[US-1.2.3@7df3ce] line counts: a repo with no commit yet has none, though files are untracked", async () => {
+test("[US-1.2.3] line counts: a repo with no commit yet has none, though files are untracked", async () => {
   const dir = await repo();
   try {
     await writeFile(path.join(dir, "a.txt"), lines(3));
@@ -115,7 +115,7 @@ test("[US-1.2.3@7df3ce] line counts: a repo with no commit yet has none, though 
   }
 });
 
-test("[US-1.3.3@4eb94e] line counts: read from a subdirectory, the whole checkout counts", async () => {
+test("[US-1.3.3] line counts: read from a subdirectory, the whole checkout counts", async () => {
   const dir = await seeded();
   try {
     await mkdir(path.join(dir, "sub"));
@@ -128,7 +128,7 @@ test("[US-1.3.3@4eb94e] line counts: read from a subdirectory, the whole checkou
   }
 });
 
-test("[US-1.7.2@e8ae1f] line counts: an untracked file edited between polls is counted again", async () => {
+test("[US-1.7.2] line counts: an untracked file edited between polls is counted again", async () => {
   const dir = await seeded();
   try {
     await writeFile(path.join(dir, "grow.txt"), lines(2));
@@ -140,7 +140,7 @@ test("[US-1.7.2@e8ae1f] line counts: an untracked file edited between polls is c
   }
 });
 
-test("[US-1.3.1@cc492b US-1.3.2@402e46 US-1.4.1@25787c US-1.4.2@8e5f4c] line counts: each worktree counts its own changes against its own HEAD", async () => {
+test("[US-1.3.1 US-1.3.2 US-1.4.1 US-1.4.2] line counts: each worktree counts its own changes against its own HEAD", async () => {
   const dir = await seeded();
   const tree = `${dir}-agent`;
   try {
@@ -169,7 +169,7 @@ test("[US-1.3.1@cc492b US-1.3.2@402e46 US-1.4.1@25787c US-1.4.2@8e5f4c] line cou
   }
 });
 
-test("[US-1.6.1@b6c700] line counts: 5001 new files all count, exactly", async () => {
+test("[US-1.6.1] line counts: 5001 new files all count, exactly", async () => {
   const dir = await seeded();
   try {
     await mkdir(path.join(dir, "gen"));
@@ -183,7 +183,7 @@ test("[US-1.6.1@b6c700] line counts: 5001 new files all count, exactly", async (
   }
 });
 
-test("[US-1.6.1@b6c700] line counts: thousands of new files count even when git's list of them would be many megabytes", async () => {
+test("[US-1.6.1] line counts: thousands of new files count even when git's list of them would be many megabytes", async () => {
   const dir = await seeded();
   try {
     // Git writes each of these letters as eight characters, so one listed path is about 1900.
@@ -196,7 +196,7 @@ test("[US-1.6.1@b6c700] line counts: thousands of new files count even when git'
   }
 });
 
-test("[US-1.7.3@b9a58b US-1.7.4@6efdfb] line counts: while a new file cannot be read there is no count, and it returns once it can be", { skip: process.getuid?.() === 0 }, async () => {
+test("[US-1.7.3 US-1.7.4] line counts: while a new file cannot be read there is no count, and it returns once it can be", { skip: process.getuid?.() === 0 }, async () => {
   const dir = await seeded();
   const file = path.join(dir, "locked.txt");
   try {

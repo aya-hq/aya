@@ -86,7 +86,7 @@ test("samePollPayload compares nested serialized contents", () => {
   assert.equal(samePollPayload({ a: undefined }, {}), true);
 });
 
-test("[US-1.7.1@605e9a] mergeGitInfo preserves identity until branch, dirty count or line counts change", () => {
+test("[US-1.7.1] mergeGitInfo preserves identity until branch, dirty count or line counts change", () => {
   const other = { branch: "other", dirty: 0 };
   const state = { "/src/aya": { branch: "main", dirty: 2, lines: { added: 4, removed: 1 } }, "/src/other": other };
   assert.equal(mergeGitInfo(state, "/src/aya", { branch: "main", dirty: 2, lines: { added: 4, removed: 1 } }), state);
