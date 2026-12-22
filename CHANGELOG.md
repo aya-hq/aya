@@ -7,6 +7,7 @@
 - `aya teams` works as another name of `aya team`.
 - `aya compute configure` says that nothing was changed when nobody answers Aya's dialog in time, as add and remove do. A remove or configure whose save is still waiting when the command gives up is no longer made afterwards.
 - `aya capabilities` tells agents more about the compute and team commands: limits, when a failed `aya team send` is still delivered, and the order of the commands that set up a team.
+- The Snippets button in the status bar is an icon only.
 - The Teams button in the status bar and the title of the Teams window show an icon instead of the word, and the window says where team files and role assignments are kept.
 - Conversation GUI: restarting the agent right after sending a message no longer leaves the conversation stuck on "working" with a Stop button that never goes away.
 - Conversation GUI: a command typed right after sending a message (`/chrome off`, `/btw`) waits for that message's turn to start. It could run in the moment before the turn began and change the Chrome connection during a turn, or answer `/btw` from the previous turn.

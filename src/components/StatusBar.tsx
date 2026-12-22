@@ -739,6 +739,8 @@ function StatusBarImpl({
           snippetsOpen ? "aya-pane-snippettoggle--on" : ""
         }`}
         type="button"
+        aria-label="Snippets"
+        aria-expanded={snippetsOpen}
         title={
           snippetsDisabled
             ? "Saved snippets (open a terminal first)"
@@ -750,10 +752,6 @@ function StatusBarImpl({
       >
         <span style={{ fontFamily: "Material Symbols Outlined", fontSize: ICON_SIZE_SM_PX }}>
           bolt
-        </span>
-        snippets
-        <span style={{ fontFamily: "Material Symbols Outlined", fontSize: ICON_SIZE_SM_PX }}>
-          {snippetsOpen ? "expand_more" : "expand_less"}
         </span>
       </button>
       <button

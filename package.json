@@ -46,7 +46,7 @@
     "electron-updater": "^6.8.9",
     "htmlparser2": "^10.1.0",
     "node-pty": "1.2.0-beta.15",
-    "plist": "^3.1.1",
+    "plist": "^5.0.1",
     "smol-toml": "1.9.1",
     "ws": "^8.21.1"
   },
@@ -88,7 +88,7 @@
     "remark-parse": "^11.0.0",
     "typescript": "^5.6.3",
     "unified": "^11.0.5",
-    "vite": "^8.3.5",
+    "vite": "^8.4.4",
     "wait-on": "^9.0.10"
   },
   "overrides": {
