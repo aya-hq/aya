@@ -58,10 +58,7 @@ export function compactRecord(
   return out;
 }
 
-export interface GitInfo {
-  branch: string | null;
-  dirty: number;
-}
+export type GitInfo = ProjectGitInfo;
 
 export interface NewProjectModalState {
   defaults?: { directory?: string };
@@ -123,9 +120,7 @@ export function mergeGitInfo(
   info: ProjectGitInfo,
 ): Record<string, ProjectGitInfo> {
   const cur = g[directory];
-  return cur && cur.branch === info.branch && cur.dirty === info.dirty
-    ? g
-    : { ...g, [directory]: info };
+  return cur && samePollPayload(cur, info) ? g : { ...g, [directory]: info };
 }
 
 export function shellQuote(s: string): string {

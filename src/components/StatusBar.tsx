@@ -13,21 +13,20 @@ import type {
 	GitHubLink,
 	GitPublishStatus,
 	ProjectConfig,
+	ProjectGitInfo,
 	PullRequestChecks,
 	TerminalState,
 	WorktreeStatus,
 } from "../types";
 import { uuid } from "../uuid";
 import { DiffPanel } from './DiffPanel';
+import { LineCountBadge, lineCountText } from "./LineCountBadge";
 import { MachinesStatus } from "./MachinesStatus";
 
 // Material Symbols small icon size (px) used for status-bar glyphs
 const ICON_SIZE_SM_PX = 13;
 
-interface GitInfo {
-  branch: string | null;
-  dirty: number;
-}
+type GitInfo = ProjectGitInfo;
 
 interface Props {
   onOpenUsage?: () => void;
@@ -872,6 +871,7 @@ function StatusBarImpl({
                     >
                       {w.prunable ? "stale" : w.dirty > 0 ? `${w.dirty} dirty` : "clean"}
                     </span>
+                    {!w.prunable && w.dirty > 0 && <LineCountBadge lines={w.lines} />}
                   </button>
                   );
                 })}
@@ -899,7 +899,7 @@ function StatusBarImpl({
           <button
             className={`aya-statusbar-item aya-statusbar-button ${git.dirty > 0 ? "aya-statusbar-item--warn" : ""}`}
             type="button"
-            title={git.dirty > 0 ? "Show changed files" : "Show changes and publishing actions"}
+            title={git.dirty > 0 ? `Show changed files${git.lines ? ` (${lineCountText(git.lines)})` : ""}` : "Show changes and publishing actions"}
             style={git.dirty === 0 ? { color: "var(--status-active)" } : undefined}
             // Inline dropdown — keep terminal focus (same as the top-bar ones).
             onMouseDown={(e) => e.preventDefault()}
@@ -909,6 +909,7 @@ function StatusBarImpl({
               {git.dirty > 0 ? "edit_note" : "check_circle"}
             </span>
             {git.dirty > 0 ? `${git.dirty} dirty` : "clean"}
+            {git.dirty > 0 && <LineCountBadge lines={git.lines} />}
           </button>
           {showDirtyFiles && (
             <div
@@ -1149,8 +1150,8 @@ function BranchChip({
         fork_right
       </span>
       {branch}
-      {worktreeName && (
-        <span className="aya-statusbar-worktree">⑂ {worktreeName}</span>
+      {directory && (
+        <span className="aya-statusbar-worktree">⑂ {worktreeName ?? checkoutName(directory)}</span>
       )}
       {pinned && (
         <span

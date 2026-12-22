@@ -9,10 +9,11 @@ import { isUtf8 } from "node:buffer";
 import { exec,execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
-import { lstat,mkdir,open,realpath } from "node:fs/promises";
+import { copyFile,lstat,mkdir,mkdtemp,open,realpath,rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { promisify } from "node:util";
-import type { ProjectGitInfo,Worktree,WorktreeStatus } from "./types";
+import type { LineCounts,ProjectGitInfo,Worktree,WorktreeStatus } from "./types";
 
 const execAsync = promisify(exec);
 const execFileAsync = promisify(execFile);
@@ -88,19 +89,49 @@ export function getGitInfo(directory: string): Promise<ProjectGitInfo> {
   }
   return reading.then(info => ({ ...info }));
 }
+/** Runs on the status-bar poll (every 3s while visible), so a clean checkout costs one process: --branch folds the
+ *  branch header into the porcelain output. Only a dirty checkout with a HEAD (an unborn one reports branch null) has
+ *  lines to count. */
 async function readGitInfo(directory: string): Promise<ProjectGitInfo> {
+  let info: ProjectGitInfo;
   try {
-    // This runs on the status-bar poll (every 3s while visible), so keep it to
-    // ONE process: --branch folds the branch header into the porcelain output,
-    // and execFile skips the /bin/sh wrapper exec() would fork.
     const { stdout } = await execFileAsync(
       "git",
       [NO_LOCKS, "status", "--porcelain", "--branch"],
       { cwd: directory, ...OPTS },
     );
-    return parseStatusWithBranch(stdout);
+    info = parseStatusWithBranch(stdout);
   } catch {
     return { branch: null, dirty: 0 };
+  }
+  if (info.dirty === 0 || !info.branch) return info;
+  const lines = await readLineCounts(directory).catch(() => null);
+  return lines ? { ...info, lines } : info;
+}
+
+/** Parse `git diff --shortstat`: one line of totals however many files changed, without the side that is zero, and
+ *  nothing at all when no file did. Git counts no lines for a binary file. */
+export function parseShortstat(stdout: string): LineCounts {
+  const total = (side: RegExp) => Number(side.exec(stdout)?.[1] ?? 0);
+  return { added: total(/(\d+) insertions?\(\+\)/), removed: total(/(\d+) deletions?\(-\)/) };
+}
+
+/** Lines added and removed in the whole checkout against HEAD, exactly as `git add -A && git diff --cached --shortstat -M
+ *  HEAD` would count them, without touching the real index: a copy of it marks every new file intent-to-add, which
+ *  writes no file content to the repository, so git itself counts new files, moves, attributes and binaries. It fails
+ *  while a changed file cannot be read, as `git add -A` would. Git runs one process at a time, so a worktree refresh
+ *  keeps its bound on simultaneous Git processes. */
+async function readLineCounts(directory: string): Promise<LineCounts> {
+  const { stdout: index } = await execFileAsync("git", ["rev-parse", "--git-path", "index"], { cwd: directory, ...OPTS });
+  const scratch = await mkdtemp(path.join(tmpdir(), "aya-lines-"));
+  try {
+    const env = { ...GIT_ENV, GIT_INDEX_FILE: path.join(scratch, "index") };
+    await copyFile(path.resolve(directory, index.trim()), env.GIT_INDEX_FILE);
+    await execFileAsync("git", ["add", "--intent-to-add", "--", ":/"], { cwd: directory, ...DIFF_OPTS, env });
+    const { stdout } = await execFileAsync("git", [NO_LOCKS, "diff", "--no-ext-diff", "--shortstat", "-M", "HEAD", "--"], { cwd: directory, ...DIFF_OPTS, env });
+    return parseShortstat(stdout);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
   }
 }
 
@@ -476,7 +507,7 @@ export async function listWorktreeStatus(
       // in getGitInfo's branch would overwrite that null with its "HEAD"
       // sentinel, so the picker would show "HEAD" where it means "detached".
       const info = await getGitInfo(w.path);
-      return { ...w, dirty: info.dirty };
+      return { ...w, dirty: info.dirty, ...(info.lines && { lines: info.lines }) };
   });
 }
 

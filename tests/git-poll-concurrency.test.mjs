@@ -15,7 +15,7 @@ const fs=require('node:fs');
 const root=${JSON.stringify(root)},log=${JSON.stringify(log)};
 if(process.argv.includes('worktree')) { console.log(${JSON.stringify(trees.map(tree => `worktree ${tree}\nHEAD abc\nbranch refs/heads/main\n`).join('\n'))}); }
 else {
- fs.appendFileSync(log,JSON.stringify({event:'start',pid:process.pid})+'\\n');
+ fs.appendFileSync(log,JSON.stringify({event:'start',pid:process.pid,status:process.argv.includes('status')})+'\\n');
  setTimeout(()=>{fs.appendFileSync(log,JSON.stringify({event:'end',pid:process.pid})+'\\n');console.log('## '+fs.readFileSync(root+'/branch','utf8')+'\\n?? scratch');},80);
 }
 `);
@@ -23,14 +23,16 @@ process.env.PATH = root + path.delimiter + previousPath;
 const { getGitInfo, listWorktreeStatus } = await import('../dist-electron/git.js');
 test.after(() => { process.env.PATH = previousPath; rmSync(root, { recursive: true, force: true }); });
 const events = () => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+/** A dirty checkout's read also counts its lines with two more Git processes, so only status reads are counted. */
+const statusReads = () => events().filter(event => event.event === 'start' && event.status).length;
 test('many simultaneous consumers share one Git process, while the next poll observes new state', async () => {
   const results = await Promise.all(Array.from({ length: 20 }, () => getGitInfo(root)));
-  assert.equal(events().filter(event => event.event === 'start').length, 1);
+  assert.equal(statusReads(), 1);
   assert.ok(results.every(result => result.branch === 'main' && result.dirty === 1));
   results[0].branch = 'mutated'; assert.equal(results[1].branch, 'main');
   writeFileSync(path.join(root, 'branch'), 'feature');
   assert.equal((await getGitInfo(root)).branch, 'feature');
-  assert.equal(events().filter(event => event.event === 'start').length, 2);
+  assert.equal(statusReads(), 2);
 });
 test('a worktree refresh bounds the number of simultaneous Git subprocesses', async () => {
   writeFileSync(log, '');

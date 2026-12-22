@@ -8,3 +8,4 @@
 - An e2e test that runs `bin/aya` with a pane's env (`AYA_TERMINAL_ID` plus `AYA_HOME`) while Aya is still starting must spawn it with `spawn(..., { detached: true })` (not `execFile`, which ignores it). Aya's startup sweep (`sweepLegacyAyaProcesses`, S2) SIGKILLs any such process whose process-group leader is gone, and the group leader is gone whenever the suite was started from a shell that has exited, e.g. a backgrounded run (2026-11-09: `Killed: 9` in `team-starting`, 12/12 from a detached shell, 0/48 from a live one).
 
 - Keep equivalent project and terminal actions available across all Window layouts, including experimental ones. Exercise each layout in e2e, including single and split views where supported and switching back to a saved split.
+- User stories: follow the rules at the top of `docs/user-stories.md`, the only place they are defined (2026-12-21).

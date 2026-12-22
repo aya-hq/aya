@@ -1078,6 +1078,10 @@ body {
   color: var(--fg-tertiary);
 }
 .aya-checkout-dirty--warn { color: var(--status-waiting); }
+.aya-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.aya-line-counts { display: inline-flex; gap: 4px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.aya-line-counts-added { color: var(--aya-diff-add-fg); }
+.aya-line-counts-removed { color: var(--aya-diff-del-fg); }
 .aya-statusbar-worktree {
   padding: 1px 5px;
   border-radius: 999px;

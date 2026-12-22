@@ -264,9 +264,14 @@ export interface BoardSnapshot {
 
 export interface CheckoutBranch { branch: string | null; detached: string | null; defaultBranch: string | null; worktree: boolean }
 
+/** Lines a checkout adds and removes against HEAD, as committing everything (`git add -A`) would. */
+export interface LineCounts { added: number; removed: number }
+
 export interface ProjectGitInfo {
   branch: string | null;
   dirty: number;
+  /** Absent when the checkout is clean, has no commit yet, or the count failed. */
+  lines?: LineCounts;
 }
 
 
@@ -458,6 +463,7 @@ export interface Worktree {
  *  the per-worktree status calls are skipped) and for prunable/bare ones. */
 export interface WorktreeStatus extends Worktree {
   dirty: number;
+  lines?: LineCounts;
 }
 
 
