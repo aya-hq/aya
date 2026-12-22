@@ -216,6 +216,14 @@ describe("command probes with isolated processes", { concurrency: 4 }, () => {
     assert.equal(shellCalls(), 0);
   });
 
+  test("first launch | an installed Rovo CLI gets an interactive terminal preset", async () => {
+    setup("idle", true);
+    stub(pathBin, "rovo");
+    const rovo = (await listPresets()).find((p) => p.id === "rovo");
+    assert.equal(rovo?.command, "rovo");
+    assert.ok(saved().includes("rovo"));
+  });
+
   test("first launch | an unsaved seed is not scanned again on every poll of the same launch", async () => {
     setup("loaded", false);
     await listPresets();

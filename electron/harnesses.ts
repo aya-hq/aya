@@ -161,6 +161,14 @@ export const KNOWN_HARNESSES: readonly HarnessDef[] = [
     color: "#ec4899",
     command: "agy",
   },
+  {
+    id: "rovo",
+    binary: "rovo",
+    name: "Rovo CLI",
+    icon: "R",
+    color: "#1868db",
+    command: "rovo",
+  },
 ];
 
 /** The known harnesses on the user's PATH, and the ones a login shell did not answer
