@@ -109,20 +109,14 @@ async function readGitInfo(directory: string): Promise<ProjectGitInfo> {
   return lines ? { ...info, lines } : info;
 }
 
-/** Sum `git diff --numstat` output; a binary file ("-\t-\tpath") counts no lines, as in git's own totals. */
-export function parseNumstat(stdout: string): LineCounts {
-  let added = 0;
-  let removed = 0;
-  for (const line of stdout.split("\n")) {
-    const counts = /^(\d+)\t(\d+)\t/.exec(line);
-    if (!counts) continue;
-    added += Number(counts[1]);
-    removed += Number(counts[2]);
-  }
-  return { added, removed };
+/** Parse `git diff --shortstat`: one line of totals however many files changed, without the side that is zero, and
+ *  nothing at all when no file did. Git counts no lines for a binary file. */
+export function parseShortstat(stdout: string): LineCounts {
+  const total = (side: RegExp) => Number(side.exec(stdout)?.[1] ?? 0);
+  return { added: total(/(\d+) insertions?\(\+\)/), removed: total(/(\d+) deletions?\(-\)/) };
 }
 
-/** Lines added and removed in the whole checkout against HEAD, exactly as `git add -A && git diff --cached --numstat -M
+/** Lines added and removed in the whole checkout against HEAD, exactly as `git add -A && git diff --cached --shortstat -M
  *  HEAD` would count them, without touching the real index: a copy of it marks every new file intent-to-add, which
  *  writes no file content to the repository, so git itself counts new files, moves, attributes and binaries. It fails
  *  while a changed file cannot be read, as `git add -A` would. Git runs one process at a time, so a worktree refresh
@@ -134,8 +128,8 @@ async function readLineCounts(directory: string): Promise<LineCounts> {
     const env = { ...GIT_ENV, GIT_INDEX_FILE: path.join(scratch, "index") };
     await copyFile(path.resolve(directory, index.trim()), env.GIT_INDEX_FILE);
     await execFileAsync("git", ["add", "--intent-to-add", "--", ":/"], { cwd: directory, ...DIFF_OPTS, env });
-    const { stdout } = await execFileAsync("git", [NO_LOCKS, "diff", "--no-ext-diff", "--numstat", "-M", "HEAD", "--"], { cwd: directory, ...DIFF_OPTS, env });
-    return parseNumstat(stdout);
+    const { stdout } = await execFileAsync("git", [NO_LOCKS, "diff", "--no-ext-diff", "--shortstat", "-M", "HEAD", "--"], { cwd: directory, ...DIFF_OPTS, env });
+    return parseShortstat(stdout);
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

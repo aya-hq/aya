@@ -7,7 +7,7 @@ import { chmod, mkdtemp, rm, writeFile, mkdir, symlink, unlink, rename, realpath
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { getGitInfo, listWorktreeStatus, parseNumstat } from "../dist-electron/git.js";
+import { getGitInfo, listWorktreeStatus, parseShortstat } from "../dist-electron/git.js";
 
 const run = promisify(execFile);
 const git = (cwd, ...args) => run("git", args, { cwd });
@@ -183,6 +183,19 @@ test("[US-1.6.1@b6c700] line counts: 5001 new files all count, exactly", async (
   }
 });
 
+test("[US-1.6.1@b6c700] line counts: thousands of new files count even when git's list of them would be many megabytes", async () => {
+  const dir = await seeded();
+  try {
+    // Git writes each of these letters as eight characters, so one listed path is about 1900.
+    const deep = path.join(dir, "\u0142".repeat(120), "\u0144".repeat(120));
+    await mkdir(deep, { recursive: true });
+    await Promise.all(Array.from({ length: 4000 }, (_, i) => writeFile(path.join(deep, `f${i}.txt`), "x\n")));
+    assert.deepEqual((await getGitInfo(dir)).lines, { added: 4000, removed: 0 });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("[US-1.7.3@b9a58b US-1.7.4@6efdfb] line counts: while a new file cannot be read there is no count, and it returns once it can be", { skip: process.getuid?.() === 0 }, async () => {
   const dir = await seeded();
   const file = path.join(dir, "locked.txt");
@@ -198,7 +211,12 @@ test("[US-1.7.3@b9a58b US-1.7.4@6efdfb] line counts: while a new file cannot be 
   }
 });
 
-test("[US-1.5.5@12c17c US-1.5.10@ab427e] parseNumstat sums text files and skips binary ones", () => {
-  assert.deepEqual(parseNumstat("3\t1\ta.txt\n-\t-\timg.png\n10\t0\told => new\n\n"), { added: 13, removed: 1 });
-  assert.deepEqual(parseNumstat(""), { added: 0, removed: 0 });
-});
+for (const [output, counts] of [
+  [" 3 files changed, 13 insertions(+), 1 deletion(-)\n", { added: 13, removed: 1 }],
+  [" 1 file changed, 1 insertion(+)\n", { added: 1, removed: 0 }],
+  [" 2 files changed, 20 deletions(-)\n", { added: 0, removed: 20 }],
+  [" 1 file changed, 0 insertions(+), 0 deletions(-)\n", { added: 0, removed: 0 }],
+  ["", { added: 0, removed: 0 }],
+]) {
+  test(`parseShortstat reads ${JSON.stringify(output)}`, () => assert.deepEqual(parseShortstat(output), counts));
+}
