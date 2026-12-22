@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.27.0 - 2026-12-23
 
 - The status bar shows the active terminal's checkout folder, the main checkout's too, and how many lines that checkout adds and removes against its own HEAD, as a green +N and a red −N next to the changed-file count. It follows the worktree the agent works in, and the worktree picker shows the counts for each worktree. Git itself counts them, as committing everything (`git add -A`) would: staged and unstaged edits, every new file whatever the number or size, moves as their edits only, and binary files and files `.gitattributes` marks `-diff` as nothing.
 - Removed **Send to several agents** and **Compare agents**. To try one task with several agents, open a worktree for each with **+ New worktrees…**. Worktrees and branches they created stay in your repositories.
