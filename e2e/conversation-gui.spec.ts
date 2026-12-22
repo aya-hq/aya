@@ -1198,6 +1198,21 @@ test('an asynchronous secret question does not ask for a value in saved chat', a
   } finally { await cleanUpSeeded(seed, app); }
 });
 
+test('a picture too large for a URL shows in its own window', async () => {
+  const seed = seedCodexGui();
+  // The window's page is a data: URL, and Chromium loads none over 2 MB.
+  writeFileSync(join(seed.projectDir, 'graphic.svg'), `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><!--${'x'.repeat(3_000_000)}--><rect width="40" height="30" fill="red"/></svg>`);
+  const app = await launchApp(seed);
+  try {
+    const { gui, prompt } = await readyCodexGui(app);
+    await prompt.fill('graphic'); await prompt.press('Enter');
+    await expect(gui.getByRole('img', { name: 'Aya mark' })).toBeVisible();
+    const opened = app.waitForEvent('window');
+    await gui.getByRole('button', { name: 'Open window ↗', exact: true }).click();
+    const image = (await opened).getByRole('img', { name: 'Aya mark' });
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(40);
+  } finally { await cleanUpSeeded(seed, app); }
+});
 test('artifact tables explain when there are no rows or no matching rows', async () => {
   const seed = seedCodexGui();
   const app = await launchApp(seed);
