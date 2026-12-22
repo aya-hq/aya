@@ -28,9 +28,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        # A stalled install would otherwise hold the runner for six hours.
-        timeout-minutes: 10
-        run: npm ci
+        run: node .github/npm-ci.cjs
 
       # The rules of React hooks (eslint.config.mjs), which TypeScript does not check.
       - name: Lint React hooks
@@ -60,9 +58,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        # A stalled install would otherwise hold the runner for six hours.
-        timeout-minutes: 10
-        run: npm ci
+        run: node .github/npm-ci.cjs
 
       - name: Run tests
         run: npm test
@@ -86,9 +82,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        # A stalled install would otherwise hold the runner for six hours.
-        timeout-minutes: 10
-        run: npm ci
+        run: node .github/npm-ci.cjs
 
       - name: Cache Electron archive and Playwright browsers
         uses: actions/cache@v4
@@ -229,9 +223,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        # A stalled install would otherwise hold the runner for six hours.
-        timeout-minutes: 10
-        run: npm ci
+        run: node .github/npm-ci.cjs
 
       - name: Build app
         run: npm run build
