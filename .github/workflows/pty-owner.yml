@@ -31,7 +31,7 @@ jobs:
           node-version: 24
           cache: npm
       - name: Install dependencies (preparation)
-        run: npm ci
+        run: node .github/npm-ci.cjs
       - name: Verify native target
         run: node -e 'if (process.platform !== "${{ matrix.platform }}" || process.arch !== "${{ matrix.arch }}") throw new Error("Wrong native runner architecture")'
       - name: Prepare the Electron distribution (network allowed only in preparation)
