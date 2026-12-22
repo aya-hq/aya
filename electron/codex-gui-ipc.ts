@@ -638,6 +638,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     if (action === 'interrupt') { await Promise.all(startingSends.get(key) ?? []); return entry.session.interrupt(); }
     if (action === 'stop-subagent') { if (!entry.session.stopSubagent) throw Error('This agent cannot stop a single subagent'); return entry.session.stopSubagent(value); }
     if (action === 'list-subagents') return entry.session.subagents?.list() ?? { version: 0, agents: [] };
+    if (action === 'close-subagents') { entry.session.subagents?.close(value); return; }
     if (action === 'subagent-context') return entry.session.subagents?.detail(value) ?? null;
     if (action === 'message-subagent') {
       if (!entry.session.messageSubagent) throw Error('This harness cannot message a subagent');

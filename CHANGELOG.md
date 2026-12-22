@@ -7,6 +7,7 @@
 - Studio appearance: the text on accent buttons such as Send is readable in every palette. It was dark on a dark accent in the light ones.
 - Artifacts a terminal agent shows with `aya present` open in a drawer beside its terminal, the one a Conversation has, instead of a separate window. The artifacts button in the terminal's header opens and closes the drawer. `aya present` and `aya artifact open` run in a Conversation open that Conversation's drawer. "Open window" still shows an artifact in its own window; Aya does so by itself only when the pane is in no Aya window.
 - A terminal opened a moment ago counts all of its project's artifacts, and what it shows with `aya present` reaches the project's other sessions. Before the new tab was saved, Aya took it for a terminal without a project.
+- Conversation GUI: a finished subagent can be closed, with × on its card or in its context, or all finished ones at once. Their cards stayed above the conversation until the agent restarted.
 - `aya compute` is the new name of `aya machines`, matching Compute in the status bar and Settings. `aya machines` still works, with every subcommand; saved machines are unchanged.
 - `aya teams` works as another name of `aya team`.
 - `aya compute configure` says that nothing was changed when nobody answers Aya's dialog in time, as add and remove do. A remove or configure whose save is still waiting when the command gives up is no longer made afterwards.

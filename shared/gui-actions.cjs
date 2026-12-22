@@ -61,6 +61,7 @@ const PAYLOADS = {
   interrupt: none,
   'stop-subagent': string,
   'list-subagents': none,
+  'close-subagents': strings,
   'subagent-context': string,
   'message-subagent': shape({ id: string, text: string }),
   'read-linked-file': string,

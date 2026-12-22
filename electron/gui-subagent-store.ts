@@ -13,6 +13,8 @@ const isActive = (agent: GuiSubagentSummary) => agent.status === 'starting' || a
 
 interface SubagentRecord extends GuiSubagentDetail {
   progresses: Map<string, GuiProgress>;
+  /** The user closed it: left out of the list until it works again. */
+  closed?: boolean;
 }
 
 export class GuiSubagentStore {
@@ -24,7 +26,7 @@ export class GuiSubagentStore {
   has(id: string) { return this.records.has(id); }
   get(id: string) { return this.records.get(id)?.agent; }
   list(): GuiSubagentList {
-    const agents = [...this.records.values()].map(({ agent }) => agent).reverse();
+    const agents = [...this.records.values()].filter(({ closed }) => !closed).map(({ agent }) => agent).reverse();
     return { version: this.version, agents: [...agents.filter(isActive), ...agents.filter(agent => !isActive(agent))] };
   }
   detail(id: string): GuiSubagentDetail | null {
@@ -49,7 +51,15 @@ export class GuiSubagentStore {
     if (limitedTask === record.task && Object.entries(updated).every(([key, value]) => Object.is(value, record.agent[key as keyof GuiSubagentSummary]))) return;
     record.task = limitedTask;
     record.agent = { ...record.agent, ...updated };
+    if (isActive(record.agent)) record.closed = false;
     this.changed(record);
+  }
+
+  /** Takes finished subagents off the list; one that still works stays. */
+  close(ids: string[]): void {
+    const closing = ids.map(id => this.records.get(id)).filter(record => record && !record.closed && !isActive(record.agent));
+    for (const record of closing) record!.closed = true;
+    if (closing.length) this.changed();
   }
 
   entry(id: string, entry: GuiSubagentEntry, append = false): void {

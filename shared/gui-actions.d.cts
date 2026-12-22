@@ -69,6 +69,7 @@ export interface GuiActions {
   interrupt: { result: unknown };
   'stop-subagent': { value: string; result: unknown };
   'list-subagents': { value: undefined; result: import('./gui-subagents').GuiSubagentList };
+  'close-subagents': { value: string[]; result: void };
   'subagent-context': { value: string; result: import('./gui-subagents').GuiSubagentDetail | null };
   'message-subagent': { value: { id: string; text: string }; result: import('./gui-subagents').GuiSubagentMessageMode };
   'read-linked-file': { value: string; result: GuiFilePreview };

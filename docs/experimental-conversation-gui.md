@@ -82,6 +82,8 @@ A running subagent's row has its own **Stop** button, which stops that subagent 
 
 While a Claude subagent runs a shell command, its row shows what the command prints as it runs. Claude Code writes that output to a task file under its temporary directory (`/tmp/claude-<uid>` on macOS, or `CLAUDE_CODE_TMPDIR` when set); Aya reads the end of it about four times a second until the command ends. The file layout is Claude Code's own: if it cannot be found, the row still shows the subagent's tool calls and its final report. Codex subagents show their last state instead.
 
+The cards above the conversation keep a finished subagent, so you can still read its context. **×** on its card, or **Close subagent** in its context, takes it off the list, and **Close N finished** does so for all that are done. One that is given more work comes back.
+
 An approval or question from a subagent says which subagent asked (*Requested by Subagent: Read the config*) and stays above the composer after the main turn ends, because the subagent is still waiting for the answer. A subagent's own messages never become the conversation's reply.
 
 ## Changes in each turn

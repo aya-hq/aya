@@ -15,6 +15,8 @@ const STATUS: Record<GuiSubagentStatus, string> = {
   failed: 'Failed',
 };
 
+const isFinished = (agent: GuiSubagentSummary) => agent.status !== 'starting' && agent.status !== 'running';
+
 function updateList(value: unknown): GuiSubagentList | null {
   if (!value || typeof value !== 'object') return null;
   const list = value as GuiSubagentList;
@@ -55,16 +57,30 @@ export const ConversationSubagents = memo(function ConversationSubagents({ api, 
     return () => { mounted = false; off(); };
   }, [api, ready, terminalId]);
 
+  const section = useRef<HTMLElement>(null);
   if (!api || !list.agents.length) return null;
   const selected = list.agents.find(agent => agent.id === selectedId);
+  const finished = list.agents.filter(isFinished).map(agent => agent.id);
+  const closeAgents = (ids: string[]) => {
+    // Their buttons are about to go: keep the keyboard on a card that stays, else in the composer.
+    const stays = list.agents.find(agent => !ids.includes(agent.id));
+    const next = stays ? section.current?.querySelector<HTMLElement>(`[data-agent="${CSS.escape(stays.id)}"]`) : section.current?.closest('.aya-conversation')?.querySelector<HTMLElement>('form textarea');
+    setSelectedId(null);
+    setList(old => ({ ...old, agents: old.agents.filter(agent => !ids.includes(agent.id)) }));
+    void api.invoke(terminalId, 'close-subagents', ids).catch(() => {});
+    window.setTimeout(() => next?.focus());
+  };
   return <>
-    <section className="aya-subagents" aria-label="Subagents">
-      <strong>Subagents <span>{list.agents.length}</span></strong>
+    <section className="aya-subagents" aria-label="Subagents" ref={section}>
+      <div className="aya-subagents-heading">
+        <strong>Subagents <span>{list.agents.length}</span></strong>
+        {finished.length > 1 && <button type="button" onClick={() => closeAgents(finished)}>Close {finished.length} finished</button>}
+      </div>
       <div className="aya-subagent-cards">
-        {list.agents.map(agent => <button
-          key={agent.id}
+        {list.agents.map(agent => <div key={agent.id} className="aya-subagent-item"><button
           className="aya-subagent-card"
           type="button"
+          data-agent={agent.id}
           aria-label={`Open subagent ${agent.name}`}
           aria-description={agent.progress ? `${STATUS[agent.status]}. ${agent.progress.label} ${agent.progress.current} of ${agent.progress.total}` : agent.activity || STATUS[agent.status]}
           aria-haspopup="dialog"
@@ -73,15 +89,17 @@ export const ConversationSubagents = memo(function ConversationSubagents({ api, 
         >
           <span className="aya-subagent-card-title"><b title={agent.name}>{agent.name}</b><small>{STATUS[agent.status]}</small></span>
           {agent.progress ? <SubagentProgress progress={agent.progress} /> : agent.activity && <span className="aya-subagent-card-activity" title={agent.activity}>{agent.activity}</span>}
-        </button>)}
+        </button>
+          {isFinished(agent) && <button type="button" className="aya-gui-icon-button aya-subagent-close" aria-label={`Close subagent ${agent.name}`} title="Close" onClick={() => closeAgents([agent.id])}><span className="aya-gui-icon" aria-hidden="true">close</span></button>}
+        </div>)}
       </div>
     </section>
-    {selected && <SubagentContext key={selected.id} api={api} terminalId={terminalId} agent={selected} ready={ready} close={() => setSelectedId(null)} />}
+    {selected && <SubagentContext key={selected.id} api={api} terminalId={terminalId} agent={selected} ready={ready} close={() => setSelectedId(null)} dismiss={() => closeAgents([selected.id])} />}
   </>;
 });
 
-function SubagentContext({ api, terminalId, agent, ready, close }: {
-  api: GuiBridge; terminalId: string; agent: GuiSubagentSummary; ready: boolean; close: () => void;
+function SubagentContext({ api, terminalId, agent, ready, close, dismiss }: {
+  api: GuiBridge; terminalId: string; agent: GuiSubagentSummary; ready: boolean; close: () => void; dismiss: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   useModalFocus(root, close);
@@ -139,6 +157,7 @@ function SubagentContext({ api, terminalId, agent, ready, close }: {
       <div className="aya-subagent-dialog-heading">
         <button type="button" onClick={close}>Back to conversation</button>
         {agent.canStop && <button type="button" disabled={!ready || stopping} onClick={() => void stop()}>{stopping ? 'Stopping…' : 'Stop subagent'}</button>}
+        {isFinished(agent) && <button type="button" onClick={dismiss}>Close subagent</button>}
       </div>
       <div className="aya-subagent-context">
         <h2>{agent.name}</h2>
