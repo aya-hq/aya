@@ -94,7 +94,7 @@ import {
 import { useAppPreferences, useAppPreferenceActions } from "./hooks/useAppPreferences";
 import { useProjectTimeline, usePtyTimelineEvents } from "./hooks/useProjectTimeline";
 import { waitingPanesOf } from "./team-view";
-import { listenForArtifacts } from "./tui-artifact-drawer";
+import { listenForArtifacts } from "./hooks/useArtifactDrawer";
 import { calculateProjectBadges } from "./project-badges";
 import {
   calculateTerminalLists,
