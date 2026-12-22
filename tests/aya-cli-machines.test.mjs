@@ -1,4 +1,4 @@
-// aya machines end to end: the real CLI, the real control server on a tmp socket, a temp AYA_HOME and HOME,
+// aya compute end to end: the real CLI, the real control server on a tmp socket, a temp AYA_HOME and HOME,
 // a fake ssh on PATH and a fake Ollama for the local machine. No test reaches a real host or a real Ollama.
 
 import { test } from "node:test";
@@ -20,7 +20,7 @@ const fake = installFakeSsh(join(root, "ssh"));
 process.env.PATH = `${fake.bin}:${process.env.PATH}`;
 
 const { startControlServerOn } = await import("../dist-electron/control.js");
-const { clearMachineStatusCache } = await import("../dist-electron/machines.js");
+const { clearMachineStatusCache, mutateRegistry } = await import("../dist-electron/machines.js");
 const { formatMachines } = await import("../dist-electron/machines.js");
 
 const cli = resolve("bin/aya");
@@ -63,8 +63,15 @@ const stop = startControlServerOn(socket, {
       dialog.answered?.();
       return answer;
     },
-    confirmConfigure: async (ask) => {
+    confirmConfigure: async (ask, signal) => {
       dialog.configureAsked.push(ask);
+      if (dialog.holdMs) {
+        await new Promise((r) => {
+          const timer = setTimeout(r, dialog.holdMs);
+          signal?.addEventListener("abort", () => (clearTimeout(timer), r()));
+        });
+      }
+      dialog.answered?.();
       return dialog.configureAnswer;
     },
     confirmAdd: async (ask, signal) => {
@@ -93,8 +100,12 @@ function aya(...args) {
 }
 
 function ayaWith(env, ...args) {
+  return runCli("compute", env, ...args);
+}
+
+function runCli(command, env, ...args) {
   return new Promise((done, fail) => {
-    const child = spawn(cli, ["machines", ...args], { env: { ...envWithoutAya(), AYA_SOCKET: socket, USER: "justi", ...env } });
+    const child = spawn(cli, [command, ...args], { env: { ...envWithoutAya(), AYA_SOCKET: socket, USER: "justi", ...env } });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (c) => (stdout += c));
@@ -121,6 +132,26 @@ test("no machines: says how to add one", async () => {
   const r = await aya();
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /no machines yet/);
+});
+
+test("aya machines, the earlier name, still runs every compute command, and its messages name compute", async () => {
+  reset();
+  fake.setMode("athena", "down");
+  const added = await runCli("machines", {}, "add", "athena");
+  assert.equal(added.status, 0, added.stderr);
+  assert.deepEqual(registry().machines.map((m) => m.id), ["athena"]);
+  // Each command leaves the registry as a second run of it finds it, so both names must answer alike.
+  for (const args of [["hosts", "--json"], ["claim", "athena", "run5"], ["claim", "athena"], ["unload"]]) {
+    const old = await runCli("machines", {}, ...args);
+    const now = await aya(...args);
+    assert.deepEqual(old, now, args.join(" "));
+    assert.doesNotMatch(old.stdout + old.stderr, /aya machines/);
+  }
+  assert.equal((await runCli("machines", {}, "release", "athena")).stdout, "athena released (was: run5, by justi)\n");
+  dialog.configureAnswer = true;
+  assert.equal((await runCli("machines", {}, "configure", "athena", "ollama", "11435")).stdout, "athena configured: Ollama port 11435\n");
+  assert.deepEqual(JSON.parse((await runCli("machines", {}, "--json")).stdout).machines.map((m) => m.id), ["athena"]);
+  assert.equal((await runCli("machines", {}, "remove", "athena")).stdout, "removed athena\n");
 });
 
 const sentenceAnswers = [
@@ -172,6 +203,31 @@ test("the CLI gives up before the user clicks Remove: nothing is removed, and th
   assert.deepEqual(registry().machines.map((m) => m.id), ["athena"], "a late Remove removes nothing");
 });
 
+// The user said yes in time, but the write waits behind another change until the CLI has given up and said "nothing was ...".
+for (const args of [["add", "mini"], ["remove", "athena"], ["configure", "athena", "ollama", "11435"]]) {
+  test(`${args[0]}: a write still queued when the CLI gives up is not made`, async () => {
+    reset();
+    dialog.removeAnswer = true;
+    dialog.configureAnswer = true;
+    fake.setMode("athena", "down");
+    fake.setMode("mini", "down");
+    assert.equal((await aya("add", "athena")).status, 0);
+    const before = registry();
+    let release;
+    const queued = mutateRegistry({ ayaHome, userHome: home }, () => new Promise((r) => (release = r)));
+    const answered = new Promise((r) => (dialog.answered = r));
+    const command = ayaWith({ AYA_REPLY_TIMEOUT_MS: "1500" }, ...args);
+    await answered;
+    const r = await command;
+    assert.match(r.stderr, /no answer from Aya after 1\.5 s; nothing was /);
+    await new Promise((r) => setTimeout(r, 200));
+    release();
+    await queued;
+    await mutateRegistry({ ayaHome, userHome: home }, () => {}); // runs after the command's own write would have
+    assert.deepEqual(registry(), before);
+  });
+}
+
 test("add: only an ambiguous word drafts nothing, and an unknown host is named", async () => {
   reset();
   const r = await aya("add", "zeus is my laptop");
@@ -203,7 +259,7 @@ for (const args of optionForms) {
     reset();
     const r = await aya("add", ...args);
     assert.equal(r.status, 1);
-    assert.match(r.stderr, /aya machines add takes one sentence, not options: for example aya machines add "athena"/);
+    assert.match(r.stderr, /aya compute add takes one sentence, not options: for example aya compute add "athena"/);
     assert.throws(() => statSync(registryFile), /ENOENT/);
     assert.equal(dialog.asked.length, 0, "refused before the dialog");
   });
@@ -296,7 +352,7 @@ test("CLI keeps the SSH host-key hint when its API is also down", () => {
   assert.match(output, /API authentication failed/);
 });
 for (const row of statusRows) {
-  test(`aya machines: ${row.name}`, async () => {
+  test(`aya compute: ${row.name}`, async () => {
     reset();
     fake.setMode("athena", row.mode);
     await aya("add", "athena");
@@ -388,6 +444,8 @@ test("claim and release: advisory, records who and when, shown in the status; so
   const released = await aya("release", "athena");
   assert.match(released.stdout, /athena released \(was: reviewer, by ola\)/);
   assert.equal(registry().machines[0].claim, undefined);
+  assert.equal((await aya("claim", "athena", "run6")).status, 0);
+  assert.match((await ayaWith({ USER: "ola" }, "release", "athena")).stdout, /athena released \(was: run6, by justi\)/, "release clears anyone's claim");
   assert.equal((await aya("claim", "athena")).status, 1, "a purpose is required");
 });
 
@@ -430,6 +488,21 @@ test("configure: asks in Aya, Cancel keeps the backend; Change saves it", async 
   assert.equal(registry().machines[0].ollama.port, 11435);
 });
 
+test("the CLI gives up before the user answers Configure: nothing is changed, and the CLI says so", async () => {
+  reset();
+  fake.setMode("athena", "down");
+  assert.equal((await aya("add", "athena")).status, 0);
+  dialog.configureAnswer = true;
+  dialog.holdMs = 5000;
+  const answered = new Promise((r) => (dialog.answered = r));
+  const r = await ayaWith({ AYA_REPLY_TIMEOUT_MS: "1000" }, "configure", "athena", "ollama", "11435");
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /no answer from Aya after 1 s; nothing was changed, and answering Aya's dialog now changes nothing\. Run the configure again/);
+  await answered;
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(registry().machines[0].ollama.port, 11434, "a late yes changes nothing");
+});
+
 test("a registry from a newer Aya is read as an error and never rewritten", async () => {
   reset();
   const newer = '{"version": 2, "machines": [], "leases": []}\n';
@@ -445,7 +518,7 @@ test("there is no load or unload command", async () => {
   for (const sub of ["unload", "load", "stop"]) {
     const r = await aya(sub, "athena");
     assert.equal(r.status, 1);
-    assert.match(r.stderr, /usage: aya machines/);
+    assert.match(r.stderr, /usage: aya compute/);
   }
 });
 

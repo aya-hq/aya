@@ -1,4 +1,4 @@
-// aya machines probes: recorded probe outputs (a Linux RTX 4090 host, this macOS laptop) parsed table-driven,
+// aya compute probes: recorded probe outputs (a Linux RTX 4090 host, this macOS laptop) parsed table-driven,
 // the ssh call against a fake ssh on PATH, and the same script run here through sh. No test reaches a real host.
 
 import { test } from "node:test";

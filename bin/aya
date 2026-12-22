@@ -88,6 +88,7 @@ Usage:
                                      per sender and receiver, rounds, holds,
                                      inboxes, read marks, commits (--now: the
                                      lead's round digest instead)
+  aya teams ...                      Another name of aya team
   aya debug on|off|status            Turn on/off writing every team decision
                                      to the team's debug log
   aya present --title <t> <--html f|--image f|--table f|--metric v> [--id <a>] [--no-open] [--asset path]
@@ -105,19 +106,20 @@ Usage:
                                      written one, never overwrites without --replace
   aya presets [--json]               List presets, whether each is installed and
                                      whether a role's pane of it reaches Aya
-  aya machines [--json]              Show machines: GPU, CPU, memory, API or
+  aya compute [--json]               Show machines: GPU, CPU, memory, API or
                                      Ollama models and who claimed each
-  aya machines hosts [--json]        List known ssh hosts and which are added
-  aya machines add "sentence"        Propose machines; the user adds them in Aya
-  aya machines remove id             Remove a machine (asks in Aya)
-  aya machines configure id ollama [port]
-  aya machines configure id openai-compatible url [--token-stdin | --clear-token]
+  aya compute hosts [--json]         List known ssh hosts and which are added
+  aya compute add "sentence"         Propose machines; the user adds them in Aya
+  aya compute remove id              Remove a machine (asks in Aya)
+  aya compute configure id ollama [port]
+  aya compute configure id openai-compatible url [--token-stdin | --clear-token]
                                      Configure the backend; a token comes only
                                      from stdin, never from command arguments
-  aya machines claim id "purpose" [--replace]
+  aya compute claim id "purpose" [--replace]
                                      Say you use a machine (advisory; refused while
                                      someone else holds it, unless --replace)
-  aya machines release id            Clear a machine's claim
+  aya compute release id             Clear a machine's claim
+  aya machines ...                   The earlier name of aya compute; still works
   aya board [--json] [--project slug]
                                      Show the project's Kanban board
   aya board search query [--archive|--active] [--json] [--project slug]
@@ -481,10 +483,10 @@ function connect() {
     const deadline = setTimeout(() => {
       // Aya stops waiting on its Add dialog once this connection closes, so a late click adds nothing.
       // A dialog with no Aya window behind it can stay open on macOS; answering it then changes nothing, so say only that.
-      const asked = request.type === "machines" && (request.argv[0] === "add" || request.argv[0] === "remove") ? request.argv[0] : null;
+      const asked = request.type === "machines" && { add: "added", remove: "removed", configure: "changed" }[request.argv[0]];
       console.error(
         asked
-          ? `aya: no answer from Aya after ${REPLY_TIMEOUT_MS / 1000} s; nothing was ${asked === "add" ? "added" : "removed"}, and answering Aya's dialog now changes nothing. Run the ${asked} again when you can answer it.`
+          ? `aya: no answer from Aya after ${REPLY_TIMEOUT_MS / 1000} s; nothing was ${asked}, and answering Aya's dialog now changes nothing. Run the ${request.argv[0]} again when you can answer it.`
           : `aya: no answer from Aya after ${REPLY_TIMEOUT_MS / 1000} s; the command may still be in progress (a team message shows in aya team inbox once typed).`,
       );
       process.exitCode = 1;
@@ -868,7 +870,7 @@ case "$command" in
   capabilities)
     send_control capabilities
     ;;
-  machines)
+  compute|machines)
     shift
     send_control machines "$@" 3<&0
     ;;
@@ -1112,7 +1114,7 @@ case "$command" in
         ;;
     esac
     ;;
-  team)
+  team|teams)
     [ "$#" -eq 0 ] || shift
     action="${1:-}"
     [ "$#" -eq 0 ] || shift

@@ -1,5 +1,5 @@
 // The status bar's machines item: one icon, so six machines never fill the bar; its popover says what each has loaded
-// and who claimed it. Hidden until a machine is added (Settings > Compute or `aya machines add`).
+// and who claimed it. Hidden until a machine is added (Settings > Compute or `aya compute add`).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MachineView } from "../types";

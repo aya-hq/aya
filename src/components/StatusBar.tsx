@@ -761,6 +761,7 @@ function StatusBarImpl({
         data-testid="teams-toggle"
         className="aya-statusbar-item aya-statusbar-button"
         type="button"
+        aria-label="Teams"
         title="Teams: roles and messages between panes"
         onMouseDown={(e) => e.preventDefault()}
         onClick={onOpenTeams}
@@ -769,7 +770,6 @@ function StatusBarImpl({
         <span style={{ fontFamily: "Material Symbols Outlined", fontSize: ICON_SIZE_SM_PX }}>
           groups
         </span>
-        teams
       </button>
       <button
         className={`aya-statusbar-item aya-statusbar-button ${

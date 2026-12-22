@@ -106,7 +106,7 @@ const AS_TESTER = { AYA_TERMINAL_ID: "pane-t" };
 // [command, where the hostile text comes from, args, env, stream that shows it, exit status]
 const CASES = [
   ["open", "the window's refusal", ["open", directory], {}, "stderr", 1],
-  ["machines", "a host's CPU and model names", ["machines"], {}, "stdout", 0],
+  ["compute", "a host's CPU and model names", ["compute"], {}, "stdout", 0],
   ["pane list", "a tab name", ["pane", "list"], {}, "stdout", 0],
   ["pane read", "a pane's screen", ["pane", "read", PANE], {}, "stdout", 0],
   ["pane send", "a tab name in the refusal", ["pane", "send", PANE, "hi"], {}, "stderr", 1],

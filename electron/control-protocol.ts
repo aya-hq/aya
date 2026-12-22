@@ -104,7 +104,7 @@ export type ControlRequest =
       projectSlug?: string;
     }
   | { type: "capabilities" }
-  // aya machines: argv as typed after "machines".
+  // aya compute (or aya machines, its earlier name): argv as typed after the command. The type keeps its name so a CLI and an app of different versions understand each other.
   | { type: "machines"; argv: string[]; user?: string; token?: string }
   // aya board: argv as typed after "board".
   | { type: "board"; argv: string[]; projectSlug?: string; cwd?: string }

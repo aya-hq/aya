@@ -1,4 +1,4 @@
-// The status bar item and its popover: one table over the states a machine can be in, so each says what `aya machines` says.
+// The status bar item and its popover: one table over the states a machine can be in, so each says what `aya compute` says.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -71,7 +71,7 @@ test("the add answer in Settings is a sentence, not the CLI's draft", () => {
     ["Draft:\n  local  local  ollama port 11434\nadded local  local  ollama port 11434\n", "Added local."],
     ["Draft:\n  a  ssh:a  ollama port 11434\n  b  ssh:b  ollama port 11434\nadded a  ssh:a  ollama port 11434\nadded b  ssh:b  ollama port 11434\n", "Added a and b."],
     ["Draft:\n  local  local  ollama port 11434\nNot added: cancelled in Aya.\n", "Not added: cancelled in Aya."],
-    ["Nothing to add from that sentence.\n  zzz: no such Host in ~/.ssh/config and no known host (aya machines hosts lists them)\n", "Nothing to add from that sentence. zzz: no such host by that name, and none is known."],
+    ["Nothing to add from that sentence.\n  zzz: no such Host in ~/.ssh/config and no known host (aya compute hosts lists them)\n", "Nothing to add from that sentence. zzz: no such host by that name, and none is known."],
     ["Draft:\n  m  ssh:m  ollama port 11434\n  athena: already added\n  Did you mean this machine by \"laptop\"? Say local to add it, or name its ssh alias.\nadded m  ssh:m  ollama port 11434\n", 'Added m. athena is already added. Did you mean this machine by "laptop"? Say local to add it, or name its ssh alias.'],
     ["Nothing to add from that sentence.\n  this machine: already added\n", "Nothing to add from that sentence. this machine is already added."],
   ];

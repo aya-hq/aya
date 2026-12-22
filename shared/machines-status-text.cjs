@@ -1,6 +1,6 @@
 const { printable } = require("./printable.cjs");
 
-// Shared by the status-bar renderer and `aya machines` so the repair text stays the same.
+// Shared by the status-bar renderer and `aya compute` so the repair text stays the same.
 function hostTelemetryUnavailableText(error, sshTarget) {
   const reason = printable(String(error || "SSH probe failed"))
     .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")

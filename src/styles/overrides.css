@@ -1290,6 +1290,17 @@
   color: var(--fg-primary);
   margin-bottom: 4px;
 }
+.aya-teams-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.aya-teams-title-icon {
+  font-family: "Material Symbols Outlined";
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1;
+}
 .aya-project-import-modal {
   width: 520px;
 }

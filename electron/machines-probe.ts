@@ -1,6 +1,6 @@
 import type { GpuLoad,LoadedModel } from '../shared/ipc-types';
 export type { GpuLoad,LoadedModel } from '../shared/ipc-types';
-// Read-only probes of a machine for `aya machines` (docs/machines.md).
+// Read-only probes of a machine for `aya compute` (docs/machines.md).
 
 import type { ApiState } from "./machines-api";
 import { lastStderrLine,requireSshTarget,runProcess,runSsh,sshFailure } from "./ssh";

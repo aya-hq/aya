@@ -1,4 +1,4 @@
-// The user's yes for aya machines add, remove and configure: a native dialog in Aya, never an answer the CLI caller can give.
+// The user's yes for aya compute add, remove and configure: a native dialog in Aya, never an answer the CLI caller can give.
 
 import type { BrowserWindow } from "electron";
 import { printable } from "./printable";
