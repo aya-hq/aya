@@ -54,7 +54,6 @@ export interface GuiActions {
   steer: { value: string | { text: string; writtenAt?: number }; result: unknown };
   'set-permission-mode': { value: GuiPermissionMode; result: { permissionMode: GuiPermissionMode } };
   'pick-attachments': { result: GuiAttachment[] };
-  'adopt-attachments': { value: { from: string; ids: string[] }; result: GuiAttachment[] };
   'paste-image': { result: GuiAttachment | null };
   /** A picture pasted or dropped without a file of its own (a screenshot on the clipboard, a browser's image), as base64. */
   'attach-image-data': { value: { name: string; data: string }; result: GuiAttachment };

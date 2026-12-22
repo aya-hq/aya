@@ -18,7 +18,6 @@ import { TeamRoleChip, TeamRoleMenuItems } from "./TeamRole";
 import { WorktreeCreateDialog, WorktreeRemoveDialog } from "./WorktreeDialogs";
 import { KanbanLauncher } from "./KanbanLauncher";
 import { WorktreeTerminalLauncher } from "./WorktreeTerminalLauncher";
-import { requestFanOut } from "../gui-fan-out";
 
 const TERMINAL_ROW = ".aya-sidebar-row[data-terminal-id]";
 
@@ -487,11 +486,6 @@ function SidebarImpl({
             title={projectRemote ? "Worktrees are available for local projects only" : "Create worktrees for this repository"}
           >
             + New worktrees{projectRemote ? " · available for local projects" : "…"}
-          </button>
-        )}
-        {!projectRemote && projectDir && onCreateWorktrees && (
-          <button type="button" className="aya-fan-out-add" onClick={() => requestFanOut({ projectSlug: projectId })} title="Send one prompt to several Conversation GUI agents, each in its own worktree">
-            + Send to several agents…
           </button>
         )}
         <div className="aya-mobile-pane-add" ref={mobileLauncherRef}>

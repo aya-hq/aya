@@ -21,7 +21,7 @@ Going to the conversation, Aya reads the session's messages back from Claude's t
 
 Aya refuses to switch while a turn is running or an approval or question waits for an answer, and says why in the header. The pane keeps its place in the layout, its folder or worktree, its name and its team role, and its mode is saved with it: it opens the same way after a restart. A remote project's panes stay terminals.
 
-Kanban tasks always start in a terminal pane; switch it afterwards if you like. **Send to several agents** always opens conversations.
+Kanban tasks always start in a terminal pane; switch it afterwards if you like.
 
 When you update from a version before this switch, Aya merges presets that differed only in the old **Conversation GUI** checkbox (say "Claude" and "Claude GUI" with the same command, account and flags) into the terminal one. Panes of the removed preset keep opening as conversations. Presets that differ in anything else that changes what runs are left alone.
 
@@ -255,14 +255,6 @@ Aya only lists, and only stops, processes that descend from that pane's agent pr
 - `@ Context` inserts unsent diff review comments or the recent output of another terminal in the project into the draft. Comments inserted this way are not marked as sent, and terminal output works only for xterm panes.
 
 Only Codex has side chat and plan mode so far.
-
-## Sending one prompt to several agents
-
-To see how different agents or models handle the same task, open the conversation settings (the tune button in the composer) and choose **Send to several agents…**, or use **+ Send to several agents…** in the sidebar of a local git project. The dialog takes the composer's draft and attached files, and lists every Claude, Codex, Pi and Antigravity preset (add one preset per model you want to compare, e.g. a Claude Opus preset and a Codex preset); each pane opens as a conversation. Pick up to six, check the starting branch, and **Start**.
-
-For each agent Aya creates a worktree and branch `aya/<name>-<preset>` next to the repository (in `<repo>.worktrees/`), all from the same base commit, opens a Conversation pane there, and sends the prompt with the attached files as soon as the agent connects. The sidebar groups each pane under its worktree with the branch name. If one worktree cannot be created (for example the path is taken), the dialog says why for that agent and starts the others; a name already used by a branch or a worktree gets a `-2` suffix instead.
-
-**Compare** (in the dialog after starting, and in the conversation settings of each pane of the run) shows each branch's diff against the shared base commit in a tab per agent: commits, uncommitted edits and new files. Review comments you add there belong to that worktree, so they appear under **@ Context** in that agent's composer. Compare is kept for the current window session; after a reload, use each pane's status bar diff. Remove worktrees you no longer need from the sidebar as usual.
 
 ## Claude in Chrome
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed **Send to several agents** and **Compare agents**. To try one task with several agents, open a worktree for each with **+ New worktrees…**. Worktrees and branches they created stay in your repositories.
 - `aya compute` is the new name of `aya machines`, matching Compute in the status bar and Settings. `aya machines` still works, with every subcommand; saved machines are unchanged.
 - `aya teams` works as another name of `aya team`.
 - `aya compute configure` says that nothing was changed when nobody answers Aya's dialog in time, as add and remove do. A remove or configure whose save is still waiting when the command gives up is no longer made afterwards.

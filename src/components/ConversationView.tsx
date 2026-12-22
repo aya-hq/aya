@@ -23,7 +23,6 @@ import { reviewCommentsBlock,terminalExcerptBlock,withContextBlock } from '../gu
 import { isSkillInvocation } from '../gui-composer-assist';
 import { findStatus,findTextMatches,stepMatch } from '../gui-find';
 import { fileChangePaths,isTurnDiffSummary,repoRelativePath,turnDiffsOf,type TurnDiffSummary } from '../gui-turn-diff';
-import { fanOutRunForTerminal,requestFanOut,requestFanOutCompare,takeFanOutMessage } from '../gui-fan-out';
 import { guiRendererRecoveryInProgress,takeGuiPaneRecovery } from '../gui-renderer-recovery';
 import { createAnnouncer,createWindowTitle,guiAnnouncement,guiWindowTitle } from '../gui-a11y';
 import { formatResetTime,isUsageLimitError,limitPaneStatus,limitStatusText,mergeCodexRateLimits,nextLimitEvent,parseUsageLimit,RESUME_PROMPT,timerDelay,turnUsageLimit,type CodexRateLimits,type GuiUsageLimit } from '../gui-limits';
@@ -896,17 +895,6 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
     // Queue changes drive dispatch. Model/effort changes apply to the next turn.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, busy, sideQuestion, queueHeld, queue, requests.length, edit.editing, dispatchRevision, steerPending]);
-  useEffect(() => {
-    // A pane opened by "Send to several agents" sends its prompt once, when the agent first connects.
-    if (!ready || !restored || switching) return;
-    const fanOut = takeFanOutMessage(terminal.id);
-    if (!fanOut) return;
-    void (async () => {
-      const files = fanOut.attachments ? await invoke('adopt-attachments', fanOut.attachments).catch((e: unknown) => { fail(e); return null; }) : [];
-      if (files) await dispatch(fanOut.text, files); else setPrompt(fanOut.text);
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, restored, switching]);
   const editPending = useRef(false);
   /** Edit from here: rewind the agent (and files, if chosen), drop the message and everything after it, then send the new text. */
   const sendEdited = async (text: string) => {
@@ -1314,14 +1302,6 @@ function ConversationSession({ headerSlot = null, terminal, preset, snippets, sn
             title="Show the agent's predicted next message in the empty composer; Tab uses it"
             onClick={() => assist.setSuggestionsOn(!assist.suggestionsOn)}>Suggestions {assist.suggestionsOn ? 'on' : 'off'}</button>}
           {stash.length > 0 && <small className="aya-gui-stash" title="Cmd+S in an empty composer brings the latest one back">Stash {stash.length}</small>}
-        </div>
-        <div className="aya-composer-options-fan-out">
-          <button type="button" title="Start this message in a separate worktree for each of several agents" onClick={() => {
-            setOptionsOpen(false);
-            requestFanOut({ projectSlug: terminal.projectSlug, text: prompt, sourceTerminalId: terminal.id, attachments: attachments.map(({ id, name, image }) => ({ id, name, image })) });
-          }}>Send to several agents…</button>
-          {fanOutRunForTerminal(terminal.id) && <button type="button" title="Show each agent's branch diff side by side"
-            onClick={() => { setOptionsOpen(false); requestFanOutCompare(fanOutRunForTerminal(terminal.id)!.id); }}>Compare agents…</button>}
         </div>
         <small className="aya-gui-enter-hint">{busy ? followUpHint(followUp, capabilities.steer) : 'Shift+Enter for a new line'}</small>
       </ComposerOptions>{showStop(busy, backgroundAgents) && <button type="button" className="aya-gui-stop" onClick={() => { setQueueHeld(true); void invoke('interrupt').catch(fail); }}>Stop</button>}{busy && <>{capabilities.steer && prompt.trim() && !prompt.startsWith('/') && !attachments.length && <button type="button" className="aya-gui-steer-secondary" disabled={steerPending} title={steerPending ? "Sending steer…" : "Send into the running turn"} onClick={() => void steer(prompt)}>{steerPending ? "Sending…" : "Steer ↗"}</button>}</>}<button className="aya-gui-send" disabled={!ready || (!prompt.trim() && !attachments.length)}>{noteTarget ? 'Decline with note' : sendLabel(sendAction({ mustWait: busy || Boolean(sideQuestion) || queue.length > 0, busy, steerSupported: capabilities.steer, preference: followUp, opposite: false, hasAttachments: attachments.length > 0, isCommand: prompt.startsWith('/') && !isSkillInvocation(guiAgent, prompt, agentInvocables, availableCommands) }))}</button></div>

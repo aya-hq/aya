@@ -50,7 +50,6 @@ const PAYLOADS = {
   steer: v => string(v) || shape({ text: string, writtenAt: optional(finite) })(v),
   'set-permission-mode': string,
   'pick-attachments': none,
-  'adopt-attachments': shape({ from: string, ids: strings }),
   'paste-image': none,
   'attach-image-data': shape({ name: string, data: string }),
   'attach-image-url': string,

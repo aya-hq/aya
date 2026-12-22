@@ -553,14 +553,6 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       let owned = attachments.get(key); if (!owned) { owned = new Map(); attachments.set(key, owned); }
       return result.filePaths.map(file => { const item = { id: randomUUID(), name: path.basename(file), path: file, image: /\.(png|jpe?g|webp)$/i.test(file) }; owned!.set(item.id, item); return item; });
     }
-    if (action === 'adopt-attachments') {
-      // "Send to several agents": reuse files another pane of this window attached, by id only.
-      const source = attachments.get(`${event.sender.id}:${value.from}`);
-      let owned = attachments.get(key); if (!owned) { owned = new Map(); attachments.set(key, owned); }
-      const adopted = value.ids.slice(0, 20).map(fileId => { const file = source?.get(fileId); if (!file) throw Error('The attached files are no longer available'); return file; });
-      for (const file of adopted) owned.set(file.id, file);
-      return adopted;
-    }
     if (action === 'attach-image-data' || action === 'attach-image-url') {
       const source = action === 'attach-image-url' ? await downloadPicture(value) : { name: value.name, bytes: Buffer.from(value.data, 'base64') };
       const picture = pictureForAgent(source.bytes, buffer => { const image = nativeImage.createFromBuffer(buffer); return image.isEmpty() ? null : image.toPNG(); });

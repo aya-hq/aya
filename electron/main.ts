@@ -1,6 +1,5 @@
 import { createBoardInputProtection } from "./board-notices";
 import { busyGuiSessionCount,flushGuiConversationsForQuit,guiPanePid,isGuiPaneConnected,isGuiPaneStopped,isGuiPaneWorking,isGuiSessionBusy,prepareGuiRendererRecovery,registerCodexGuiIpc } from "./codex-gui-ipc";
-import { registerFanOutIpc } from "./gui-fan-out";
 import { registerWidgetScheme } from './gui-artifact-documents';
 import { HOLD_CONVERSATION, HOLD_CONVERSATION_STOPPED, isUserOnlyHold } from "./pane-holds";
 import { findAuthTransferTicket } from "./pty-host-auth-ticket";
@@ -701,7 +700,6 @@ function assertSpawnAllowed(): void {
 
 function registerIpc(): TeamRunner {
   registerCodexGuiIpc(externalShell.openExternal, createGuardedWindow, assertSpawnAllowed, (paneId, binding) => guiStart(paneId, binding, { ...paneBriefDeps, windowsOf: (slug) => windowSlices.windowsOf(slug) }));
-  registerFanOutIpc(ipcMain);
   handoverDisplays.register(ipcMain);
   // Aya Web reuses these handlers over WebSocket - record every registration
   // (must run before the first ipcMain.handle below).
