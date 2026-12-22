@@ -1,0 +1,50 @@
+<style>
+  :root { color-scheme: light; --bg: #eef3e9; --ink: #263128; --muted: #536550; --accent: #47672f; --bad: #943938; }
+  * { box-sizing: border-box; } body { margin: 0; padding: 22px 24px; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, sans-serif; }
+  h1 { font-size: 19px; margin: 0; letter-spacing: -.01em; } p { margin: 4px 0 0; color: var(--muted); }
+  .n { display: flex; gap: 30px; margin: 20px 0 6px; } .n b { display: block; font-size: 30px; line-height: 1.1; letter-spacing: -.03em; } .n span { color: var(--muted); } .n .bad b { color: var(--bad); }
+  svg { width: 100%; display: block; overflow: visible; } text { fill: var(--muted); font: 11px system-ui, sans-serif; }
+  .row { display: flex; gap: 8px; margin: 14px 0 0; flex-wrap: wrap; } button { font: 600 13px system-ui, sans-serif; padding: 8px 13px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); background: none; color: var(--ink); } button.on { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+  .bars { margin-top: 22px; } .bars div { display: grid; grid-template-columns: 104px 1fr 58px; gap: 10px; align-items: center; margin-top: 9px; } .bars i { height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 45%, transparent); } .bars .bad i { background: var(--bad); } .bars span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  path, circle, .bars i { transition: d .45s, cy .45s, width .45s; }
+  @keyframes draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+  @keyframes appear { from { opacity: 0; } }
+  .draw #ok { animation: draw .7s ease-in both; } .draw #slow { animation: draw .5s .7s ease-out both; } .draw #now { animation: appear .2s 1.15s both; }
+  @media (prefers-reduced-motion: reduce) { *, .draw * { transition: none !important; animation: none !important; } }
+  html, body { transition: background-color .25s, color .25s; }
+</style>
+<h1>Checkout time, last 14 days</h1><p>95th percentile, <span id="where">all regions</span></p>
+<div class="n"><div><b id="before">410 ms</b><span>before #482</span></div><div class="bad"><b id="after">1.9 s</b><span>after #482</span></div></div>
+<svg viewBox="0 0 420 170" role="img" aria-label="Checkout time jumps after pull request 482">
+  <g stroke="currentColor" stroke-opacity=".14"><path d="M0 20H420M0 80H420M0 140H420"/></g>
+  <text x="0" y="14">2 s</text><text x="0" y="74">1 s</text>
+  <path d="M250 12V140" stroke="var(--bad)" stroke-dasharray="4 4"/><text x="244" y="26" text-anchor="end" style="fill:var(--bad);font-weight:600">#482 deployed</text>
+  <path id="ok" pathLength="1" d="M0 114L31 117L62 113L93 116L124 112L155 117L186 115L217 116L250 114" fill="none" stroke="var(--accent)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
+  <path id="slow" pathLength="1" d="M250 114L279 44L310 30L341 34L372 25L403 27" fill="none" stroke="var(--bad)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle id="now" cx="403" cy="27" r="5" fill="var(--bad)"/>
+  <text x="0" y="160">9 Dec</text><text x="250" y="160" text-anchor="middle">17 Dec</text><text x="420" y="160" text-anchor="end">22 Dec</text>
+</svg>
+<div class="row" id="regions"><button class="on" aria-pressed="true">All regions</button><button aria-pressed="false">Europe</button><button aria-pressed="false">US</button></div>
+<div class="bars"><b>Where the time goes</b>
+  <div><span>Cart</span><i style="width:5%"></i><span>90 ms</span></div><div class="bad"><span>Tax rates</span><i style="width:90%"></i><span>1.5 s</span></div><div><span>Payment</span><i style="width:19%"></i><span>310 ms</span></div></div>
+<div class="row" id="ask"><button onclick="window.ayaWidget.suggest('Show me the 14 tax requests')">Show the tax requests</button></div>
+<script>
+  // Milliseconds per day before and after the pull request, then per step: cart, tax rates, payment.
+  const regions = {
+    "All regions": [[433, 383, 450, 400, 467, 383, 417, 400, 433], [1600, 1833, 1767, 1917, 1883], [90, 1500, 310], "410 ms", "1.9 s"],
+    "Europe": [[333, 350, 317, 350, 333, 367, 333, 350, 333], [1183, 1317, 1267, 1350, 1333], [80, 990, 260], "340 ms", "1.3 s"],
+    "US": [[500, 467, 517, 483, 533, 467, 500, 483, 500], [1950, 2050, 2000, 2117, 2083], [100, 1660, 340], "490 ms", "2.1 s"],
+  };
+  const y = (ms) => Math.round(140 - ms * .06), $ = (id) => document.getElementById(id);
+  const seconds = (ms) => ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(1) + " s";
+  for (const button of $("regions").children) button.onclick = () => {
+    const name = button.textContent, [before, after, steps, was, is] = regions[name];
+    for (const other of $("regions").children) { other.classList.toggle("on", other === button); other.setAttribute("aria-pressed", other === button); }
+    const line = (points) => points.map(([x, ms], i) => (i ? "L" : "M") + x + " " + y(ms)).join("");
+    const ok = before.map((ms, i) => [[0, 31, 62, 93, 124, 155, 186, 217, 250][i], ms]);
+    const slow = [ok.at(-1), ...after.map((ms, i) => [[279, 310, 341, 372, 403][i], ms])];
+    for (const [id, points] of [["ok", ok], ["slow", slow]]) { $(id).style.d = `path("${line(points)}")`; }
+    $("now").style.cy = y(after.at(-1)) + "px";
+    $("where").textContent = name === "All regions" ? "all regions" : name; $("before").textContent = was; $("after").textContent = is;
+    document.querySelectorAll(".bars div").forEach((row, i) => { row.querySelector("i").style.width = steps[i] / 16.6 + "%"; row.lastElementChild.textContent = seconds(steps[i]); });
+  };
+</script>

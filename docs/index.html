@@ -3,649 +3,187 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Aya - workspace for long-lived coding agents</title>
-    <meta
-      name="description"
-      content="A free, open-source desktop workspace for long-lived Claude Code, Codex, and other coding agents, organized by project, with tiling splits, a waiting-agent status rail, and multi-agent teams."
-    />
-    <meta property="og:title" content="Aya - workspace for coding agents" />
-    <meta
-      property="og:description"
-      content="Persistent agent terminals that survive quits and updates, tiling splits, a waiting-pane status rail, multi-agent teams, inline diff review, local usage analytics, and an optional Conversation GUI."
-    />
-    <meta property="og:image" content="https://aya.codes/assets/aya-tiling.png" />
+    <title>Aya: Claude Code and Codex, out of the terminal</title>
+    <meta name="description" content="A free desktop app for the coding agents you already use. Talk to Claude Code and Codex, open the charts and prototypes they make, and check every change." />
+    <meta property="og:title" content="Aya: Claude Code and Codex, out of the terminal" />
+    <meta property="og:description" content="A free desktop app for the coding agents you already use. Talk to Claude Code and Codex, open what they make, and check every change." />
+    <meta property="og:image" content="https://aya.codes/assets/site/og.png" />
     <meta property="og:url" content="https://aya.codes/" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="canonical" href="https://aya.codes/" />
-    <meta name="theme-color" content="#0a0d0c" />
-    <link rel="icon" href="assets/aya-icon.png" />
-    <link rel="apple-touch-icon" href="assets/aya-icon.png" />
+    <meta name="theme-color" content="#eef3e9" />
+    <link rel="icon" href="assets/aya-mark.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="assets/aya-mark.png" />
+    <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <script>
+      // The page wears one of Aya's own Studio palettes: yours if you picked one here, else by light or dark mode.
+      let theme;
+      try { theme = localStorage.getItem("theme"); } catch {}
+      if (!["sage", "paper", "midnight", "plum"].includes(theme)) theme = matchMedia("(prefers-color-scheme: dark)").matches ? "midnight" : "sage";
+      document.documentElement.dataset.theme = theme;
+    </script>
     <style>
-      :root {
-        --bg: #090c0b;
-        --bg-2: #0d1110;
-        --panel: #121716;
-        --panel-2: #171e1c;
-        --line: rgba(235, 229, 214, 0.12);
-        --line-strong: rgba(235, 229, 214, 0.22);
-        --text: #ece7da;
-        --muted: #a6a39a;
-        --dim: #6e706a;
-        --green: #84db9b;
-        --shadow: rgba(0, 0, 0, 0.48);
-        color-scheme: dark;
-        font-family:
-          Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
-          sans-serif;
-      }
-
-      * {
-        box-sizing: border-box;
-      }
-
-      html {
-        scroll-behavior: smooth;
-      }
-
-      body {
-        margin: 0;
-        min-width: 320px;
-        color: var(--text);
-        background:
-          radial-gradient(ellipse 900px 420px at 20% 0%, rgba(132, 219, 155, 0.08), transparent 70%),
-          var(--bg);
-        line-height: 1.55;
-        -webkit-font-smoothing: antialiased;
-      }
-
-      a {
-        color: inherit;
-        text-decoration: none;
-      }
-
-      img {
-        display: block;
-        max-width: 100%;
-      }
-
-      code,
-      pre {
-        font-family:
-          "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas,
-          monospace;
-      }
-
-      h1,
-      h2,
-      h3,
-      p {
-        margin: 0;
-      }
-
-      /* ---------------- Header ---------------- */
-      .site-header {
-        position: sticky;
-        top: 0;
-        z-index: 20;
-        border-bottom: 1px solid rgba(235, 229, 214, 0.08);
-        background: rgba(9, 12, 11, 0.86);
-        backdrop-filter: blur(18px);
-      }
-
-      .nav,
-      .section-inner,
-      .footer-inner {
-        width: min(1180px, calc(100% - 40px));
-        margin: 0 auto;
-      }
-
-      .nav {
-        min-height: 66px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 20px;
-      }
-
-      .brand {
-        display: inline-flex;
-        align-items: center;
-        gap: 12px;
-        font-weight: 740;
-        font-size: 1.02rem;
-      }
-
-      .brand img {
-        width: 34px;
-        height: 34px;
-        border-radius: 8px;
-      }
-
-      .nav-links {
-        display: flex;
-        align-items: center;
-        gap: 24px;
-        color: var(--muted);
-        font-size: 0.94rem;
-      }
-
-      .nav-links a:hover {
-        color: var(--text);
-      }
-
-      .nav-cta,
-      .button {
-        min-height: 40px;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border-radius: 8px;
-        border: 1px solid var(--line-strong);
-        padding: 0 16px;
-        font-size: 0.94rem;
-        font-weight: 680;
-        white-space: nowrap;
-        transition: opacity 120ms ease, background 120ms ease;
-      }
-
-      .nav-cta,
-      .button.primary {
-        color: #061008;
-        border-color: transparent;
-        background: var(--green);
-      }
-
-      .nav-cta:hover,
-      .button.primary:hover {
-        opacity: 0.92;
-      }
-
-      .button.secondary {
-        color: var(--text);
-        background: rgba(235, 229, 214, 0.05);
-      }
-
-      .button.secondary:hover {
-        background: rgba(235, 229, 214, 0.1);
-      }
-
-      /* ---------------- Main Layout ---------------- */
-      main {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: 108px;
-        padding-bottom: 96px;
-      }
-
-      /* ---------------- Hero ---------------- */
-      .hero {
-        padding: 72px 0 28px;
-      }
-
-      .hero-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 0.86fr) minmax(440px, 1.14fr);
-        gap: 56px;
-        align-items: center;
-      }
-
-      .eyebrow {
-        display: inline-block;
-        color: var(--green);
-        font-size: 0.8rem;
-        font-weight: 720;
-        letter-spacing: 0.09em;
-        text-transform: uppercase;
-      }
-
-      h1 {
-        margin-top: 18px;
-        font-size: clamp(4.4rem, 10vw, 8.2rem);
-        line-height: 0.9;
-        letter-spacing: -0.03em;
-      }
-
-      .hero-lede {
-        max-width: 36rem;
-        margin-top: 26px;
-        color: var(--muted);
-        font-size: clamp(1.06rem, 1.8vw, 1.26rem);
-        line-height: 1.55;
-      }
-
-      .hero-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-        margin-top: 32px;
-      }
-
-      .hero-points {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 18px;
-        max-width: 540px;
-        margin-top: 40px;
-      }
-
-      .hero-point {
-        border-top: 1px solid var(--line);
-        padding-top: 14px;
-      }
-
-      .hero-point strong {
-        display: block;
-        font-size: 1.05rem;
-      }
-
-      .hero-point span {
-        display: block;
-        margin-top: 4px;
-        color: var(--muted);
-        font-size: 0.88rem;
-        line-height: 1.45;
-      }
-
-      .app-preview {
-        position: relative;
-        min-width: 0;
-      }
-
-      .screenshot-frame,
-      .shot-frame {
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        background: #0b0f0e;
-        box-shadow: 0 34px 90px var(--shadow);
-        overflow: hidden;
-      }
-
-      .screenshot-frame img,
-      .shot-frame img {
-        width: 100%;
-        aspect-ratio: 1440 / 900;
-        object-fit: cover;
-      }
-
-      /* ---------------- 4-Column Strip ---------------- */
-      .strip {
-        border-block: 1px solid rgba(235, 229, 214, 0.1);
-        background: var(--bg-2);
-      }
-
-      .strip .section-inner {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 1px;
-        background: rgba(235, 229, 214, 0.08);
-      }
-
-      .strip-item {
-        padding: 28px 24px;
-        background: var(--bg-2);
-      }
-
-      .strip-item b {
-        color: var(--green);
-        font-family:
-          "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, monospace;
-        font-size: 0.78rem;
-        letter-spacing: 0.08em;
-      }
-
-      .strip-item span {
-        display: block;
-        margin-top: 10px;
-        font-size: 1.02rem;
-        font-weight: 640;
-        line-height: 1.4;
-      }
-
-      /* ---------------- Section Headings ---------------- */
-      .section-heading {
-        max-width: 720px;
-      }
-
-      .section-heading h2 {
-        font-size: clamp(2rem, 3.8vw, 3.1rem);
-        line-height: 1.06;
-        letter-spacing: -0.02em;
-      }
-
-      .section-heading p {
-        margin-top: 16px;
-        color: var(--muted);
-        font-size: 1.06rem;
-      }
-
-      /* ---------------- Feature Rows ---------------- */
-      .feature-stack {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr);
-        gap: 64px;
-        margin-top: 52px;
-      }
-
-      .feature-row {
-        display: grid;
-        grid-template-columns: minmax(280px, 0.68fr) minmax(0, 1.32fr);
-        gap: 40px;
-        align-items: center;
-      }
-
-      .feature-row:nth-child(even) {
-        grid-template-columns: minmax(0, 1.32fr) minmax(280px, 0.68fr);
-      }
-
-      .feature-copy {
-        min-width: 0;
-      }
-
-      .feature-copy h3 {
-        font-size: clamp(1.45rem, 2.3vw, 2rem);
-        line-height: 1.12;
-        letter-spacing: -0.01em;
-      }
-
-      .feature-copy p {
-        margin-top: 14px;
-        color: var(--muted);
-        font-size: 0.98rem;
-      }
-
-      .feature-copy code,
-      .mini-feature code,
-      .section-heading code {
-        padding: 2px 6px;
-        border-radius: 5px;
-        background: rgba(235, 229, 214, 0.07);
-        color: var(--text);
-        font-size: 0.86em;
-      }
-
-      .feature-list {
-        display: grid;
-        gap: 10px;
-        margin: 22px 0 0;
-        padding: 0;
-        color: var(--muted);
-        font-size: 0.94rem;
-        list-style: none;
-      }
-
-      .feature-list li {
-        position: relative;
-        padding-left: 18px;
-      }
-
-      .feature-list li::before {
-        content: "";
-        position: absolute;
-        left: 0;
-        top: 9px;
-        width: 6px;
-        height: 6px;
-        border-radius: 999px;
-        background: var(--green);
-      }
-
-      /* ---------------- Grid of Capabilities ---------------- */
-      .mini-features {
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 18px;
-        margin-top: 64px;
-      }
-
-      .mini-feature {
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        padding: 24px;
-        background: var(--panel);
-      }
-
-      .mini-feature strong {
-        display: block;
-        font-size: 1.05rem;
-      }
-
-      .mini-feature span {
-        display: block;
-        margin-top: 8px;
-        color: var(--muted);
-        font-size: 0.92rem;
-        line-height: 1.5;
-      }
-
-      /* ---------------- CLI Section ---------------- */
-      .terminal-section {
-        display: grid;
-        grid-template-columns: minmax(0, 0.82fr) minmax(420px, 1.18fr);
-        gap: 40px;
-        align-items: start;
-      }
-
-      .code-block {
-        min-width: 0;
-        border: 1px solid var(--line);
-        border-radius: 10px;
-        background: #070a09;
-        box-shadow: 0 24px 64px var(--shadow);
-        overflow: hidden;
-      }
-
-      .code-block-header {
-        padding: 12px 20px;
-        border-bottom: 1px solid rgba(235, 229, 214, 0.08);
-        color: var(--dim);
-        font-family:
-          "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, monospace;
-        font-size: 0.76rem;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-      }
-
-      pre {
-        margin: 0;
-        overflow-x: auto;
-        padding: 22px;
-        color: #d4ddd8;
-        font-size: 0.83rem;
-        line-height: 1.68;
-      }
-
-      .prompt {
-        color: var(--green);
-        user-select: none;
-      }
-
-      .comment {
-        color: var(--dim);
-      }
-
-      /* ---------------- Install ---------------- */
-      .install {
-        border-block: 1px solid rgba(235, 229, 214, 0.1);
-        background:
-          linear-gradient(90deg, rgba(132, 219, 155, 0.08), transparent 38%),
-          var(--bg-2);
-      }
-
-      .install .section-inner {
-        display: grid;
-        grid-template-columns: minmax(0, 0.92fr) minmax(360px, 1.08fr);
-        gap: 40px;
-        align-items: center;
-        padding-block: 52px;
-      }
-
-      .install h2 {
-        font-size: clamp(1.85rem, 3vw, 2.6rem);
-        line-height: 1.08;
-      }
-
-      .install p {
-        margin-top: 14px;
-        color: var(--muted);
-      }
-
-      .install-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-        margin-top: 24px;
-      }
-
-      /* ---------------- Footer ---------------- */
-      .site-footer {
-        border-top: 1px solid rgba(235, 229, 214, 0.08);
-        padding: 32px 0;
-        color: var(--muted);
-      }
-
-      .footer-inner {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 16px;
-        font-size: 0.92rem;
-      }
-
-      .footer-links {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 22px;
-      }
-
-      .footer-links a:hover {
-        color: var(--text);
-      }
-
-      /* ---------------- Responsive ---------------- */
-      @media (max-width: 980px) {
-        main {
-          gap: 80px;
-        }
-
-        .hero {
-          padding-top: 48px;
-        }
-
-        .hero-grid,
-        .feature-row,
-        .feature-row:nth-child(even),
-        .terminal-section,
-        .install .section-inner {
-          grid-template-columns: minmax(0, 1fr);
-        }
-
-        .feature-row:nth-child(even) .feature-copy {
-          order: -1;
-        }
-
-        .strip .section-inner,
-        .mini-features {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-      }
-
-      @media (max-width: 680px) {
-        .nav-links a:not(.nav-cta) {
-          display: none;
-        }
-
-        .hero-points,
-        .strip .section-inner,
-        .mini-features {
-          grid-template-columns: minmax(0, 1fr);
-        }
-
-        .hero-actions,
-        .install-actions {
-          flex-direction: column;
-          align-items: stretch;
-        }
-
-        .button {
-          width: 100%;
-        }
-
-        pre {
-          white-space: pre-wrap;
-          overflow-wrap: anywhere;
-        }
-
-        .footer-inner {
-          align-items: flex-start;
-          flex-direction: column;
-        }
-      }
+      @font-face { font-family: "Inter"; font-weight: 100 900; font-display: swap; src: url("assets/fonts/inter-latin.woff2") format("woff2"); }
+      @font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url("assets/fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); }
+
+      /* src/studio-theme.ts */
+      :root, [data-theme="sage"] { color-scheme: light; --bg: #eef3e9; --ink: #263128; --muted: #536550; --accent: #47672f; }
+      [data-theme="paper"] { color-scheme: light; --bg: #faf9f5; --ink: #242c29; --muted: #52615a; --accent: #286859; }
+      [data-theme="midnight"] { color-scheme: dark; --bg: #192333; --ink: #e6edf9; --muted: #a9bad1; --accent: #99baff; }
+      [data-theme="plum"] { color-scheme: dark; --bg: #2e2432; --ink: #f6eaf5; --muted: #c5b0c5; --accent: #e7a6cd; }
+      :root { --line: color-mix(in srgb, var(--ink) 18%, var(--bg)); --tint: color-mix(in srgb, var(--accent) 12%, var(--bg)); --mono: "JetBrains Mono", ui-monospace, Menlo, monospace; }
+
+      * { box-sizing: border-box; }
+      html { background: var(--bg); scroll-behavior: smooth; scroll-padding-top: 24px; transition: background-color .25s; }
+      @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; transition: none; } ::view-transition-new(root) { animation: none; } }
+      body { margin: 0; color: var(--ink); font: 400 18px/1.55 "Inter", system-ui, sans-serif; }
+      h1, h2, h3, p, figure, ul { margin: 0; }
+      h1, h2 { font-weight: 640; letter-spacing: -0.04em; text-wrap: balance; }
+      h1 { font-size: clamp(42px, 7vw, 92px); line-height: 1; }
+      h2 { font-size: clamp(32px, 4.3vw, 54px); line-height: 1.06; }
+      h3 { font-size: 24px; line-height: 1.25; font-weight: 620; letter-spacing: -0.02em; }
+      p { text-wrap: pretty; }
+      a { color: inherit; text-underline-offset: 3px; }
+      img { display: block; width: 100%; height: auto; }
+      button { font: inherit; color: inherit; cursor: pointer; }
+      :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+      code { font-family: var(--mono); font-size: .86em; }
+      .wrap { width: min(1320px, 100% - 48px); margin-inline: auto; }
+      .soft { color: var(--muted); }
+
+      nav { display: flex; align-items: center; gap: 28px; padding: 20px 0; font-size: 16px; }
+      nav a { text-decoration: none; }
+      nav a:not(.brand):hover { text-decoration: underline; }
+      .brand { margin-right: auto; display: flex; align-items: center; gap: 8px; font-size: 22px; font-weight: 640; letter-spacing: -.03em; }
+      
+      .hero { padding-top: 64px; }
+      .hero h1 { max-width: 11em; }
+      .hero-side { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 28px 64px; margin-top: 32px; }
+      .hero-side > p { font-size: 21px; max-width: 31em; color: var(--muted); }
+      .get { display: flex; min-width: 0; max-width: 100%; flex-wrap: wrap; gap: 12px; }
+      .button { display: inline-flex; align-items: center; min-height: 50px; padding: 0 24px; border-radius: 10px; background: var(--accent); color: var(--bg); font-weight: 600; text-decoration: none; }
+      .button:hover { background: color-mix(in srgb, var(--accent) 84%, var(--ink)); }
+      .command { display: flex; min-height: 50px; align-items: center; max-width: 100%; border-radius: 10px; background: var(--tint); }
+      .command code { padding-left: 18px; overflow-x: auto; white-space: nowrap; }
+      .command button { align-self: stretch; min-width: 82px; border: 0; background: none; font-weight: 600; font-size: 15px; color: var(--accent); }
+      .command button:hover { text-decoration: underline; }
+
+      .stage { margin-top: 56px; }
+      .bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 32px; margin-bottom: 16px; font-size: 16px; }
+      .themes { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; border: 0; }
+      .themes button { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 14px 0 10px; border: 0; border-radius: 20px; background: none; }
+      .themes button:hover { background: var(--tint); }
+      .themes button[aria-pressed="true"] { background: var(--tint); font-weight: 600; }
+      .themes i { width: 20px; height: 20px; border-radius: 50%; border: 5px solid var(--dot); background: var(--ring); outline: 1px solid var(--line); }
+      .shot { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 34px 70px -40px rgb(10 25 15 / .6); }
+      .crop { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+
+      section { padding-top: 144px; }
+      .lead { max-width: 21em; font-size: 20px; color: var(--muted); margin-top: 18px; }
+      .split { display: grid; grid-template-columns: 5fr 8fr; gap: 40px 72px; align-items: center; }
+      .split.flip { grid-template-columns: 8fr 5fr; }
+      .split.flip > :first-child { order: 2; }
+      .artifact { width: 100%; max-width: 500px; justify-self: end; }
+      .artifact iframe { display: block; width: 100%; height: 524px; border: 0; }
+      figcaption { margin-top: 12px; font-size: 16px; color: var(--muted); }
+
+      /* A film plays over its last picture, which is sharper and stays when the film ends. */
+      .screen { position: relative; }
+      .reel { position: relative; }
+      .reel video { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .35s; }
+      .reel.over video { opacity: 0; }
+      .replay { position: absolute; right: 12px; bottom: 12px; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--bg); color: var(--ink); opacity: 0; transition: opacity .2s; }
+      .screen:hover .replay, .replay:focus-visible, .replay.idle { opacity: 1; }
+      .replay:hover { background: var(--tint); }
+      .replay svg { width: 18px; height: 18px; fill: currentColor; }
+      @media (hover: none) { .replay { opacity: 1; } }
+
+      .moves .rise { opacity: 0; translate: 0 28px; }
+      .moves .rise.in { opacity: 1; translate: 0 0; transition: opacity .6s, translate .8s cubic-bezier(.2, .7, .2, 1); transition-delay: var(--late, 0s); }
+      /* Picking a theme opens it like an iris, from the button. */
+      ::view-transition-old(root) { animation: none; }
+      ::view-transition-new(root) { animation: iris .6s cubic-bezier(.4, 0, .2, 1); }
+      @keyframes iris { from { clip-path: circle(0 at var(--x) var(--y)); } to { clip-path: circle(150vmax at var(--x) var(--y)); } }
+
+      .eye { display: block; overflow: visible; }
+      .eye .pupil { translate: var(--look-x, 0) var(--look-y, 0); transition: translate .18s ease-out; }
+      .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 64px 40px; }
+      .pair h3 { margin-top: 26px; }
+      .pair p { color: var(--muted); margin-top: 6px; max-width: 32em; }
+      .fit { aspect-ratio: 2.05; display: grid; align-items: center; background: var(--fill); }
+
+      .terminal { display: grid; grid-template-columns: 5fr 8fr; gap: 40px 72px; align-items: center; padding: 48px; margin-top: 144px; border-radius: 20px; background: var(--tint); }
+      .terminal h2 { font-size: clamp(28px, 3vw, 38px); }
+      .terminal p { color: var(--muted); }
+      .terminal .crop { margin-bottom: 0; }
+
+      .more { columns: 2; column-gap: 72px; padding: 0; list-style: none; margin-top: 36px; }
+      .more li { break-inside: avoid; padding: 0 0 22px; color: var(--muted); }
+      .more b { display: block; color: var(--ink); font-weight: 620; }
+
+      .install { padding: 144px 0 120px; }
+      .install .eye { margin-bottom: 28px; }
+      .install h2 { font-size: clamp(40px, 6vw, 76px); }
+      .install .get { margin: 32px 0 28px; }
+      .install p { max-width: 44em; color: var(--muted); }
+      .install p + p { margin-top: 10px; }
+      footer { display: flex; flex-wrap: wrap; gap: 10px 28px; padding: 28px 0 48px; border-top: 1px solid var(--line); font-size: 16px; color: var(--muted); }
+      footer span { margin-right: auto; }
+
+      @media (max-width: 860px) {
+        body { font-size: 17px; }
+        .wrap { width: calc(100% - 36px); }
+        .hero { padding-top: 28px; }
+        .hero-side { margin-top: 22px; }
+        .hero-side > p { font-size: 19px; }
+        .stage { margin-top: 36px; }
+        section { padding-top: 96px; }
+        .split, .split.flip, .pair, .terminal { grid-template-columns: minmax(0, 1fr); }
+        .split.flip > :first-child { order: 0; }
+        .artifact { justify-self: stretch; }
+        .terminal { padding: 28px 22px; margin-top: 96px; }
+        .more { columns: 1; }
+        .install { padding: 96px 0 80px; }
+        /* A full window is unreadable on a phone: show it at reading size and let it scroll sideways. */
+        .pan { overflow-x: auto; overscroll-behavior-x: contain; }
+        .pan .reel { width: 860px; }
+      }
+      @media (max-width: 520px) { .hero > *, .install > * { min-width: 0; } .command code { padding-left: 14px; font-size: 13px; } .command button { min-width: 64px; } .themes button { padding: 0 10px 0 8px; } nav { gap: 20px; } }
+      @media (max-width: 350px) { .command code { font-size: 12px; } }
     </style>
   </head>
   <body>
-    <header class="site-header">
-      <nav class="nav" aria-label="Primary navigation">
-        <a class="brand" href="#">
-          <img src="assets/aya-icon.png" alt="" />
-          <span>Aya</span>
-        </a>
-        <div class="nav-links">
-          <a href="#workflows">Workflows</a>
-          <a href="#more">Capabilities</a>
-          <a href="#control">CLI &amp; Teams</a>
-          <a href="#install">Install</a>
-          <a class="nav-cta" href="https://github.com/aya-hq/aya">GitHub</a>
-        </div>
+    <header class="wrap">
+      <nav aria-label="Main">
+        <a class="brand" href="#"><svg class="eye" viewBox="0 0 1024 1024" width="44" height="44" aria-hidden="true"><defs><path id="tile-shape" d="M924,512L923.9,619.7L923.6,654L923.1,679L922.4,699.2L921.5,716.5L920.4,731.8L919.1,745.5L917.5,758.1L915.8,769.6L913.9,780.2L911.7,790.2L909.4,799.5L906.8,808.2L904,816.5L901,824.2L897.7,831.6L894.2,838.5L890.5,845.1L886.6,851.3L882.3,857.2L877.9,862.8L873.1,868.1L868.1,873.1L862.8,877.9L857.2,882.3L851.3,886.6L845.1,890.5L838.5,894.2L831.6,897.7L824.2,901L816.5,904L808.2,906.8L799.5,909.4L790.2,911.7L780.2,913.9L769.6,915.8L758.1,917.5L745.5,919.1L731.8,920.4L716.5,921.5L699.2,922.4L679,923.1L654,923.6L619.7,923.9L512,924L404.3,923.9L370,923.6L345,923.1L324.8,922.4L307.5,921.5L292.2,920.4L278.5,919.1L265.9,917.5L254.4,915.8L243.8,913.9L233.8,911.7L224.5,909.4L215.8,906.8L207.5,904L199.8,901L192.4,897.7L185.5,894.2L178.9,890.5L172.7,886.6L166.8,882.3L161.2,877.9L155.9,873.1L150.9,868.1L146.1,862.8L141.7,857.2L137.4,851.3L133.5,845.1L129.8,838.5L126.3,831.6L123,824.2L120,816.5L117.2,808.2L114.6,799.5L112.3,790.2L110.1,780.2L108.2,769.6L106.5,758.1L104.9,745.5L103.6,731.8L102.5,716.5L101.6,699.2L100.9,679L100.4,654L100.1,619.7L100,512L100.1,404.3L100.4,370L100.9,345L101.6,324.8L102.5,307.5L103.6,292.2L104.9,278.5L106.5,265.9L108.2,254.4L110.1,243.8L112.3,233.8L114.6,224.5L117.2,215.8L120,207.5L123,199.8L126.3,192.4L129.8,185.5L133.5,178.9L137.4,172.7L141.7,166.8L146.1,161.2L150.9,155.9L155.9,150.9L161.2,146.1L166.8,141.7L172.7,137.4L178.9,133.5L185.5,129.8L192.4,126.3L199.8,123L207.5,120L215.8,117.2L224.5,114.6L233.8,112.3L243.8,110.1L254.4,108.2L265.9,106.5L278.5,104.9L292.2,103.6L307.5,102.5L324.8,101.6L345,100.9L370,100.4L404.3,100.1L512,100L619.7,100.1L654,100.4L679,100.9L699.2,101.6L716.5,102.5L731.8,103.6L745.5,104.9L758.1,106.5L769.6,108.2L780.2,110.1L790.2,112.3L799.5,114.6L808.2,117.2L816.5,120L824.2,123L831.6,126.3L838.5,129.8L845.1,133.5L851.3,137.4L857.2,141.7L862.8,146.1L868.1,150.9L873.1,155.9L877.9,161.2L882.3,166.8L886.6,172.7L890.5,178.9L894.2,185.5L897.7,192.4L901,199.8L904,207.5L906.8,215.8L909.4,224.5L911.7,233.8L913.9,243.8L915.8,254.4L917.5,265.9L919.1,278.5L920.4,292.2L921.5,307.5L922.4,324.8L923.1,345L923.6,370L923.9,404.3Z"/><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0.000" stop-color="#1c2529"/><stop offset="1.000" stop-color="#080c0e"/></linearGradient><linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0.000" stop-color="#fff"/><stop offset="1.000" stop-color="#ffffff00"/></linearGradient><clipPath id="tile"><use href="#tile-shape"/></clipPath><linearGradient id="ir" x1="0" y1="0" x2="0" y2="1"><stop offset="0.000" stop-color="#b9f7cf"/><stop offset="1.000" stop-color="#2fae78"/></linearGradient></defs><g id="eye"><use href="#tile-shape" fill="url(#bg)"/><g clip-path="url(#tile)"><circle cx="512" cy="512" r="290" fill="url(#ir)"/><path d="M680.0 512.0L764.0 512.0" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M669.9 569.5L748.8 598.2" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M640.7 620.0L705.0 674.0" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M596.0 657.5L638.0 730.2" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M541.2 677.4L555.8 760.2" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M482.8 677.4L468.2 760.2" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M428.0 657.5L386.0 730.2" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M383.3 620.0L319.0 674.0" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M354.1 569.5L275.2 598.2" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M344.0 512.0L260.0 512.0" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M354.1 454.5L275.2 425.8" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M383.3 404.0L319.0 350.0" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M428.0 366.5L386.0 293.8" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M482.8 346.6L468.2 263.8" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M541.2 346.6L555.8 263.8" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M596.0 366.5L638.0 293.8" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M640.7 404.0L705.0 350.0" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><path d="M669.9 454.5L748.8 425.8" stroke="#0b1512" stroke-opacity=".55" stroke-width="20" stroke-linecap="round"/><g class="pupil"><circle cx="512" cy="512" r="136" fill="#070a0b"/><circle cx="588" cy="436" r="44" fill="#ff5a4f"/></g><use href="#tile-shape" fill="none" stroke="url(#edge)" stroke-opacity="0.16" stroke-width="10"/></g></g></svg>Aya</a>
+        <a href="#install">Install</a>
+        <a href="https://github.com/aya-hq/aya">GitHub</a>
       </nav>
     </header>
 
     <main>
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="section-inner">
-          <div class="hero-grid">
-            <div>
-              <span class="eyebrow">Project-first agent workspace</span>
-              <h1 id="hero-title">Aya</h1>
-              <p class="hero-lede">
-                Run Claude Code, Codex, Pi, Antigravity, Grok, and a dozen more
-                coding agents in persistent terminals that survive quits and app
-                updates—organized by project, split like a tiling terminal, with
-                one rail that surfaces every agent waiting on you.
-              </p>
-              <div class="hero-actions" aria-label="Primary actions">
-                <a
-                  class="button primary"
-                  href="https://github.com/aya-hq/aya/releases/latest"
-                  >Download latest</a
-                >
-                <a class="button secondary" href="#workflows">See workflows</a>
-              </div>
-              <div class="hero-points" aria-label="Aya highlights">
-                <div class="hero-point">
-                  <strong>Persistent</strong>
-                  <span>Up to 128 panes survive quits, crashes, and updates.</span>
-                </div>
-                <div class="hero-point">
-                  <strong>Attention</strong>
-                  <span>One rail flags every waiting or failed agent.</span>
-                </div>
-                <div class="hero-point">
-                  <strong>Coordinated</strong>
-                  <span>Drive panes and run multi-agent teams via <code>aya</code>.</span>
-                </div>
-              </div>
-            </div>
+      <div class="hero wrap">
+        <h1>Claude Code and Codex, out of the terminal.</h1>
+        <div class="hero-side">
+          <p>Aya is a free desktop app for the coding agents you already use. Talk to them, open what they make, and check every change before you keep it.</p>
+          <div class="get">
+            <a class="button" href="https://github.com/aya-hq/aya/releases/latest">Download Aya</a>
+            <div class="command"><code>brew install aya-hq/tap/aya</code><button type="button" data-copy="brew install aya-hq/tap/aya">Copy</button></div>
+          </div>
+        </div>
 
-            <div class="app-preview" aria-label="Aya application preview">
-              <div class="screenshot-frame">
-                <img
-                  src="assets/aya-default.png?v=0.15.4"
-                  alt="Aya running a Claude Code session with project tabs, usage rings, and Apple Intelligence tab summaries"
-                />
-              </div>
+        <div class="stage">
+          <div class="bar">
+            <span class="soft">Pick a theme. This page and the app share them.</span>
+            <div class="themes" role="group" aria-label="Theme">
+              <button type="button" data-pick="sage" style="--dot:#eef3e9;--ring:#47672f"><i></i>Sage</button>
+              <button type="button" data-pick="paper" style="--dot:#faf9f5;--ring:#286859"><i></i>Paper</button>
+              <button type="button" data-pick="midnight" style="--dot:#192333;--ring:#99baff"><i></i>Midnight</button>
+              <button type="button" data-pick="plum" style="--dot:#2e2432;--ring:#e7a6cd"><i></i>Plum</button>
             </div>
           </div>
+<<<<<<< HEAD
         </div>
       </section>
 
@@ -909,8 +447,236 @@ npm run package</code></pre>
           <a href="https://github.com/aya-hq/aya/releases">Releases</a>
           <a href="https://github.com/aya-hq/aya/blob/main/CHANGELOG.md">Changelog</a>
           <a href="https://github.com/aya-hq/aya/blob/main/README.md">README</a>
+=======
+          <div class="screen"><div class="shot pan"><div class="reel" data-film="conversation"><img data-themed="conversation" src="assets/site/conversation-sage-2040.webp" fetchpriority="high" width="4080" height="2550" alt="Aya showing a conversation with Claude Code about a slow checkout. Claude has fixed it and lists the two files it changed. An interactive chart of checkout time is open on the right." /></div></div></div>
+>>>>>>> d54f1b94 (WIP)
         </div>
       </div>
+
+      <section class="wrap split" aria-labelledby="made">
+        <div>
+          <h2 id="made">Open what your agent makes.</h2>
+          <p class="lead">Ask for a chart, a table or a working prototype. It opens beside the conversation, and you can click around in it. Ask for a change and you get a new version, with the last ten kept.</p>
+        </div>
+        <figure class="artifact">
+          <div class="crop"><iframe id="chart" src="assets/site/chart.html" loading="lazy" title="Checkout time, an interactive chart made by an agent"></iframe></div>
+          <figcaption>This one is live. Pick a region.</figcaption>
+        </figure>
+      </section>
+
+      <section class="wrap split flip" aria-labelledby="changed">
+        <div>
+          <h2 id="changed">See what changed in this turn.</h2>
+          <p class="lead">In a Git project, every reply that edits code comes with its own diff. Comment on a line and send your notes back to the agent.</p>
+        </div>
+        <div class="screen"><div class="crop pan"><div class="reel" data-film="changes"><img loading="lazy" src="assets/site/changes.webp" width="2880" height="2328" alt="The changes from one turn, with a comment on a line: What if the API has no rate for a code?" /></div></div></div>
+      </section>
+
+      <section class="wrap" aria-labelledby="subagents">
+        <h2 id="subagents">Know what the subagents are up to.</h2>
+        <p class="lead">Each one shows what it is doing. Open it to read along, send it a message, or stop just that one.</p>
+        <div class="screen" style="margin-top: 48px"><div class="crop pan"><div class="reel" data-film="subagents"><img loading="lazy" src="assets/site/subagents.webp" width="3420" height="1500" alt="Three subagents at work above a conversation: reviewing error messages, looking for slow queries and checking accessibility." /></div></div></div>
+      </section>
+
+      <section class="wrap pair" aria-label="More ways to work">
+        <div>
+          <div class="screen" style="--fill: #faf9f5"><div class="crop fit"><div class="reel" data-film="edit-from-here"><img loading="lazy" src="assets/site/edit-from-here.webp" width="1986" height="1002" alt="Editing an earlier message, with Also revert files ticked." /></div></div></div>
+          <h3>Asked for the wrong thing? Go back.</h3>
+          <p>Edit an earlier message and carry on from there. Aya can put the files back too.</p>
+        </div>
+        <div>
+          <div class="screen" style="--fill: #fbf3e8"><div class="crop fit"><div class="reel" data-film="limit"><img loading="lazy" src="assets/site/limit.webp" width="2364" height="960" alt="A usage limit notice after choosing Resume at reset: Aya will send continue when the limit resets." /></div></div></div>
+          <h3>Hit a limit? Go to lunch.</h3>
+          <p>Choose Resume at reset, leave Aya open, and the agent continues when your limit resets.</p>
+        </div>
+      </section>
+
+      <section class="wrap" aria-labelledby="board">
+        <h2 id="board">Plan it on a board. Hand out the cards.</h2>
+        <p class="lead">Turn it on in Settings and every project gets one. Assign a card to an agent, and it can move the card as it works.</p>
+        <div class="screen" style="margin-top: 48px"><div class="crop pan"><div class="reel" data-film="board"><img loading="lazy" src="assets/site/board.webp" width="3420" height="1260" alt="A Kanban board after an agent finished a card, moved it to Review and claimed the next one." /></div></div></div>
+      </section>
+
+      <div class="wrap">
+        <div class="terminal">
+          <div>
+            <h2>The terminal is still there.</h2>
+            <div class="crop" style="margin-top: 24px"><img loading="lazy" src="assets/site/switch.webp" width="870" height="141" alt="The switch between Terminal and Conversation in a pane's header." /></div>
+          </div>
+          <div>
+            <p>New panes open as a terminal unless you choose otherwise. Flip the switch between turns, and the same Claude Code or Codex session carries on as a conversation. Flip it back the same way.</p>
+            <p style="margin-top: 14px">Conversation view is still marked experimental. It also works with Pi and Antigravity. Any other command-line agent runs in a terminal pane.</p>
+          </div>
+        </div>
+      </div>
+
+      <section class="wrap" aria-labelledby="more">
+        <h2 id="more">Also in Aya</h2>
+        <ul class="more">
+          <li><b>Diagrams in the reply</b>Flowcharts, sequence diagrams and charts are drawn right in the conversation.</li>
+          <li><b>Approvals you can explain</b>Say no and tell the agent why. Or choose how much it may do without asking.</li>
+          <li><b>Local servers</b>See which dev servers an agent started. Open or stop them from the header.</li>
+          <li><b>Agents that work as a team</b>Give each a role, like coder and reviewer, and they message each other.</li>
+          <li><b>Projects over SSH</b>Open a project on a Linux machine and reconnect to its running terminals.</li>
+          <li><b>Work that survives a restart</b>Conversations are saved, and terminals keep running when you quit or update Aya.</li>
+        </ul>
+      </section>
+
+      <div class="install wrap" id="install">
+        <svg class="eye" id="big-eye" viewBox="100 100 824 824" width="120" height="120" aria-hidden="true"></svg>
+        <h2>Bring your own agents.</h2>
+        <div class="get">
+          <a class="button" href="https://github.com/aya-hq/aya/releases/latest">Download Aya</a>
+          <div class="command"><code>brew install aya-hq/tap/aya</code><button type="button" data-copy="brew install aya-hq/tap/aya">Copy</button></div>
+        </div>
+        <p>For macOS on Apple Silicon and Linux on x64. Aya is free and open source, and uses the Claude Code or Codex you already have installed and signed in to.</p>
+        <p>On Linux, see the <a href="https://github.com/aya-hq/aya#linux">install notes</a> for the AppImage and DEB.</p>
+      </div>
+    </main>
+
+    <footer class="wrap">
+      <span>MIT license</span>
+      <a href="https://github.com/aya-hq/aya">GitHub</a>
+      <a href="https://github.com/aya-hq/aya#readme">Documentation</a>
+      <a href="https://github.com/aya-hq/aya/blob/main/CHANGELOG.md">What's new</a>
     </footer>
+
+    <script>
+      const root = document.documentElement;
+      function wear(name) {
+        root.dataset.theme = name;
+        for (const button of document.querySelectorAll("[data-pick]")) button.setAttribute("aria-pressed", String(button.dataset.pick === name));
+        for (const picture of document.querySelectorAll("[data-themed]")) {
+          const file = `assets/site/${picture.dataset.themed}-${name}`;
+          if (picture.dataset.themed === "conversation") {
+            picture.sizes = "(max-width: 860px) 860px, (max-width: 1368px) calc(100vw - 48px), 1320px";
+            picture.srcset = `${file}-2040.webp 2040w, ${file}.webp 4080w`;
+          }
+          picture.src = `${file}.webp`;
+        }
+        dressChart();
+        document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--bg").trim();
+      }
+      const still = matchMedia("(prefers-reduced-motion: reduce)");
+      const chart = document.getElementById("chart");
+      function dressChart() {
+        const inside = chart.contentDocument?.documentElement, page = getComputedStyle(root);
+        if (!inside?.querySelector("#regions")) return;
+        for (const name of ["bg", "ink", "muted", "accent"]) inside.style.setProperty(`--${name}`, page.getPropertyValue(`--${name}`));
+        inside.style.setProperty("--bad", page.colorScheme === "dark" ? "#f29e96" : "#943938");
+        inside.style.colorScheme = page.colorScheme;
+        inside.querySelector("#ask").style.display = "none";
+      }
+      chart.addEventListener("load", dressChart);
+      wear(root.dataset.theme);
+      for (const button of document.querySelectorAll("[data-pick]")) button.addEventListener("click", () => {
+        const box = button.getBoundingClientRect(), change = () => { wear(button.dataset.pick); wearFilm(); };
+        root.style.setProperty("--x", `${box.left + 20}px`); root.style.setProperty("--y", `${box.top + 20}px`);
+        if (document.startViewTransition && !still.matches) document.startViewTransition(change); else change();
+        try { localStorage.setItem("theme", button.dataset.pick); } catch {}
+      });
+
+      const icons = { play: "M7 4v16l13-8z", pause: "M6 4h4v16H6zM14 4h4v16h-4z", replay: "M12 5V1L6 6l6 5V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z" };
+      const films = new Map();
+      for (const reel of document.querySelectorAll("[data-film]")) {
+        const video = document.createElement("video"), button = document.createElement("button"), themed = reel.dataset.film === "conversation";
+        const name = () => themed ? `conversation-${root.dataset.theme}` : reel.dataset.film;
+        let paused = false;
+        const show = (icon, label) => {
+          button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[icon]}"/></svg>`;
+          button.setAttribute("aria-label", label); button.classList.toggle("idle", icon !== "pause");
+        };
+        const over = () => { reel.classList.add("over"); show("replay", "Play again"); };
+        const play = () => {
+          if (!video.src) video.src = `assets/site/${name()}.mp4`;
+          reel.classList.remove("over"); show("pause", "Pause");
+          // Refused, for example in Low Power Mode: the picture says it all.
+          video.play().catch((error) => { if (error.name !== "AbortError") over(); });
+        };
+        Object.assign(video, { muted: true, playsInline: true, preload: "none" });
+        video.setAttribute("aria-hidden", "true");
+        video.addEventListener("ended", over);
+        video.addEventListener("error", over);
+        button.type = "button"; button.className = "replay";
+        button.addEventListener("click", () => {
+          paused = !video.paused;
+          if (paused) { video.pause(); show("play", "Play"); } else play();
+        });
+        if (still.matches) { reel.classList.add("over"); show("play", "Play"); } else { video.poster = `assets/site/${name()}-start.webp`; show("pause", "Pause"); }
+        reel.append(video); reel.closest(".screen").append(button);
+        films.set(reel.closest(".screen"), {
+          // Off screen a film waits, and goes on when it is back.
+          seen(visible) {
+            if (still.matches || paused || reel.classList.contains("over")) return;
+            if (visible) play(); else video.pause();
+          },
+          wear() {
+            if (!themed) return;
+            const at = video.currentTime, running = !video.paused, was = video.src;
+            if (!reel.classList.contains("over")) video.poster = `assets/site/${name()}-start.webp`;
+            if (!was) return;
+            video.src = `assets/site/${name()}.mp4`;
+            if (reel.classList.contains("over")) return;
+            video.preload = "auto"; video.currentTime = at;
+            if (running) play();
+          },
+        });
+      }
+      const wearFilm = () => { for (const film of films.values()) film.wear(); };
+      // On a phone the window scrolls sideways: start at the conversation, not the sidebar.
+      const hero = document.querySelector(".stage .pan"); hero.scrollLeft = 138;
+      const watch = new IntersectionObserver((entries) => { for (const { target, isIntersecting } of entries) films.get(target).seen(isIntersecting); }, { threshold: 0.45 });
+      for (const screen of films.keys()) watch.observe(screen);
+
+      if (!still.matches) {
+        root.classList.add("moves");
+        const arrive = new IntersectionObserver((entries) => {
+          for (const { target, isIntersecting } of entries) if (isIntersecting) { target.classList.add("in"); arrive.unobserve(target); }
+        }, { rootMargin: "0px 0px -8% 0px" });
+        const parts = document.querySelectorAll(".hero > h1, .hero-side, .stage, section h2, .lead, section .screen, .pair h3, .pair p, .terminal, .more li, .install > *");
+        for (const part of parts) { part.classList.add("rise"); arrive.observe(part); }
+        document.querySelector(".hero-side").style.setProperty("--late", ".12s");
+        document.querySelector(".stage").style.setProperty("--late", ".24s");
+        document.querySelectorAll(".lead").forEach((lead) => lead.style.setProperty("--late", ".08s"));
+        document.querySelectorAll(".more li").forEach((item, i) => item.style.setProperty("--late", `${(i % 3) * .08}s`));
+        new IntersectionObserver((entries, self) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return;
+          self.disconnect();
+          const draw = () => chart.contentDocument?.querySelector("svg")?.classList.add("draw");
+          if (chart.contentDocument?.querySelector("#regions")) draw(); else chart.addEventListener("load", draw, { once: true });
+        }, { threshold: 0.4 }).observe(chart);
+      }
+
+      // The eye follows the pointer.
+      const eyes = document.querySelectorAll(".eye");
+      document.getElementById("big-eye").innerHTML = '<use href="#eye"/>';
+      if (!still.matches && matchMedia("(hover: hover)").matches) {
+        let next = 0;
+        addEventListener("pointermove", ({ clientX, clientY }) => {
+          cancelAnimationFrame(next);
+          next = requestAnimationFrame(() => {
+            for (const eye of eyes) {
+              const box = eye.getBoundingClientRect(), x = clientX - box.left - box.width / 2, y = clientY - box.top - box.height / 2;
+              const far = Math.hypot(x, y) || 1, reach = Math.min(far / 2.5, 70);
+              eye.style.setProperty("--look-x", `${x / far * reach}px`); eye.style.setProperty("--look-y", `${y / far * reach}px`);
+            }
+          });
+        }, { passive: true });
+      }
+
+      for (const button of document.querySelectorAll("[data-copy]")) {
+        button.setAttribute("aria-live", "polite");
+        button.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(button.dataset.copy);
+            button.textContent = "Copied";
+          } catch {
+            getSelection().selectAllChildren(button.previousElementSibling);
+            button.textContent = "Selected";
+          }
+          setTimeout(() => (button.textContent = "Copy"), 2000);
+        });
+      }
+    </script>
   </body>
 </html>

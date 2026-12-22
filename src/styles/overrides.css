@@ -8,6 +8,15 @@
 
 /* xterm.js host - fills the pane body. The design uses simulated React divs;
    we replace that with the real terminal canvas. */
+/* The terminal and, beside it, its artifact drawer. Its own container: a split pane is narrow in a wide window. */
+.aya-pane-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  container-type: inline-size;
+}
 .aya-xterm-host {
   flex: 1;
   min-height: 0;
@@ -1423,7 +1432,7 @@
 .aya-modal-btn--primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #0d1117;
+  color: var(--skin-accent-ink, #0d1117);
   font-weight: 600;
 }
 .aya-modal-btn--primary:hover {

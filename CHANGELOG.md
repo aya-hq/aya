@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Removed **Send to several agents** and **Compare agents**. To try one task with several agents, open a worktree for each with **+ New worktrees…**. Worktrees and branches they created stay in your repositories.
+- New app icon: the same eye, drawn simpler so it stays clear at small sizes.
+- Studio appearance: the text on accent buttons such as Send is readable in every palette. It was dark on a dark accent in the light ones.
 - Artifacts a terminal agent shows with `aya present` open in a drawer beside its terminal, the one a Conversation has, instead of a separate window. The artifacts button in the terminal's header opens and closes the drawer. `aya present` and `aya artifact open` run in a Conversation open that Conversation's drawer. "Open window" still shows an artifact in its own window; Aya does so by itself only when the pane is in no Aya window.
 - A terminal opened a moment ago counts all of its project's artifacts, and what it shows with `aya present` reaches the project's other sessions. Before the new tab was saved, Aya took it for a terminal without a project.
 - `aya compute` is the new name of `aya machines`, matching Compute in the status bar and Settings. `aya machines` still works, with every subcommand; saved machines are unchanged.
