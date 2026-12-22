@@ -39,7 +39,7 @@ const BRIEF_LEAD_CODEX_CONVERSATION = [
   "the `aya` command reaches the Aya app: it can notify the user, and open, read or type into the other panes of the project.",
   BRIEF_LEAD[2],
 ];
-const BRIEF_PRESENT = "Show charts, tables, diagrams, HTML reports, images and metrics with `aya present` (an Aya window), never as ASCII art.";
+const BRIEF_PRESENT = "Show charts, tables, diagrams, HTML reports, images and metrics with `aya present` (Aya shows them beside your terminal), never as ASCII art.";
 const BRIEF_PRESENT_HERE =
   "Show charts, tables, diagrams, HTML reports, images and metrics in this conversation, the way its own instructions describe, never as ASCII art.";
 const BRIEF_TEAMS = [

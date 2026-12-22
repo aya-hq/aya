@@ -1,5 +1,5 @@
 // TUI artifacts kept on disk per pane (electron/tui-artifacts.ts), the pane header's IPC (ipc/tui-artifacts-ipc.ts)
-// and the header list's merge (components/TuiArtifactsButton.tsx).
+// and the panes' list merge (hooks/useTuiArtifacts.ts).
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
@@ -13,7 +13,7 @@ process.env.AYA_HOME = join(home, "aya");
 after(() => rm(home, { recursive: true, force: true }));
 const { TuiArtifactStore, paneTuiArtifacts, tuiArtifactStore, DEFAULT_TUI_ARTIFACTS_DIR } = await import("../dist-electron/tui-artifacts.js");
 const { registerTuiArtifactsIpc } = await import("../dist-electron/ipc/tui-artifacts-ipc.js");
-const { withArtifact, withoutArtifacts } = await import("../dist-test/components/TuiArtifactsButton.js");
+const { withArtifact, withoutArtifacts } = await import("../dist-test/hooks/useTuiArtifacts.js");
 
 const metric = (title, value = "1", artifactId) => ({ kind: "metric", title, value, description: "d", ...(artifactId ? { artifactId } : {}) });
 let dirs = 0;
@@ -108,20 +108,37 @@ test("paneTuiArtifacts gives the shared store's pane artifacts, full content, ne
   await store.flush();
 });
 
-test("IPC lists summaries, opens only the pane's own and broadcasts each change with opened", async () => {
-  const handlers = new Map(), sent = [], shown = [];
+test("IPC serves only artifacts the pane can see and broadcasts each change with opened", async () => {
+  const handlers = new Map(), sent = [], calls = [], sender = { id: 7 };
   const store = new TuiArtifactStore();
-  registerTuiArtifactsIpc({ ipcMain: { handle: (c, h) => handlers.set(c, h) }, store, show: (a) => shown.push(a.id), broadcast: (c) => sent.push(c) });
+  registerTuiArtifactsIpc({
+    ipcMain: { handle: (c, h) => handlers.set(c, h) }, store, broadcast: (c) => sent.push(c),
+    openWindow: (a) => calls.push(["window", a.id]),
+    openBrowser: async (a) => { calls.push(["browser", a.id]); },
+    save: async (a, contents) => { calls.push(["save", a.id, contents.id]); return true; },
+    previewUrl: (a, contents) => `preview:${contents.id}:${a.id}`,
+    onContent: (contents) => calls.push(["content", contents.id]),
+  });
+  const call = (channel, ...args) => handlers.get(`tui-artifacts:${channel}`)({ sender }, ...args);
   const a = (await store.present(metric("A"), "p1", true)).stored.artifact;
   await store.present(metric("A", "2", a.id), "p1", false);
   await store.present(metric("free"));
   assert.deepEqual(sent.map((c) => [c.terminalId, c.artifact.revision, c.updated, c.opened]), [["p1", 1, false, true], ["p1", 2, true, false]]);
-  const list = await handlers.get("tui-artifacts:list")({}, "p1");
+  const list = await call("list", "p1", "p");
   assert.deepEqual(list.map((s) => [s.id, s.kind, s.title, s.revision]), [[a.id, "metric", "A", 2]]);
   assert.equal("value" in list[0], false);
-  await handlers.get("tui-artifacts:open")({}, "p1", a.id);
-  assert.deepEqual(shown, [a.id]);
-  await assert.rejects(handlers.get("tui-artifacts:open")({}, "p2", a.id), /no artifact/);
+  assert.equal((await call("content", "p1", a.id)).value, "2");
+  await call("open", "p1", a.id);
+  await call("open-browser", "p1", a.id);
+  assert.equal(await call("save", "p1", a.id), true);
+  assert.deepEqual(calls, [["content", 7], ["window", a.id], ["browser", a.id], ["save", a.id, 7]]);
+  await assert.rejects(call("preview", "p1", a.id), /no widget preview/);
+  const page = (await store.present({ kind: "html", title: "Page", html: "<p>quarterly revenue</p>" }, "p1")).stored.artifact;
+  assert.equal(await call("preview", "p1", page.id), `preview:7:${page.id}`);
+  assert.deepEqual(await call("search", "p1", "revenue"), [page.id]);
+  assert.deepEqual(await call("search", "p1", " "), []);
+  assert.deepEqual(await call("search", "p2", "revenue"), []);
+  for (const channel of ["content", "preview", "open", "open-browser", "save"]) await assert.rejects(call(channel, "p2", a.id), /no artifact/, channel);
 });
 
 test("the header list puts a new or updated artifact on top, once", () => {
@@ -159,7 +176,7 @@ test("changes close together are written once, newest first within the byte limi
 test("memory keeps the newest within the byte limit and tells the windows which artifacts it dropped", async () => {
   const sent = [];
   const store = new TuiArtifactStore({ memoryLimit: 600 });
-  registerTuiArtifactsIpc({ ipcMain: { handle: () => {} }, store, show: () => {}, broadcast: (c) => sent.push(c) });
+  registerTuiArtifactsIpc({ ipcMain: { handle: () => {} }, store, broadcast: (c) => sent.push(c) });
   const ids = [];
   for (let i = 0; i < 4; i++) ids.push((await store.present({ kind: "html", title: `h${i}`, html: "z".repeat(200) }, i % 2 ? "p1" : "p2")).stored.artifact.id);
   const kept = store.list().map((i) => i.artifact.id);
@@ -216,4 +233,17 @@ test("project members can update legacy artifacts after the original pane closes
   const restarted = new TuiArtifactStore({dir, projects});
   await restarted.prune(new Set(["sibling","foreign"]), 0);
   assert.equal((await restarted.forPane("sibling"))[0].artifact.value,"2");
+});
+
+test("a new terminal has its project's artifacts before the saved projects list it", async () => {
+  const tabs = [{id:"saved"}];
+  const store = new TuiArtifactStore({projects: async () => [{slug:"one", tabs}, {slug:"two", tabs:[]}]});
+  const first = (await store.present(metric("Earlier"), "saved")).stored.artifact;
+  store.placePane("new", "one");
+  assert.deepEqual((await store.forPane("new")).map(item => item.artifact.id), [first.id]);
+  assert.equal((await store.present(metric("From the new terminal"), "new")).stored.projectSlug, "one");
+  assert.equal((await store.forPane("saved")).length, 2);
+  // Once the saved projects list the pane, they decide.
+  store.placePane("saved", "two");
+  assert.equal(await store.projectOf("saved"), "one");
 });

@@ -92,14 +92,14 @@ Usage:
   aya debug on|off|status            Turn on/off writing every team decision
                                      to the team's debug log
   aya present --title <t> <--html f|--image f|--table f|--metric v> [--id <a>] [--no-open] [--asset path]
-                                     Show a rich artifact in a window: --html
+                                     Show a rich artifact beside the pane: --html
                                      <file|-> (widget), --image <file>, --table
                                      <json file|-> or --metric <value> with
                                      --description; --id updates in place.
                                      Local video/audio src files attach automatically;
                                      --asset <path> attaches media for JS players
   aya artifact list [--json]         List this project's artifacts
-  aya artifact open <id>             Open an artifact's window again
+  aya artifact open <id>             Show an artifact beside the pane again
   aya rules fetch <https-url> --agent <name> [--replace]
                                      Bring a user screen-rule file in from the
                                      web, once, on request; checked like a hand-
@@ -344,17 +344,17 @@ function requestFromArgs() {
     const argv = process.argv.slice(4);
     const input = {};
     let open = true;
-    const readSource = (name) => {
-      if (name !== "-") return fs.readFileSync(name, "utf8");
+    const readSource = (option, name, maxMiB) => {
       // Node's source is stdin (heredoc); fd 3 is the caller's original stdin.
+      const fd = name === "-" ? 3 : fs.openSync(name, "r");
       const chunks = [];
       const buffer = Buffer.alloc(65536);
       let size = 0;
       for (;;) {
-        const n = fs.readSync(3, buffer, 0, buffer.length, null);
+        const n = fs.readSync(fd, buffer, 0, buffer.length, null);
         if (!n) break;
         size += n;
-        if (size > 2 * 1024 * 1024) throw new Error("input exceeds 2 MiB");
+        if (size > maxMiB * 1024 * 1024) throw new Error(`${option} is over the ${maxMiB} MiB limit`);
         chunks.push(Buffer.from(buffer.subarray(0, n)));
       }
       return Buffer.concat(chunks).toString("utf8");
@@ -373,14 +373,15 @@ function requestFromArgs() {
       else if (arg === "--id") input.artifactId = take(i++);
       else if (arg === "--no-open") open = false;
       else if (arg === "--description") input.description = take(i++);
-      else if (arg === "--html") { setKind("html"); input.workspaceDir = process.cwd(); const source = take(i++); input.html = readSource(source); if (source !== "-") input.htmlBaseDir = path.dirname(path.resolve(source)); }
+      else if (arg === "--html") { setKind("html"); input.workspaceDir = process.cwd(); const source = take(i++); input.html = readSource(arg, source, 2); if (source !== "-") input.htmlBaseDir = path.dirname(path.resolve(source)); }
       else if (arg === "--asset") { (input.assets ||= []).push(take(i++)); }
       else if (arg === "--image") { setKind("image"); input.imagePath = path.resolve(take(i++)); }
       else if (arg === "--metric") { setKind("metric"); input.value = take(i++); }
       else if (arg === "--table") {
         setKind("table");
+        const source = readSource(arg, take(i++), 32);
         let parsed;
-        try { parsed = JSON.parse(readSource(take(i++))); } catch (error) { throw new Error(`--table is not valid JSON: ${error.message}`); }
+        try { parsed = JSON.parse(source); } catch (error) { throw new Error(`--table is not valid JSON: ${error.message}`); }
         input.columns = parsed.columns;
         input.rows = parsed.rows;
       } else throw new Error(`unknown option ${arg}`);
@@ -461,6 +462,8 @@ const request = {
     via: optionalEnv("AYA_VIA"),
     // Aya checks this process runs under the pane it names: a borrowed id does not.
     pid: process.pid,
+    // Codex's shared daemon gives every pane's commands one pane id; its thread still tells them apart.
+    codexThreadId: optionalEnv("CODEX_THREAD_ID"),
   },
 };
 const connectDeadline = Date.now() + Number(connectWait || 0) * 1000;

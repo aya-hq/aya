@@ -1851,7 +1851,7 @@ body {
 .aya-servers-error { margin-top: 8px; color: var(--status-error, #c01c28); }
 
 /* A terminal pane's aya present artifacts (components/TuiArtifactsButton.tsx): the Conversation view's artifact
-   button (conversation.css) in the pane header, with an accent dot while some are unseen, and its list. */
+   button (conversation.css) in the pane header, coloured while some are unseen. */
 .aya-pane-header .aya-tui-artifacts-button {
   box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none;
   width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 6px;
@@ -1863,14 +1863,6 @@ body {
 .aya-pane-header .aya-tui-artifacts-button + .aya-servers-button { margin-left: 0; }
 .aya-tui-artifacts-button[data-unseen] { color: var(--accent); }
 .aya-tui-artifacts-button[data-unseen] b { background: var(--accent); color: var(--bg); }
-.aya-tui-artifacts-popover li { list-style: none; }
-.aya-tui-artifact-row {
-  display: grid; gap: 2px; width: 100%; padding: 7px 8px; text-align: left; cursor: pointer;
-  border: 1px solid var(--border); border-radius: 6px; background: var(--bg-secondary); color: var(--fg-primary); font: inherit;
-}
-.aya-tui-artifact-row:hover { border-color: color-mix(in oklab, var(--accent) 45%, var(--border)); }
-.aya-tui-artifact-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.aya-tui-artifact-meta { color: var(--fg-secondary); font-size: 11px; }
 /* One header for an agent pane in both modes (components/PaneHeader.tsx): terminal and Conversation share layout. */
 .aya-pane-header--unified { gap: 8px; min-height: 40px; box-sizing: border-box; padding-top: 4px; padding-bottom: 4px; }
 .aya-pane-header--unified .aya-servers-button,
@@ -1896,7 +1888,6 @@ body {
   font: 500 11px/1.3 var(--font-sans); color: var(--status-error, #e5534b);
 }
 .aya-stacked-headerslot .aya-pane-mode-option { -webkit-app-region: no-drag; }
-.aya-tui-artifacts-empty { margin: 4px 0; max-width: 260px; color: var(--fg-secondary); font-size: 12px; line-height: 1.45; }
 
 /* Terminal ⇄ Conversation (src/pane-mode-transition.ts): the header stays, the body cross-fades through a veil. */
 :root { --aya-pane-mode-fade: 150ms; }

@@ -94,6 +94,7 @@ import {
 import { useAppPreferences, useAppPreferenceActions } from "./hooks/useAppPreferences";
 import { useProjectTimeline, usePtyTimelineEvents } from "./hooks/useProjectTimeline";
 import { waitingPanesOf } from "./team-view";
+import { listenForArtifacts } from "./tui-artifact-drawer";
 import { calculateProjectBadges } from "./project-badges";
 import {
   calculateTerminalLists,
@@ -124,6 +125,7 @@ const WARM_PROJECT_TERMINAL_CACHE_SIZE = 4;
 
 
 export function App() {
+  useEffect(() => listenForArtifacts(window.aya), []);
   useEffect(() => {
     const viewport = window.visualViewport;
     if (!viewport) return;
@@ -1582,6 +1584,7 @@ export function App() {
           }}
         />
       )}
+
       {showSearch && (
         <SearchModal
           projects={projects}

@@ -122,6 +122,8 @@ export interface ControlCaller {
   via?: string;
   /** The `aya` process itself, so Aya can check it runs under the pane it names (caller-proof.ts). */
   pid?: number;
+  /** The Codex session the command runs in, as Codex puts it in the command's environment. */
+  codexThreadId?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -159,11 +161,13 @@ export function parseControlCaller(value: unknown): ControlCaller {
   if (!isRecord(value) || !isRecord(value.caller)) return {};
   const terminalId = optionalString(value.caller.terminalId);
   const presetId = optionalString(value.caller.presetId);
+  const codexThreadId = optionalString(value.caller.codexThreadId);
   const via = optionalString(value.caller.via);
   const pid = value.caller.pid;
   return {
     ...(terminalId ? { terminalId } : {}),
     ...(presetId ? { presetId } : {}),
+    ...(codexThreadId ? { codexThreadId } : {}),
     ...(via ? { via } : {}),
     ...(typeof pid === "number" && Number.isInteger(pid) && pid > 0 ? { pid } : {}),
   };

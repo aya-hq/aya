@@ -15,6 +15,7 @@ import type {
   PaneChangeRequest,
   PtyEvent,
   TeamOpenPanesRequest,
+  TuiArtifactShow,
   TuiArtifactsChange,
   UpdateStatus,
 } from "./types";
@@ -99,8 +100,18 @@ const api: AyaApi = {
   ptyCwd: (ptyId) => ipcRenderer.invoke("pty:cwd", ptyId),
   ptyServers: (ptyId) => ipcRenderer.invoke("pty:servers", ptyId, "list"),
   ptyStopServer: (ptyId, pid) => ipcRenderer.invoke("pty:servers", ptyId, "stop", pid),
-  tuiArtifacts: (ptyId) => ipcRenderer.invoke("tui-artifacts:list", ptyId),
+  tuiArtifacts: (ptyId, projectSlug) => ipcRenderer.invoke("tui-artifacts:list", ptyId, projectSlug),
   openTuiArtifact: (ptyId, artifactId) => ipcRenderer.invoke("tui-artifacts:open", ptyId, artifactId),
+  tuiArtifactContent: (ptyId, artifactId) => ipcRenderer.invoke("tui-artifacts:content", ptyId, artifactId),
+  tuiArtifactPreview: (ptyId, artifactId) => ipcRenderer.invoke("tui-artifacts:preview", ptyId, artifactId),
+  searchTuiArtifacts: (ptyId, query) => ipcRenderer.invoke("tui-artifacts:search", ptyId, query),
+  openTuiArtifactInBrowser: (ptyId, artifactId) => ipcRenderer.invoke("tui-artifacts:open-browser", ptyId, artifactId),
+  saveTuiArtifact: (ptyId, artifactId) => ipcRenderer.invoke("tui-artifacts:save", ptyId, artifactId),
+  onTuiArtifactShow: (handler) => {
+    const listener = (_e: unknown, request: TuiArtifactShow) => handler(request);
+    ipcRenderer.on("tui-artifacts:show", listener);
+    return () => ipcRenderer.removeListener("tui-artifacts:show", listener);
+  },
   onTuiArtifactsChange: (handler) => {
     const listener = (_e: unknown, change: TuiArtifactsChange) => handler(change);
     ipcRenderer.on("tui-artifacts:changed", listener);
