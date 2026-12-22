@@ -13,6 +13,7 @@ import { STATUS_TABLE_SHARE_MS, daemonIdentity, foreignPaneIdentity, paneAbove, 
 import { capabilitiesDocument } from "./capabilities";
 import { describeArtifact, type TuiArtifactStore } from "./tui-artifacts";
 import type { GuiArtifact } from "../shared/codex-gui";
+import type { ArtifactPlace } from "./tui-artifact-route";
 import {
   parseControlCaller,
   parseControlRequest,
@@ -44,6 +45,12 @@ import type { ControlStatusUpdate, PaneChangeRequest, ProjectConfig, PtyEvent } 
 
 // Max control-socket message size before rejecting the request (bytes).
 export const CONTROL_REQUEST_MAX_SIZE_BYTES = 64_000;
+/** artifact-present carries the artifact itself. JSON escaping makes a character up to 6 bytes, so the largest legal
+ *  requests are 12 MiB (2 MiB of HTML) and 28 MB (12 x 200 table cells of 2000 characters). */
+export const ARTIFACT_REQUEST_MAX_SIZE_BYTES = 32 * 1024 * 1024;
+/** How bin/aya starts that request: read before the rest has arrived, so only it gets the larger limit. */
+const ARTIFACT_REQUEST_START = '{"type":"artifact-present",';
+const ARTIFACT_TOO_LARGE = "artifact too large: HTML can be up to 2 MiB, a table up to 12 columns and 200 rows with 2000 characters per cell";
 
 /** Idle window before an unfinished request is reaped; a dispatched pane-send
  *  is exempt, so this only drops peers that never finish a frame. */
@@ -135,8 +142,14 @@ export interface ControlServerOptions {
   machines?: MachinesDeps;
   /** Where aya board keeps user-level boards; defaults to AYA_HOME. */
   boardHome?: string;
-  /** What aya present / aya artifact run on: a store for TUI artifacts and the window that shows one; off without it. */
-  tuiArtifacts?: { store: TuiArtifactStore; show: (artifact: GuiArtifact) => void };
+  /** What aya present / aya artifact run on: a store for TUI artifacts and what shows one, in the calling pane's drawer
+   *  or in a window; off without it. */
+  tuiArtifacts?: {
+    store: TuiArtifactStore;
+    show: (artifact: GuiArtifact, terminalId: string | undefined) => Promise<ArtifactPlace>;
+    /** The pane whose Conversation runs this Codex thread. */
+    paneOfThread?: (threadId: string) => string | undefined;
+  };
   /** Brings a user screen-rule file in from an https address (aya rules fetch); off without it. */
   fetchUserRules?: (request: { url: string; agent: string; replace: boolean }) => Promise<string>;
   /** Test-only override of the process table read for the ancestry check. */
@@ -146,6 +159,8 @@ export interface ControlServerOptions {
   /** Test-only override of OPEN_DELIVERY_TIMEOUT_MS. */
   openTimeoutMs?: number;
 }
+
+const SHOWN_IN: Record<ArtifactPlace, string> = { drawer: "beside this pane", window: "in a window" };
 
 function focusWindow(win: BrowserWindow | null): void {
   if (!win || win.isDestroyed()) return;
@@ -524,6 +539,20 @@ async function paneUnder(caller: ControlCaller, options: ControlServerOptions): 
   return paneAbove(caller.pid, table, pids);
 }
 
+/** The pane an artifact command runs in, or undefined when it cannot be told. The id in the environment is not enough:
+ *  under Codex's shared daemon it names the pane that started the daemon, and a Conversation's agent may have none. */
+async function artifactPane(caller: ControlCaller, options: ControlServerOptions): Promise<string | undefined> {
+  if (caller.terminalId && !(await daemonRefusal(caller, options))) return caller.terminalId;
+  const thread = caller.codexThreadId;
+  if (thread) {
+    const inConversation = options.tuiArtifacts?.paneOfThread?.(thread);
+    if (inConversation) return inConversation;
+    const tabs = (await options.listProjects?.().catch(() => []))?.flatMap((p) => p.tabs).filter((t) => t.sessionId === thread) ?? [];
+    if (tabs.length === 1) return tabs[0].id;
+  }
+  return caller.terminalId ? undefined : ((await paneUnder(caller, options)) ?? undefined);
+}
+
 /** Requests that act as the role of the pane whose id they carry (start resumes its pause, save replaces its team file). */
 const ACTS_AS_PANE_ROLE = new Set<ControlRequest["type"]>(["team-save", "team-start"]);
 
@@ -581,19 +610,21 @@ async function handleRequest(
   if (request.type === "artifact-present" || request.type === "artifact-list" || request.type === "artifact-open") {
     const art = options.tuiArtifacts;
     if (!art) throw new Error("artifacts are not available");
+    const pane = await artifactPane(caller, options);
+    const owner = pane ?? caller.terminalId;
     if (request.type === "artifact-present") {
-      const { stored, updated } = await art.store.present(request.input, caller.terminalId, request.open);
-      if (request.open) art.show(stored.artifact);
-      return { output: `${updated ? "updated" : "created"} artifact ${stored.artifact.id} (r${stored.artifact.revision ?? 1})${request.open ? ", opened in a window" : "; open it with aya artifact open " + stored.artifact.id}\n` };
+      const { stored, updated } = await art.store.present(request.input, owner, request.open);
+      const shown = request.open ? SHOWN_IN[await art.show(stored.artifact, pane)] : null;
+      return { output: `${updated ? "updated" : "created"} artifact ${stored.artifact.id} (r${stored.artifact.revision ?? 1})${shown ? `, opened ${shown}` : "; open it with aya artifact open " + stored.artifact.id}\n` };
     }
     await art.store.load();
     if (request.type === "artifact-open") {
-      const item = (await art.store.forPane(caller.terminalId)).find(entry => entry.artifact.id === request.artifactId);
+      const item = (await art.store.forPane(owner)).find(entry => entry.artifact.id === request.artifactId);
       if (!item) throw new Error(`no artifact "${request.artifactId}"; list them with aya artifact list`);
-      art.show(item.artifact);
-      return { output: `opened ${item.artifact.id}\n` };
+      const shown = SHOWN_IN[await art.show(item.artifact, pane)];
+      return { output: `opened ${item.artifact.id} ${shown}\n` };
     }
-    const items = await art.store.forPane(caller.terminalId);
+    const items = await art.store.forPane(owner);
     if (request.json) return { output: `${JSON.stringify(items.map((i) => ({ id: i.artifact.id, kind: i.artifact.kind, title: i.artifact.title, revision: i.artifact.revision ?? 1, updatedAt: i.updatedAt })), null, 2)}\n` };
     return { output: items.length ? `${items.map(describeArtifact).join("\n")}\n` : "no artifacts\n" };
   }
@@ -837,6 +868,7 @@ export function startControlServerOn(
   // without this its FIN ends our writable side and drops the reply 150 ms later.
   const server = net.createServer({ allowHalfOpen: true }, (socket) => {
     let buffer = "";
+    let limit = CONTROL_REQUEST_MAX_SIZE_BYTES;
     // One request per connection; otherwise later bytes re-run the same request.
     let handled = false;
     // Answer written and our FIN sent; nothing more is owed.
@@ -875,16 +907,18 @@ export function startControlServerOn(
     socket.on("data", (chunk) => {
       if (handled) return;
       buffer += chunk;
-      if (buffer.length > CONTROL_REQUEST_MAX_SIZE_BYTES) {
+      if (limit === CONTROL_REQUEST_MAX_SIZE_BYTES && buffer.length > limit && buffer.startsWith(ARTIFACT_REQUEST_START)) limit = ARTIFACT_REQUEST_MAX_SIZE_BYTES;
+      if (buffer.length > limit) {
         // handled FIRST: later chunks of the oversized frame would otherwise
         // write onto the socket we just ended (ERR_STREAM_WRITE_AFTER_END).
         handled = true;
         buffer = "";
-        void sendJson(socket, { ok: false, error: "request too large" });
+        void sendJson(socket, { ok: false, error: limit === ARTIFACT_REQUEST_MAX_SIZE_BYTES ? ARTIFACT_TOO_LARGE : "request too large" });
         finish();
         return;
       }
-      if (!buffer.includes("\n")) return;
+      // Only the new chunk: searching the whole buffer each time is quadratic in the request's size.
+      if (!chunk.includes("\n")) return;
       const line = buffer.slice(0, buffer.indexOf("\n")).trim();
       handled = true;
       buffer = "";
@@ -892,6 +926,8 @@ export function startControlServerOn(
         try {
           const raw: unknown = JSON.parse(line);
           const [request, caller] = [parseControlRequest(raw), parseControlCaller(raw)];
+          // A second "type" key further on wins in JSON.parse.
+          if (line.length > CONTROL_REQUEST_MAX_SIZE_BYTES && request.type !== "artifact-present") throw new Error("request too large");
           // A pane wait owns its own deadline, which may be much longer than the
           // ordinary idle limit for unanswered control requests.
           if (request.type === "pane-wait" || (request.type === "pane-send" && request.waitMs)) socket.setTimeout(0);

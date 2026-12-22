@@ -3,6 +3,12 @@
 ## Unreleased
 
 - The status bar shows the active terminal's checkout folder, the main checkout's too, and how many lines that checkout adds and removes against its own HEAD, as a green +N and a red −N next to the changed-file count. It follows the worktree the agent works in, and the worktree picker shows the counts for each worktree. Git itself counts them, as committing everything (`git add -A`) would: staged and unstaged edits, every new file whatever the number or size, moves as their edits only, and binary files and files `.gitattributes` marks `-diff` as nothing.
+- Removed **Send to several agents** and **Compare agents**. To try one task with several agents, open a worktree for each with **+ New worktrees…**. Worktrees and branches they created stay in your repositories.
+- New app icon: the same eye, drawn simpler so it stays clear at small sizes.
+- Studio appearance: the text on accent buttons such as Send is readable in every palette. It was dark on a dark accent in the light ones.
+- Artifacts a terminal agent shows with `aya present` open in a drawer beside its terminal, the one a Conversation has, instead of a separate window. The artifacts button in the terminal's header opens and closes the drawer. `aya present` and `aya artifact open` run in a Conversation open that Conversation's drawer. "Open window" still shows an artifact in its own window; Aya does so by itself only when the pane is in no Aya window.
+- A terminal opened a moment ago counts all of its project's artifacts, and what it shows with `aya present` reaches the project's other sessions. Before the new tab was saved, Aya took it for a terminal without a project.
+- Conversation GUI: a finished subagent can be closed, with × on its card or in its context, or all finished ones at once. Their cards stayed above the conversation until the agent restarted.
 - `aya compute` is the new name of `aya machines`, matching Compute in the status bar and Settings. `aya machines` still works, with every subcommand; saved machines are unchanged.
 - `aya teams` works as another name of `aya team`.
 - `aya compute configure` says that nothing was changed when nobody answers Aya's dialog in time, as add and remove do. A remove or configure whose save is still waiting when the command gives up is no longer made afterwards.
@@ -13,6 +19,7 @@
 - Conversation GUI: a command typed right after sending a message (`/chrome off`, `/btw`) waits for that message's turn to start. It could run in the moment before the turn began and change the Chrome connection during a turn, or answer `/btw` from the previous turn.
 - Restart Aya and Restart to update are never deferred. When Aya cannot hand the terminal host over to the next launch, or a terminal cannot move to the updated Aya, it restarts or installs anyway, as quitting does: the host keeps its processes and the next Aya says what it cannot reattach.
 - Switching terminals no longer rebuilds the terminal you switch to and replays its history: switching is several times faster with a long history. A full-screen program such as Antigravity (agy) redraws when its terminal is shown again, and the terminal stays hidden until it has, instead of showing a broken layout until a key is pressed.
+- `aya present` accepts HTML up to the documented 2 MiB, and tables up to 12 columns and 200 rows whatever their size; it refused anything over 64 kB with "request too large". A large table or image no longer opens an empty window, and an artifact over a limit is refused with a message that names it.
 
 ## v0.26.0 - 2026-12-13
 

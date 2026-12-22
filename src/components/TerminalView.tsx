@@ -14,6 +14,7 @@ import {
 	type ReactNode,
 } from "react";
 import { AgentServers } from "./AgentServers";
+import { TuiArtifactDrawer } from "./TuiArtifactDrawer";
 import { TuiArtifactsButton } from "./TuiArtifactsButton";
 import { PaneHeader } from "./PaneHeader";
 import { effectiveAgent } from "../agentPreset";
@@ -1578,7 +1579,7 @@ function TerminalViewComponent({
           />
         }
         modeSwitch={onSwitchMode ? { run: (force) => switchModeRef.current?.(force) ?? Promise.resolve(null) } : undefined}
-        artifacts={artifacts ?? <TuiArtifactsButton key={terminal.projectSlug} projectSlug={terminal.projectSlug} terminalId={terminal.id} focused={isActive && isVisible} />}
+        artifacts={artifacts ?? <TuiArtifactsButton key={terminal.projectSlug} projectSlug={terminal.projectSlug} terminalId={terminal.id} />}
       >
         {terminal.remoteHost && (
           <span className="aya-pane-remote-label" title={`Remote: ${terminal.remoteHost}`}>
@@ -1640,6 +1641,7 @@ function TerminalViewComponent({
           </div>
         </div>
       )}
+      <div className="aya-pane-body">
       <div
         data-testid="xterm-host"
         className="aya-xterm-host"
@@ -1692,6 +1694,8 @@ function TerminalViewComponent({
             <span>Restoring sessions...</span>
           </div>
         )}
+      </div>
+      <TuiArtifactDrawer key={terminal.projectSlug} terminalId={terminal.id} projectSlug={terminal.projectSlug} visible={isVisible} onClosed={() => xtermRef.current?.focus()} />
       </div>
       {contextMenu && (
         <div

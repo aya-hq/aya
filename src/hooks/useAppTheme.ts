@@ -65,7 +65,8 @@ export function useAppTheme({
     if (appThemePreference === "violet" || appThemePreference === "studio") {
       const root = document.documentElement;
       const palette = appThemePreference === "studio" ? studioPalette(base, accent) : { mode: "dark" as const, background: "#0c1018", foreground: "#dce3ef", accent: "#b9a6f7", muted: "#8190a8", selection: "#35304c" };
-      const vars = paletteToChromeVars(palette);
+      // Text on the accent: these palettes keep accent and background apart, light or dark.
+      const vars = { ...paletteToChromeVars(palette), "--accent-ink": palette.background, "--skin-accent-ink": palette.background };
       root.dataset.theme = palette.mode;
       for (const [key, value] of Object.entries(vars)) root.style.setProperty(key, value);
       setSkinThemeColors(paletteToThemeColors(palette));

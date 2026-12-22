@@ -1,15 +1,15 @@
 # Project artifacts
 
-Terminal and Conversation sessions in a project share an artifact library. The Conversation view shows artifacts in a drawer beside the messages (see `experimental-conversation-gui.md`). A pane
-that only has a terminal gets the same four kinds through the `aya` CLI; each one opens in its own Aya window.
+Terminal and Conversation sessions in a project share an artifact library. The Conversation view shows artifacts in a drawer beside the messages (see `experimental-conversation-gui.md`). A terminal
+pane gets the same four kinds through the `aya` CLI and shows them in the same drawer, beside the terminal.
 
 ```
 aya present --title <t> --html <file|->          # self-contained HTML/CSS/JS, up to 2 MiB, no network
 aya present --title <t> --image <file>           # PNG, JPEG, WebP or SVG, up to 8 MiB
 aya present --title <t> --table <json file|->    # {"columns":[...],"rows":[[...]]}, 12 columns, 200 rows
 aya present --title <t> --metric <value> [--description <d>]
-    [--id <artifact>]   update that artifact in place (its window reloads, revision +1)
-    [--no-open]         store it without opening a window
+    [--id <artifact>]   update that artifact in place (the drawer shows the new content, revision +1)
+    [--no-open]         store it without showing it
     [--asset <path>]    attach media used by JS; repeat for multiple files
 aya artifact list [--json]
 aya artifact open <id>
@@ -21,10 +21,15 @@ opencode, Pi and Antigravity) has one line telling it to show charts, tables, di
 with `aya present`, never as ASCII art, so it presents without being asked to. The Conversation view's developer
 instructions say the same for its `aya_present` tool.
 
-Every terminal in a project with artifacts shows an artifacts button (the Conversation view's cube icon with the count, labelled
-"Artifacts (N)") in its header. It lists each artifact's title, kind, revision and time; choosing one opens its window.
-An artifact stored with `--no-open`, or one that arrives while the pane is not focused, colours the button until the
-list is opened.
+`aya present` and `aya artifact open` open the drawer of the pane that ran them, on that artifact. This also works in a
+Conversation, and for a pane that is not on screen: its drawer is open when you get to it. Nothing takes the keyboard from
+the terminal. The artifact opens in a window of its own only when there is no pane to show it in: the command ran outside
+Aya's panes, or no Aya window has the pane's project open.
+
+Every terminal header has an artifacts button (the Conversation view's cube icon with the count, labelled "Artifacts (N)").
+It opens and closes the drawer, and is coloured while an artifact of the project has not been seen. The drawer pages
+through the artifacts, searches their contents, and saves HTML and images or opens them in the browser. "Open window"
+shows any of them in its own window. Escape or × closes the drawer. A narrow pane shows the drawer over the terminal.
 
 HTML can contain `<video controls src="./demo.mp4">`, WebM sources, audio, captions and local video posters.
 Aya copies these files into the artifact automatically. Paths resolve beside the HTML file; for stdin they resolve from

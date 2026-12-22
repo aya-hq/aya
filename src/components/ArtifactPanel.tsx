@@ -5,7 +5,11 @@ import { LocalErrorBoundary } from './LocalErrorBoundary';
 
 const normalizeSearch = normalizeArtifactSearch;
 
-function ArtifactPanelContents({ artifacts, selected, history, seenRevisions, visible, onViewed, onPreview, onLoad, onSearch, onSelect, onSuggest, onSave, onOpen, onBrowser }: {
+/** What differs in a terminal pane, which has no composer and whose header is not the drawer's own. */
+interface TerminalDrawer { onClose: () => void; notice: string }
+
+function ArtifactPanelContents({ terminal, artifacts, selected, history, seenRevisions, visible, onViewed, onPreview, onLoad, onSearch, onSelect, onSuggest, onSave, onOpen, onBrowser }: {
+  terminal?: TerminalDrawer;
   onSearch: (query: string) => Promise<string[]>;
   onLoad: (id: string, revision?: number) => Promise<GuiArtifact>;
   artifacts: GuiArtifactEntry[]; selected: string; history: Record<string, GuiArtifactEntry[]>;
@@ -20,10 +24,11 @@ function ArtifactPanelContents({ artifacts, selected, history, seenRevisions, vi
     if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); const next = artifacts[index + (e.key === 'ArrowLeft' ? -1 : 1)]; if (next) onSelect(next.id); }
     if (e.key === 'Escape' && expanded) { e.preventDefault(); e.stopPropagation(); setExpanded(false); }
   }}>
-    {!artifacts.length ? <div className="aya-artifact-empty"><h3>No artifacts yet</h3><p>Tables, images and widgets created in this conversation will appear here.</p></div> : <>
-      <div className="aya-artifact-navigation"><button aria-label="Previous artifact" title="Previous · Alt+←" disabled={index <= 0} onClick={() => onSelect(artifacts[index - 1].id)}>←</button><span role="status" aria-label="Artifact position">{index + 1} of {artifacts.length}</span><button aria-label="Next artifact" title="Next · Alt+→" disabled={index < 0 || index >= artifacts.length - 1} onClick={() => onSelect(artifacts[index + 1].id)}>→</button><button className="aya-artifact-expand" title={expanded ? 'Return to conversation' : 'Expand preview'} aria-label={expanded ? 'Reduce artifacts' : 'Expand artifacts'} aria-pressed={expanded} onClick={() => setExpanded(!expanded)}><span className="aya-gui-icon" aria-hidden="true">{expanded ? 'close_fullscreen' : 'open_in_full'}</span></button></div>
+    {!artifacts.length ? <div className="aya-artifact-empty"><h3>No artifacts yet</h3>{terminal ? <><p>Ask the agent for a chart, table or report: it shows them here with <code>aya present</code>.</p><button type="button" onClick={terminal.onClose}>Close</button></> : <p>Tables, images and widgets created in this conversation will appear here.</p>}</div> : <>
+      <div className="aya-artifact-navigation"><button aria-label="Previous artifact" title="Previous · Alt+←" disabled={index <= 0} onClick={() => onSelect(artifacts[index - 1].id)}>←</button><span role="status" aria-label="Artifact position">{index + 1} of {artifacts.length}</span><button aria-label="Next artifact" title="Next · Alt+→" disabled={index < 0 || index >= artifacts.length - 1} onClick={() => onSelect(artifacts[index + 1].id)}>→</button><button className="aya-artifact-expand" title={!expanded ? 'Expand preview' : terminal ? 'Return to terminal' : 'Return to conversation'} aria-label={expanded ? 'Reduce artifacts' : 'Expand artifacts'} aria-pressed={expanded} onClick={() => setExpanded(!expanded)}><span className="aya-gui-icon" aria-hidden="true">{expanded ? 'close_fullscreen' : 'open_in_full'}</span></button>{terminal && <button type="button" title="Close artifacts · Esc" aria-label="Close artifacts" onClick={terminal.onClose}>×</button>}</div>
+      {terminal?.notice && <p role="status" className="aya-artifact-feedback aya-artifact-notice">{terminal.notice}</p>}
       <ArtifactPicker onSearch={onSearch} artifacts={artifacts} selected={artifact?.id || ''} seenRevisions={seenRevisions} onSelect={onSelect} />
-      {artifact && <LocalErrorBoundary key={`${artifact.id}:${artifact.revision || 1}:${versionByArtifact[artifact.id] || "latest"}`} label="Artifact"><ArtifactContent key={artifact.id} artifact={artifact} versions={history[artifact.id] || [artifact]} version={versionByArtifact[artifact.id] || 'latest'} onVersion={version => setVersionByArtifact(old => ({ ...old, [artifact.id]: version }))} visible={visible} onViewed={onViewed} onPreview={onPreview} onLoad={onLoad} onSuggest={onSuggest} onSave={onSave} onOpen={onOpen} onBrowser={onBrowser} /></LocalErrorBoundary>}
+      {artifact && <LocalErrorBoundary key={`${artifact.id}:${artifact.revision || 1}:${versionByArtifact[artifact.id] || "latest"}`} label="Artifact"><ArtifactContent key={artifact.id} inTerminal={!!terminal} artifact={artifact} versions={history[artifact.id] || [artifact]} version={versionByArtifact[artifact.id] || 'latest'} onVersion={version => setVersionByArtifact(old => ({ ...old, [artifact.id]: version }))} visible={visible} onViewed={onViewed} onPreview={onPreview} onLoad={onLoad} onSuggest={onSuggest} onSave={onSave} onOpen={onOpen} onBrowser={onBrowser} /></LocalErrorBoundary>}
     </>}
   </aside>;
 }
@@ -87,7 +92,7 @@ function ArtifactPicker({ artifacts, selected, seenRevisions, onSelect, onSearch
     </div>}
   </div>;
 }
-function ArtifactContent({ artifact, versions, version, onVersion, visible, onViewed, onPreview, onLoad, onSuggest, onSave, onOpen, onBrowser }: { artifact: GuiArtifactEntry; onLoad: (id: string, revision?: number) => Promise<GuiArtifact>; versions: GuiArtifactEntry[]; version: string; onVersion: (value: string) => void; visible: boolean; onViewed: (id: string, revision: number) => void; onPreview: (id: string, revision?: number) => Promise<unknown>; onSuggest: (text: string) => void; onSave: (id: string, revision?: number) => Promise<unknown>; onOpen: (id: string, revision?: number) => Promise<unknown>; onBrowser: (id: string, revision?: number) => Promise<unknown> }) {
+function ArtifactContent({ inTerminal, artifact, versions, version, onVersion, visible, onViewed, onPreview, onLoad, onSuggest, onSave, onOpen, onBrowser }: { inTerminal: boolean; artifact: GuiArtifactEntry; onLoad: (id: string, revision?: number) => Promise<GuiArtifact>; versions: GuiArtifactEntry[]; version: string; onVersion: (value: string) => void; visible: boolean; onViewed: (id: string, revision: number) => void; onPreview: (id: string, revision?: number) => Promise<unknown>; onSuggest: (text: string) => void; onSave: (id: string, revision?: number) => Promise<unknown>; onOpen: (id: string, revision?: number) => Promise<unknown>; onBrowser: (id: string, revision?: number) => Promise<unknown> }) {
   const [source, setSource] = useState(false);
   const [filter, setFilter] = useState('');
   const [saveStatus, setSaveStatus] = useState('');
@@ -113,17 +118,17 @@ function ArtifactContent({ artifact, versions, version, onVersion, visible, onVi
     <div className="aya-artifact-toolbar">
       {a.kind === 'html' && <div className="aya-artifact-segments"><button aria-pressed={!source} onClick={() => setSource(false)}>Preview</button><button aria-pressed={source} onClick={() => setSource(true)}>Source</button></div>}
       {versions.length > 1 && <select aria-label="Artifact version" value={version} onChange={e => onVersion(e.target.value)}><option value="latest">Latest · v{artifact.revision}</option>{versions.slice(0, -1).reverse().map(v => <option key={v.revision} value={String(v.revision)}>Version {v.revision}</option>)}</select>}
-      {(a.kind === 'html' || a.kind === 'image') && <div className="aya-artifact-actions"><button title="Open this version in a new window" onClick={() => { setSaveStatus(''); void onOpen(a.id, a.revision).catch(() => setSaveStatus('Could not open preview. Try again.')); }}>Open window ↗</button><button title="Open in your system browser" onClick={() => { setSaveStatus(''); void onBrowser(a.id, a.revision).catch(() => setSaveStatus('Could not open browser. Try again.')); }}>Open in browser</button><button className="aya-artifact-save" onClick={() => void save()} title="Save this version to file">Save ↓</button></div>}
+      {(inTerminal || a.kind === 'html' || a.kind === 'image') && <div className="aya-artifact-actions"><button title="Open this version in a new window" onClick={() => { setSaveStatus(''); void onOpen(a.id, a.revision).catch(() => setSaveStatus('Could not open preview. Try again.')); }}>Open window ↗</button>{(a.kind === 'html' || a.kind === 'image') && <><button title="Open in your system browser" onClick={() => { setSaveStatus(''); void onBrowser(a.id, a.revision).catch(() => setSaveStatus('Could not open browser. Try again.')); }}>Open in browser</button><button className="aya-artifact-save" onClick={() => void save()} title="Save this version to file">Save ↓</button></>}</div>}
     </div>
     {saveStatus && <p role="status" className="aya-artifact-feedback">{saveStatus}</p>}
-    {a.kind === 'html' ? source ? <pre className="aya-widget-source"><code>{a.html}</code></pre> : <HtmlWidget artifact={a} onSuggest={onSuggest} onPreview={onPreview} /> : a.kind === 'image' ? <Graphic key={`${a.id}:${a.revision || 1}`} artifact={a} /> : a.kind === 'metric' ? <div className="aya-artifact-metric"><strong>{a.value}</strong><p>{a.description}</p></div> : <>
+    {a.kind === 'html' ? source ? <pre className="aya-widget-source"><code>{a.html}</code></pre> : <HtmlWidget inTerminal={inTerminal} artifact={a} onSuggest={onSuggest} onPreview={onPreview} /> : a.kind === 'image' ? <Graphic key={`${a.id}:${a.revision || 1}`} artifact={a} /> : a.kind === 'metric' ? <div className="aya-artifact-metric"><strong>{a.value}</strong><p>{a.description}</p></div> : <>
       <input className="aya-artifact-filter" aria-label="Filter rows" placeholder="Filter rows…" value={filter} onChange={e => setFilter(e.target.value)} />
-      <div className="aya-gui-table"><table><thead><tr>{a.columns.map((c, i) => <th key={i}>{c}</th>)}<th /></tr></thead><tbody>{matchingRows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}<td><button title="Prepare a message about this row. You can review and edit it before sending." onClick={() => onSuggest(`Discuss this row from “${a.title}”: ${a.columns.map((c, j) => `${c}: ${row[j]}`).join('; ')}`)} aria-label="Discuss row" className="aya-gui-icon-button"><span className="aya-gui-icon" aria-hidden="true">chat_bubble_outline</span></button></td></tr>)}{!matchingRows.length && <tr><td colSpan={a.columns.length + 1} role="status">{a.rows.length ? 'No matching rows' : 'No rows to display'}</td></tr>}</tbody></table></div>
+      <div className="aya-gui-table"><table><thead><tr>{a.columns.map((c, i) => <th key={i}>{c}</th>)}<th /></tr></thead><tbody>{matchingRows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}<td><button title={inTerminal ? 'Copy a message about this row to the clipboard' : 'Prepare a message about this row. You can review and edit it before sending.'} onClick={() => onSuggest(`Discuss this row from “${a.title}”: ${a.columns.map((c, j) => `${c}: ${row[j]}`).join('; ')}`)} aria-label="Discuss row" className="aya-gui-icon-button"><span className="aya-gui-icon" aria-hidden="true">chat_bubble_outline</span></button></td></tr>)}{!matchingRows.length && <tr><td colSpan={a.columns.length + 1} role="status">{a.rows.length ? 'No matching rows' : 'No rows to display'}</td></tr>}</tbody></table></div>
     </>}
   </div>;
 }
 const PREVIEW_TIMEOUT_MESSAGE = "Preview did not finish loading. Reload it to try again.";
-function HtmlWidget({ artifact, onSuggest, onPreview }: { artifact: Extract<GuiArtifact, { kind: 'html' }>; onSuggest: (text: string) => void; onPreview: (id: string, revision?: number) => Promise<unknown> }) {
+function HtmlWidget({ inTerminal, artifact, onSuggest, onPreview }: { inTerminal: boolean; artifact: Extract<GuiArtifact, { kind: 'html' }>; onSuggest: (text: string) => void; onPreview: (id: string, revision?: number) => Promise<unknown> }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [previewUrl, setPreviewUrl] = useState('');
   const [height, setHeight] = useState(360);
@@ -154,7 +159,7 @@ function HtmlWidget({ artifact, onSuggest, onPreview }: { artifact: Extract<GuiA
     {!loaded && !error && <div className="aya-widget-loading" role="status">Preparing preview<span>…</span></div>}
     {error && <div className="aya-widget-error" role="alert">{error}<button onClick={() => { setError(''); setLoaded(false); setAttempt(attempt + 1); }}>Reload preview</button></div>}
     {previewUrl && <iframe key={`${artifact.id}:${artifact.revision}:${previewUrl}:${attempt}`} ref={frame} title={artifact.title} src={previewUrl} sandbox="allow-scripts" allowFullScreen allow="fullscreen; camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'" referrerPolicy="no-referrer" style={{ height, visibility: loaded ? 'visible' : 'hidden' }} />}
-    <div className="aya-widget-footnote">Interactive preview <span>·</span> Actions prepare a message for you to review</div>
+    <div className="aya-widget-footnote">Interactive preview <span>·</span> {inTerminal ? 'Actions copy a message to the clipboard' : 'Actions prepare a message for you to review'}</div>
   </div>;
 }
 function Graphic({ artifact }: { artifact: Extract<GuiArtifact, { kind: 'image' }> }) {

@@ -92,5 +92,5 @@ export async function presentArtifact(root: string, args: unknown, options: { ht
   if (value.kind === 'table' && Array.isArray(value.columns) && value.columns.length > 0 && value.columns.length <= 12 && value.columns.every(c => typeof c === 'string' && c.length <= 200) && Array.isArray(value.rows) && value.rows.length <= 200 && value.rows.every(r => Array.isArray(r) && r.length === (value.columns as unknown[]).length && r.every(c => typeof c === 'string' && c.length <= 2000))) {
     return { id, kind: 'table', title, columns: value.columns as string[], rows: value.rows as string[][] };
   }
-  throw Error('Invalid artifact; tables support up to 12 columns and 200 rows');
+  throw Error('Invalid artifact; tables support up to 12 columns and 200 rows, with up to 2000 characters per cell');
 }

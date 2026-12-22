@@ -103,9 +103,15 @@ export function createWebAya(transport: WebTransport): AyaApi {
     // A server on the host is not one this browser could open; Aya Web does not list them.
     ptyServers: async () => [],
     ptyStopServer: async () => { throw new Error("Not available in Aya Web"); },
-    // An artifact opens in a window on the host, which a browser client could not see; Aya Web does not list them.
+    // Artifacts are shown on the host (an isolated frame, a window, a save dialog); Aya Web does not list them.
     tuiArtifacts: async () => [],
     openTuiArtifact: async () => { throw new Error("Not available in Aya Web"); },
+    tuiArtifactContent: async () => { throw new Error("Not available in Aya Web"); },
+    tuiArtifactPreview: async () => { throw new Error("Not available in Aya Web"); },
+    searchTuiArtifacts: async () => [],
+    openTuiArtifactInBrowser: async () => { throw new Error("Not available in Aya Web"); },
+    saveTuiArtifact: async () => { throw new Error("Not available in Aya Web"); },
+    onTuiArtifactShow: () => () => {},
     onTuiArtifactsChange: () => () => {},
     ptySearch: inv("pty:search"),
     harnessSearch: inv("harness:search"),
@@ -246,8 +252,6 @@ export function createWebAya(transport: WebTransport): AyaApi {
     // result and the confirmation prompt.
     createWorktree: async () => ({ ok: false, error: "Not available in Aya Web" }),
     createWorktreeBatch: async () => ({ created: [], errors: ["Not available in Aya Web"] }),
-    createFanOutWorktrees: async () => ({ base: null, results: [], error: "Not available in Aya Web" }),
-    fanOutDiff: async () => "",
     worktreeBranchRemovalInfo: async () => ({ branch: null, canDelete: false, reason: "Not available in Aya Web", unmerged: null }),
     removeWorktreeAndBranch: async () => ({ ok: false, error: "Not available in Aya Web" }),
     removeWorktree: async () => ({ ok: false, error: "Not available in Aya Web" }),

@@ -280,11 +280,11 @@ export const AYA_CAPABILITIES: readonly Capability[] = [
   {
     command: "present",
     usage: "aya present --title <t> <--html f|--image f|--table f|--metric v> [--id <a>] [--no-open] [--asset path]",
-    summary: "Show a rich artifact in an Aya window: a self-contained HTML widget (SVG/canvas/inline JS, no network, up to 2 MiB), a PNG/JPEG/WebP/SVG image (up to 8 MiB), a table ({\"columns\":[...],\"rows\":[[...]]}, up to 12 columns and 200 rows) or a metric card.",
+    summary: "Show a rich artifact beside the pane that runs it (in a window of its own when that pane is in no Aya window): a self-contained HTML widget (SVG/canvas/inline JS, no network, up to 2 MiB), a PNG/JPEG/WebP/SVG image (up to 8 MiB), a table ({\"columns\":[...],\"rows\":[[...]]}, up to 12 columns and 200 rows) or a metric card.",
     notes: [
       "Use it for comparisons, charts and anything better seen than printed; do not paste the artifact's markup into the chat. Pass - to read the HTML or table JSON from stdin.",
-      "It prints the artifact id; pass it back with --id to update that artifact in place (revision bumps) instead of opening another window. --no-open stores it without opening a window.",
-      "A widget's window.ayaWidget.suggest(text) copies the text to the user's clipboard. The pane's header lists its artifacts, and they are kept across Aya restarts.",
+      "It prints the artifact id; pass it back with --id to update that artifact in place (revision bumps) instead of adding another. --no-open stores it without showing it.",
+      "A widget's window.ayaWidget.suggest(text) copies the text to the user's clipboard. The artifacts button in the pane's header opens and closes them, and they are kept across Aya restarts.",
       "Local video/audio sources, video posters and captions are attached automatically (up to 256 MiB per file). Paths resolve beside the HTML file, or from the working directory for stdin. Use --asset for JS-created players and window.ayaWidget.asset(path) for their URLs.",
     ],
   },
@@ -292,13 +292,13 @@ export const AYA_CAPABILITIES: readonly Capability[] = [
     command: "artifact list",
     usage: "aya artifact list [--json]",
     summary: "List this project's artifacts made with aya present: id, kind, revision, title.",
-    notes: ["Shows only this pane's own artifacts."],
+    notes: ["Every terminal and Conversation of the project shares them."],
   },
   {
     command: "artifact open",
     usage: "aya artifact open <id>",
-    summary: "Open an artifact's window again.",
-    notes: ["Opens only this pane's own artifacts."],
+    summary: "Show an artifact again, beside the pane that runs it.",
+    notes: ["Opens only this project's artifacts. With no pane, or one in no Aya window, it opens in a window."],
   },
   {
     command: "rules fetch",

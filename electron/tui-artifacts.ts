@@ -89,9 +89,12 @@ export class TuiArtifactStore {
   private bytes = 0;
   private loading: Promise<void> | null = null;
   private readonly projects?: TuiArtifactStoreOptions["projects"];
+  /** The project each new pane was opened in; the saved projects list it only a moment later. */
+  private readonly placed = new Map<string, string>();
+  placePane(id: string, projectSlug: string): void { this.placed.set(id, projectSlug); }
   async projectOf(id?: string): Promise<string | undefined> {
     if (!id || !this.projects) return undefined;
-    return (await this.projects()).find(p => p.tabs.some(t => t.id === id))?.slug;
+    return (await this.projects()).find(p => p.tabs.some(t => t.id === id))?.slug ?? this.placed.get(id);
   }
   async forPane(id?: string) {
     await this.load();
@@ -285,6 +288,7 @@ export class TuiArtifactStore {
 
   /** Drops a pane's artifacts, from memory and disk. */
   forget(terminalId: string): Promise<void> {
+    this.placed.delete(terminalId);
     for (const [id, item] of this.items) if (item.terminalId === terminalId) { this.remove(id); releaseArtifactMedia('tui:' + id); }
     return this.persist(terminalId, true);
   }

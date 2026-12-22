@@ -3,11 +3,16 @@
   padding: 8px 14px;
   border-bottom: 1px solid var(--border);
 }
-.aya-subagents > strong { display: block; margin-bottom: 5px; font-size: 11px; }
-.aya-subagents > strong span { color: var(--fg-tertiary); margin-left: 4px; }
+.aya-subagents-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 5px; font-size: 11px; }
+.aya-conversation .aya-subagents-heading button { padding: 1px 7px; font-size: 11px; }
+.aya-subagents-heading > strong span { color: var(--fg-tertiary); margin-left: 4px; }
 .aya-subagent-cards { display: flex; gap: 6px; overflow-x: auto; padding: 3px; margin: -3px; }
+.aya-subagent-item { position: relative; flex: 0 0 min(230px, 85%); min-width: 0; display: grid; }
+/* Beside the status, which makes room for it. */
+.aya-conversation .aya-subagent-close { position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; padding: 3px; }
+.aya-subagent-close .aya-gui-icon { font-size: 16px; width: 16px; height: 16px; }
+.aya-subagent-item:has(.aya-subagent-close) .aya-subagent-card-title { padding-right: 20px; }
 .aya-conversation .aya-subagent-card {
-  flex: 0 0 min(230px, 85%);
   min-width: 0;
   display: grid;
   align-content: start;

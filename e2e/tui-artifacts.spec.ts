@@ -62,3 +62,18 @@ test("aya present shows an HTML widget in the isolated frame", async ({ app, see
   await expect(page.locator("iframe")).toHaveAttribute("src", /^aya-widget:\/\/preview\//);
   await expect(page.frameLocator("iframe").locator("#x")).toHaveText("widget ok");
 });
+
+// Their content does not fit in a URL (Chromium's limit is 2 MB), where the window's page comes from.
+test("aya present shows a table and an image of several megabytes", async ({ app, seeded }) => {
+  await (await app.firstWindow()).waitForLoadState("domcontentloaded");
+  const env = { ...process.env, AYA_SOCKET: join(seeded.ayaHome, "aya.sock"), AYA_HOME: seeded.ayaHome, AYA_TERMINAL_ID: "", AYA_PRESET_ID: "" };
+  const table = join(seeded.ayaHome, "big.json"), image = join(seeded.ayaHome, "big.svg");
+  writeFileSync(table, JSON.stringify({ columns: Array(12).fill("c"), rows: Array(200).fill(Array(12).fill("x".repeat(2000))) }));
+  writeFileSync(image, `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><!--${"y".repeat(7_000_000)}--></svg>`);
+  await run(AYA, ["present", "--title", "Big table", "--table", table], { env });
+  await expect.poll(() => Boolean(previewTitled(app, "Big table"))).toBe(true);
+  await expect(previewTitled(app, "Big table")!.locator("tbody td")).toHaveCount(2400);
+  await run(AYA, ["present", "--title", "Big image", "--image", image], { env });
+  await expect.poll(() => Boolean(previewTitled(app, "Big image"))).toBe(true);
+  await expect.poll(() => previewTitled(app, "Big image")!.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(10);
+});

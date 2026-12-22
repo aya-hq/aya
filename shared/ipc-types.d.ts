@@ -8,7 +8,9 @@ export interface AgentServer { pid: number; command: string; ports: number[] }
 
 /** One of a terminal pane's `aya present` artifacts, without its content (electron/tui-artifacts.ts). */
 export interface TuiArtifactSummary { id: string; kind: "html" | "image" | "table" | "metric"; title: string; revision: number; updatedAt: number }
-/** An artifact a pane presented or updated; `opened` when a window opened for it (no --no-open). */
+/** The pane's drawer is to open on the artifact: its agent presented it, or ran aya artifact open. */
+export interface TuiArtifactShow { terminalId: string; artifactId: string }
+/** An artifact a pane presented or updated; `opened` when it was also shown (no --no-open). */
 /** `removed`: artifacts of any pane the store dropped to stay within its limits. */
 export interface TuiArtifactsChange { terminalId: string; projectSlug?: string; artifact: TuiArtifactSummary; updated: boolean; opened: boolean; removed?: string[] }
 
@@ -937,9 +939,18 @@ export interface AyaApi {
   /** SIGTERM (then SIGKILL) one of them; refused unless it still runs under the pane's process. */
   ptyStopServer(ptyId: string, pid: number): Promise<{ forced: boolean }>;
   /** The pane's `aya present` artifacts, newest first; kept across restarts. */
-  tuiArtifacts(ptyId: string): Promise<TuiArtifactSummary[]>;
-  /** Opens (or reloads) the artifact's window; refused for another pane's artifact. */
+  tuiArtifacts(ptyId: string, projectSlug: string): Promise<TuiArtifactSummary[]>;
+  /** Opens (or reloads) the artifact's own window; like the calls below, refused for another project's artifact. */
   openTuiArtifact(ptyId: string, artifactId: string): Promise<void>;
+  tuiArtifactContent(ptyId: string, artifactId: string): Promise<import("./codex-gui").GuiArtifact>;
+  /** The address of an HTML artifact's isolated frame. */
+  tuiArtifactPreview(ptyId: string, artifactId: string): Promise<string>;
+  /** Ids of the artifacts whose title or content has every word of the query. */
+  searchTuiArtifacts(ptyId: string, query: string): Promise<string[]>;
+  openTuiArtifactInBrowser(ptyId: string, artifactId: string): Promise<void>;
+  /** False when the user cancelled the dialog. */
+  saveTuiArtifact(ptyId: string, artifactId: string): Promise<boolean>;
+  onTuiArtifactShow(handler: (request: TuiArtifactShow) => void): () => void;
   onTuiArtifactsChange(handler: (change: TuiArtifactsChange) => void): () => void;
   ptySearch(query: string): Promise<BufferSearchHit[]>;
   /** Experimental harness-aware search: scans the LOCAL Claude Code / Codex
@@ -1140,15 +1151,6 @@ export interface AyaApi {
     count: number;
     base: string;
   }): Promise<{ created: { path: string; branch: string }[]; errors: string[] }>;
-  /** One worktree + `aya/<name>` branch per name from one base commit
-   *  ("Send to several agents"); each name succeeds or fails on its own. */
-  createFanOutWorktrees(req: { directory: string; base: string; names: string[] }): Promise<{
-    base: string | null;
-    results: ({ name: string; ok: true; path: string; branch: string } | { name: string; ok: false; error: string })[];
-    error?: string;
-  }>;
-  /** A fan-out checkout's diff against its base commit, for Compare. */
-  fanOutDiff(req: { checkout: string; base: string }): Promise<string>;
   worktreeBranchRemovalInfo(req: {
     directory: string;
     path: string;

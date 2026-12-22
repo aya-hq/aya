@@ -772,13 +772,10 @@ async function untrackedFileDiff(
   }
 }
 
-/** The working tree's diff against HEAD, or against `against` (a full commit
- *  id, so it is safe in the shell command line) for a fan-out comparison. */
-export async function getGitDiff(directory: string, against = "HEAD"): Promise<string> {
-  if (against !== "HEAD" && !/^[0-9a-f]{40,64}$/i.test(against)) return "";
+export async function getGitDiff(directory: string): Promise<string> {
   try {
     const [{ stdout: diff }, files] = await Promise.all([
-      execAsync(`${READ_ONLY_GIT} diff --no-ext-diff --no-color ${against} --`, {
+      execAsync(`${READ_ONLY_GIT} diff --no-ext-diff --no-color HEAD --`, {
         cwd: directory,
         ...TRACKED_DIFF_OPTS,
       }),

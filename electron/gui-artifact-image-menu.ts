@@ -35,13 +35,23 @@ async function saveConversationImage(file: { name: string; extension: string; by
   return true;
 }
 
+type FindImage = (url: string) => GuiArtifact | undefined | Promise<GuiArtifact | undefined>;
+const imageFinders = new WeakMap<WebContents, FindImage[]>();
+
 /** Copy and Save for a picture: an artifact's, or one a conversation shows (an image Aya loaded as a data URL).
  *  Chromium copies the rendered image, including SVG, into the native clipboard. */
-export function installArtifactImageMenu(contents: WebContents, findImage: (url: string) => GuiArtifact | undefined | Promise<GuiArtifact | undefined>) {
+export function installArtifactImageMenu(contents: WebContents, findImage?: FindImage) {
+  const installed = imageFinders.has(contents);
+  const finders = imageFinders.get(contents) ?? [];
+  if (findImage) finders.push(findImage);
+  imageFinders.set(contents, finders);
+  // One menu per window, however many views in it show pictures.
+  if (installed) return;
   contents.on('context-menu', (_event, params) => {
     void (async () => {
     if (params.mediaType !== 'image') return;
-    const artifact = await findImage(params.srcURL);
+    let artifact: GuiArtifact | undefined;
+    for (const find of imageFinders.get(contents) ?? []) if ((artifact = await find(params.srcURL))) break;
     const shown = artifact?.kind === 'image' ? null : conversationImageFile(params.srcURL, (params as { altText?: string }).altText || params.titleText || '');
     const owner = BrowserWindow.fromWebContents(contents);
     if ((artifact?.kind !== 'image' && !shown) || !owner || contents.isDestroyed()) return;

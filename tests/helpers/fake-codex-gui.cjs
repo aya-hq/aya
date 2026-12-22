@@ -369,10 +369,10 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
       if (prompt === 'edit-files') complete('Edited two files.');
     }
     else write({ id: 'present', method: 'item/tool/call', params: { threadId: 'test-thread', turnId: 'turn', tool: 'aya_present', arguments: { open: prompt === 'open-widget', kind: 'table', title: prompt === 'open-widget' ? 'Opened by Codex' : 'A real tool result', columns: ['Name', 'State'], rows: [['Aya', 'Ready']] } } });
-  } else if (message.method === 'turn/interrupt' && p.threadId === 'child-run-thread') {
+  } else if (message.method === 'turn/interrupt' && ['child-run-thread', 'child-peer-thread'].includes(p.threadId)) {
     // Interrupting a subagent's thread ends only that thread's turn.
     event('fixture/interrupt', p); write({ id: message.id, result: {} });
-    event('turn/completed', { threadId: 'child-run-thread', turn: { id: 'child-run-turn', status: 'interrupted' } });
+    event('turn/completed', { threadId: p.threadId, turn: { id: p.threadId.replace('thread', 'turn'), status: 'interrupted' } });
   } else if (message.method === 'turn/interrupt') {
     event('fixture/interrupt', p); write({ id: message.id, result: {} }); event('turn/completed', { turn: { id: activeTurn, status: 'interrupted' } }); busy = false;
   } else if (!message.method && message.id === 'progress') {

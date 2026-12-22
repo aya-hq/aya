@@ -1,6 +1,5 @@
 import { createBoardInputProtection } from "./board-notices";
-import { busyGuiSessionCount,flushGuiConversationsForQuit,guiPanePid,isGuiPaneConnected,isGuiPaneStopped,isGuiPaneWorking,isGuiSessionBusy,prepareGuiRendererRecovery,registerCodexGuiIpc } from "./codex-gui-ipc";
-import { registerFanOutIpc } from "./gui-fan-out";
+import { busyGuiSessionCount,conversationPaneOfThread,flushGuiConversationsForQuit,guiPanePid,isGuiPaneConnected,isGuiPaneStopped,isGuiPaneWorking,isGuiSessionBusy,openArtifactInConversation,prepareGuiRendererRecovery,registerCodexGuiIpc } from "./codex-gui-ipc";
 import { registerWidgetScheme } from './gui-artifact-documents';
 import { HOLD_CONVERSATION, HOLD_CONVERSATION_STOPPED, isUserOnlyHold } from "./pane-holds";
 import { findAuthTransferTicket } from "./pty-host-auth-ticket";
@@ -12,6 +11,10 @@ import { UserRulePanePolicy } from "./screen-user-rule-pane";
 import { UserRuleProvider } from "./screen-user-rule-provider";
 import { debugLogsPending,flushDebugLogs } from "./team-debug";
 import { showTuiArtifact } from "./tui-artifact-window";
+import { routeArtifact } from "./tui-artifact-route";
+import { openArtifactInBrowser } from "./artifact-browser";
+import { drawerWidgetUrl } from "./tui-artifact-drawer";
+import { installArtifactImageMenu, saveGuiArtifact } from "./gui-artifact-image-menu";
 import { tuiArtifactStore as sharedTuiArtifactStore } from "./tui-artifacts";
 // Electron main process. Creates the window, wires IPC handlers to the PTY
 // host and the project config layer.
@@ -701,7 +704,6 @@ function assertSpawnAllowed(): void {
 
 function registerIpc(): TeamRunner {
   registerCodexGuiIpc(externalShell.openExternal, createGuardedWindow, assertSpawnAllowed, (paneId, binding) => guiStart(paneId, binding, { ...paneBriefDeps, windowsOf: (slug) => windowSlices.windowsOf(slug) }));
-  registerFanOutIpc(ipcMain);
   handoverDisplays.register(ipcMain);
   // Aya Web reuses these handlers over WebSocket - record every registration
   // (must run before the first ipcMain.handle below).
@@ -740,6 +742,7 @@ function registerIpc(): TeamRunner {
     answerPaneOpen: (requestId, error) => paneOpens.answer(requestId, error),
   });
   const prepareSpawn = async (validated: SpawnRequest): Promise<SpawnRequest> => {
+    if (validated.projectSlug) tuiArtifactStore.placePane(validated.ptyId, validated.projectSlug);
     const project = validated.projectSlug ? (await listProjects()).find((item) => item.slug === validated.projectSlug) : undefined;
     // The remote host prepares the command and its Aya files. Never interpret
     // a remote working directory as a local path or decorate its command here.
@@ -879,7 +882,11 @@ function registerIpc(): TeamRunner {
   });
   registerAgentServersIpc({ ipcMain, getPid: (ptyId) => ptyHost.getPid(ptyId), isRemote: (ptyId) => remoteTerminalManager.has(ptyId) });
   registerTuiArtifactsIpc({
-    ipcMain, store: tuiArtifactStore, show: (artifact) => showTuiArtifact(artifact, createGuardedWindow),
+    ipcMain, store: tuiArtifactStore, openWindow: (artifact) => showTuiArtifact(artifact, createGuardedWindow),
+    openBrowser: (artifact) => openArtifactInBrowser(artifact, externalShell.openExternal),
+    save: saveGuiArtifact,
+    previewUrl: drawerWidgetUrl,
+    onContent: (contents) => installArtifactImageMenu(contents),
     broadcast: (change) => { for (const win of ayaWindows) if (!win.isDestroyed()) win.webContents.send("tui-artifacts:changed", change); },
   });
   registerPtyIpc({
@@ -1268,7 +1275,16 @@ app.whenReady().then(async () => {
   startControlServer({
     getWindow: () => focusedAyaWindow(),
     // The user's own request, one https GET; the file joins the user rule files and is picked up like a hand-written one.
-    tuiArtifacts: { store: tuiArtifactStore, show: (artifact) => showTuiArtifact(artifact, createGuardedWindow) },
+    tuiArtifacts: {
+      store: tuiArtifactStore,
+      paneOfThread: conversationPaneOfThread,
+      show: (artifact, terminalId) => routeArtifact(artifact, terminalId, {
+        projectOf: (id) => tuiArtifactStore.projectOf(id),
+        windowsOf: (slug) => windowSlices.windowsOf(slug).flatMap((id) => BrowserWindow.fromId(id) ?? []),
+        openInConversation: openArtifactInConversation,
+        openWindow: (shown) => showTuiArtifact(shown, createGuardedWindow),
+      }),
+    },
     fetchUserRules: async ({ url, agent, replace }) => {
       const done = await fetchUserRuleFile({ url, agent, replace, directory: path.join(AYA_HOME, "screen-rules"), builtin: builtinRuleSet });
       return `${done.replaced ? "replaced" : "added"} ${done.path}: ${done.ruleCount} rule${done.ruleCount === 1 ? "" : "s"}, version ${done.version}`;

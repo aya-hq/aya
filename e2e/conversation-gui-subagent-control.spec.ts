@@ -179,6 +179,41 @@ test('the parent shows a Codex child’s progress, and its own context can messa
     await expect(child).toContainText('Stopped');
     await expect(peer).toContainText('Working');
     await expect(parentPrompt).toHaveValue('Parent draft');
+    // Only what is finished can be closed, and it stays closed when the agent process reports a new list.
+    await expect(subagents.getByRole('button', { name: /^Close subagent/ })).toHaveCount(1);
+    await subagents.getByRole('button', { name: 'Close subagent Watch the build' }).click();
+    await expect(child).toHaveCount(0);
+    await expect(peer).toBeFocused();
+    await peer.click();
+    await gui.getByRole('dialog').getByRole('button', { name: 'Stop subagent' }).click();
+    await gui.getByRole('dialog').getByRole('button', { name: 'Back to conversation' }).click();
+    await expect(peer).toContainText('Stopped');
+    await expect(child).toHaveCount(0);
+  } finally { await cleanUpSeeded(seed, app); }
+});
+
+test('all finished subagents close at once', async () => {
+  const seed = commonJs(seedCodexGui());
+  const app = await launchApp(seed);
+  try {
+    const page = await app.firstWindow(), gui = page.locator('.aya-conversation');
+    const prompt = gui.getByRole('textbox', { name: 'Message Codex' });
+    await expect(gui.locator('header').getByRole('status')).toHaveText('Ready');
+    await prompt.fill('subagent-context'); await prompt.press('Enter');
+    const subagents = gui.getByRole('region', { name: 'Subagents' });
+    for (const name of ['Watch the build', 'Check the fixtures']) {
+      const card = subagents.getByRole('button', { name: `Open subagent ${name}` });
+      await expect(subagents.getByRole('button', { name: /finished$/ })).toHaveCount(0);
+      await card.click();
+      const context = gui.getByRole('dialog', { name: `Subagent ${name}` });
+      await context.getByRole('button', { name: 'Stop subagent' }).click();
+      await expect(context.getByText('Stopped', { exact: true })).toBeVisible();
+      await context.getByRole('button', { name: 'Back to conversation' }).click();
+      await expect(card).toContainText('Stopped');
+    }
+    await subagents.getByRole('button', { name: 'Close 2 finished' }).click();
+    await expect(subagents).toHaveCount(0);
+    await expect(prompt).toBeFocused();
   } finally { await cleanUpSeeded(seed, app); }
 });
 
@@ -201,8 +236,10 @@ test('Claude reports subagent activity to the parent and accepts a request to fo
     await expect(context.getByText('The subagent saw the forwarded message.')).toBeVisible();
     await context.getByRole('button', { name: 'Stop subagent' }).click();
     await expect(context.getByText('Stopped', { exact: true })).toBeVisible();
-    await context.getByRole('button', { name: 'Back to conversation' }).click();
-    await expect(child).toContainText('Stopped');
+    await context.getByRole('button', { name: 'Close subagent' }).click();
+    await expect(context).toHaveCount(0);
+    await expect(gui.getByRole('region', { name: 'Subagents' })).toHaveCount(0);
+    await expect(parentPrompt).toBeFocused();
   } finally { await cleanUpSeeded(seed, app); }
 });
 

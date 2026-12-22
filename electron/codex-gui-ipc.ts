@@ -3,16 +3,14 @@ import { createHash,randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { homedir } from 'node:os';
 import * as path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import type { GuiArtifact,GuiArtifactEntry,GuiEvent } from '../shared/codex-gui';
 import { applyConversationPatch } from '../shared/conversation-patch.cjs';
 import { artifactSearchText,normalizeArtifactSearch } from '../shared/gui-artifact-search.cjs';
+import { openArtifactInBrowser } from './artifact-browser';
 import { openArtifactWindow } from './artifact-preview-window';
-import { writeFileAtomic } from './atomic-write';
 import { AntigravityGuiSession,ClaudeGuiSession,CodexGuiSession,PiGuiSession,workspaceImage,type GuiAgentKind,type GuiSessionInstance } from './codex-gui-session';
 import { clearWidgetDocuments,registerWidgetProtocol,widgetDocument } from './gui-artifact-documents';
 import { installArtifactImageMenu,saveGuiArtifact } from './gui-artifact-image-menu';
-import { exportArtifactMedia } from './gui-artifact-media';
 import { archiveConversation,conversationWritesSettled,hydrateConversationArtifact,listConversations,loadConversation,readArchivedConversation,saveConversation } from './gui-conversation-store';
 import { editFromHere,sendWithSnapshot } from './gui-edit-from-here-ipc';
 import { GuiPanelState,matchesGuiBinding } from './gui-panel-state';
@@ -41,6 +39,12 @@ function createGuiSession(agent: GuiAgentKind, emit: (event: GuiEvent) => void):
 let prepareRecovery: (ownerId: number) => void = () => {};
 export function prepareGuiRendererRecovery(ownerId: number) { prepareRecovery(ownerId); }
 let activeGuiSessions: GuiPanelState['sessions'] = new Map();
+let paneOfThread: (threadId: string) => string | undefined = () => undefined;
+/** The pane whose connected Conversation runs this agent thread. */
+export const conversationPaneOfThread = (threadId: string): string | undefined => paneOfThread(threadId);
+let openInDrawer: (paneId: string, artifactId: string) => boolean = () => false;
+/** Opens the artifact in the drawer of the pane's Conversation; false when the pane has none connected that holds it. */
+export const openArtifactInConversation = (paneId: string, artifactId: string): boolean => openInDrawer(paneId, artifactId);
 
 /** Sends still on their way to the agent, by pane key, each settled once the agent has the message. The renderer shows the
  *  turn as running as soon as it sends, but the session only reports `running` once the snapshots are taken and the agent is called. */
@@ -153,6 +157,24 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
   prepareRecovery = ownerId => {
     recoveringOwners.add(ownerId);
     for (const panelKey of snapshots.keys()) if (panelKey.startsWith(`${ownerId}:`)) recoverablePanels.add(panelKey);
+  };
+  paneOfThread = (threadId) => {
+    for (const key of sessions.keys()) if (snapshots.get(key)?.threadId === threadId) return paneOf(key);
+    return undefined;
+  };
+  openInDrawer = (paneId, artifactId) => {
+    let opened = false;
+    for (const key of sessions.keys()) {
+      if (paneOf(key) !== paneId || !artifacts.get(key)?.has(artifactId)) continue;
+      const contents = webContents.fromId(Number(key.slice(0, key.indexOf(':'))));
+      const journal = journals.get(key);
+      if (!journal || !contents || contents.isDestroyed()) continue;
+      const event = journal.record({ method: 'aya/openArtifact', params: { artifactId } });
+      // A window being recovered replays the journal once it is back.
+      if (!recoverablePanels.has(key)) contents.send('codex-gui:event', paneId, event);
+      opened = true;
+    }
+    return opened;
   };
   const imageReferences = new Map<number, Map<string, { key: string; id: string; revision?: number }>>();
   const withPanelArtifacts = (key: string, view: Record<string, unknown>, includeProject = false) => {
@@ -513,13 +535,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       if (!artifact || (artifact.kind !== 'html' && artifact.kind !== 'image')) throw Error('This artifact has no browser preview');
       if (action === 'open-artifact' && artifact.kind === 'html') artifact.previewUrl = widgetDocument(key, artifact.html, artifact.media);
       if (action === 'open-artifact') { openArtifactWindow(artifact, event.sender, id, createWindow); return; }
-      const escape = (text: string) => text.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
-      const previewFile = path.join(AYA_HOME, 'artifact-previews', createHash('sha256').update(JSON.stringify(artifact)).digest('hex') + '.html');
-      const content = artifact.kind === 'html' ? await exportArtifactMedia(artifact.html, artifact.media || [], previewFile) : `<img alt="${escape(artifact.title)}" src="${escape(artifact.dataUrl)}" style="max-width:100%;height:auto">`;
-      const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; media-src 'self' data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><title>${escape(artifact.title)}</title><style>body{margin:0;padding:24px;background:#10151e;color:#dce3ef;font:14px system-ui}#aya-follow-up{position:fixed;bottom:16px;left:16px;right:16px;padding:12px;background:#1b2231;color:#dce3ef;white-space:pre-wrap;border:1px solid #b9a6f7;border-radius:8px}</style><script>window.ayaWidget=Object.freeze({suggest(text){let node=document.getElementById('aya-follow-up');if(!node){node=document.createElement('div');node.id='aya-follow-up';document.body.append(node)}node.textContent='Copy this suggestion into Aya:\\n'+String(text).slice(0,4000);}});</script></head><body>${content}</body></html>`;
-      const file = previewFile;
-      await writeFileAtomic(file, html, 0o600);
-      await openExternal(pathToFileURL(file).href);
+      await openArtifactInBrowser(artifact, openExternal);
       return;
     }
     if (action === 'save-artifact') {
@@ -552,14 +568,6 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
       if (result.filePaths.length > 20) throw Error('Select at most 20 files at a time. No files were added.');
       let owned = attachments.get(key); if (!owned) { owned = new Map(); attachments.set(key, owned); }
       return result.filePaths.map(file => { const item = { id: randomUUID(), name: path.basename(file), path: file, image: /\.(png|jpe?g|webp)$/i.test(file) }; owned!.set(item.id, item); return item; });
-    }
-    if (action === 'adopt-attachments') {
-      // "Send to several agents": reuse files another pane of this window attached, by id only.
-      const source = attachments.get(`${event.sender.id}:${value.from}`);
-      let owned = attachments.get(key); if (!owned) { owned = new Map(); attachments.set(key, owned); }
-      const adopted = value.ids.slice(0, 20).map(fileId => { const file = source?.get(fileId); if (!file) throw Error('The attached files are no longer available'); return file; });
-      for (const file of adopted) owned.set(file.id, file);
-      return adopted;
     }
     if (action === 'attach-image-data' || action === 'attach-image-url') {
       const source = action === 'attach-image-url' ? await downloadPicture(value) : { name: value.name, bytes: Buffer.from(value.data, 'base64') };
@@ -630,6 +638,7 @@ export function registerCodexGuiIpc(openExternal: (url: string) => Promise<void>
     if (action === 'interrupt') { await Promise.all(startingSends.get(key) ?? []); return entry.session.interrupt(); }
     if (action === 'stop-subagent') { if (!entry.session.stopSubagent) throw Error('This agent cannot stop a single subagent'); return entry.session.stopSubagent(value); }
     if (action === 'list-subagents') return entry.session.subagents?.list() ?? { version: 0, agents: [] };
+    if (action === 'close-subagents') { entry.session.subagents?.close(value); return; }
     if (action === 'subagent-context') return entry.session.subagents?.detail(value) ?? null;
     if (action === 'message-subagent') {
       if (!entry.session.messageSubagent) throw Error('This harness cannot message a subagent');

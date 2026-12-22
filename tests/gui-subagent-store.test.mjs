@@ -28,3 +28,20 @@ test('streamed text stays in the child context, with the completed item replacin
   assert.equal(store.detail('build').task, 'Compile the project');
   assert.equal(store.list().agents[0].entries, undefined);
 });
+
+test('closing takes only finished children off the list, and one that works again comes back', () => {
+  const store = new GuiSubagentStore(() => {});
+  store.update('build', { name: 'Build', status: 'running' }, 'Compile');
+  store.update('review', { name: 'Review', status: 'running' });
+  store.finish('build', 'completed');
+  store.close(['build', 'review', 'unknown']);
+  const names = () => store.list().agents.map(agent => agent.name);
+  assert.deepEqual(names(), ['Review']);
+  // A late report of the finished child does not bring its card back.
+  store.entry('build', { id: 'r', kind: 'result', text: 'Done' });
+  store.update('build', { name: 'Build' }, 'Compile it');
+  assert.deepEqual(names(), ['Review']);
+  store.update('build', { status: 'running' });
+  assert.deepEqual(names(), ['Review', 'Build']);
+  assert.equal(store.detail('build').entries[0].text, 'Done');
+});
