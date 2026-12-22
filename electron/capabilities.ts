@@ -184,7 +184,8 @@ export const AYA_CAPABILITIES: readonly Capability[] = [
     example: 'aya team send implementer "Update 5: the alert freezes at zero"',
     notes: [
       "Only roles listed in your send-to work. Written to the pane does not mean read.",
-      "If the role has no pane or its pane is busy, the command exits 1 but the message is kept for aya team inbox and typed later: do not send it again. A paused team refuses the send and keeps nothing.",
+      "An error that names a message number means Aya has the message: do not send it again. One kept for aya team inbox is typed once the role has a free pane, so a role without a pane does not see it until the user gives it one.",
+      "Any other error kept nothing: the team is paused, the limit below is reached, or the role is not in your send-to.",
       `At most ${TEAM_MESSAGE_MAX_CHARS} characters, and ${TEAM_SENDS_PER_MINUTE} messages a minute from one role; line breaks become spaces. Put a longer text in a file in the repository and send its path.`,
     ],
   },

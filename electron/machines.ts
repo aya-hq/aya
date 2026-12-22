@@ -529,13 +529,14 @@ export async function handleMachinesRequest(request: MachinesRequest, deps: Mach
     const asked = findMachine(await loadRegistry(deps), rest[0]);
     if (!deps.confirmRemove) throw new Error("removing a machine needs the user's yes in Aya, and Aya's dialog is not available here; nothing was removed");
     if (!(await deps.confirmRemove(asked.id, callerGone))) return { output: `Not removed: cancelled in Aya.\n` };
-    if (callerGone?.aborted) throw new Error("the command stopped waiting for the user's answer; nothing was removed");
     let hadApi = false;
     await mutateRegistry(deps, async (registry) => {
       const found = findMachine(registry, rest[0]);
       if (!sameReach(found.reach, asked.reach)) throw new Error(`${asked.id} changed while Aya asked; nothing was removed`);
       // Read first, so an unreadable credentials file stops the removal before machines.json changes.
       if (found.api) await machineToken(deps.ayaHome, found.id, found.api.baseUrl);
+      // As in addMachines: the caller may leave while this waits behind another change.
+      if (callerGone?.aborted) throw new Error("the command stopped waiting for the user's answer; nothing was removed");
       hadApi = !!found.api;
       registry.machines = registry.machines.filter((m) => m !== found);
     }, async () => {
@@ -572,7 +573,6 @@ export async function handleMachinesRequest(request: MachinesRequest, deps: Mach
     if (!deps.confirmConfigure) throw new Error("configuring a machine needs the user's yes in Aya, and Aya's dialog is not available here; nothing was changed");
     const ask: ConfigureAsk = { id: asked.id, backend: api ? "openai-compatible" : "ollama", target: baseUrl ?? String(port), token, ...(pane ? { pane } : {}) };
     if (!(await deps.confirmConfigure(ask, callerGone))) return { output: `Not configured: cancelled in Aya.\n` };
-    if (callerGone?.aborted) throw new Error("the command stopped waiting for the user's answer; nothing was changed");
     const label = api ? "OpenAI-compatible API" : `Ollama port ${port}`;
     await mutateRegistry(deps, async (registry) => {
       const machine = findMachine(registry, id);
@@ -580,6 +580,7 @@ export async function handleMachinesRequest(request: MachinesRequest, deps: Mach
       if (!sameReach(machine.reach, asked.reach) || machine.api?.baseUrl !== asked.api?.baseUrl || machine.ollama.port !== asked.ollama.port || (await tokenFate(machine)) !== token) {
         throw new Error(`${asked.id} changed while Aya asked; nothing was changed`);
       }
+      if (callerGone?.aborted) throw new Error("the command stopped waiting for the user's answer; nothing was changed");
       if (baseUrl) machine.api = { baseUrl };
       else { delete machine.api; machine.ollama = { port }; }
     }, async () => {

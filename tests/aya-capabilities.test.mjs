@@ -149,10 +149,11 @@ const TOLD = [
   ["compute remove", "the API token goes too", /saved API token/],
   ["compute claim", "the longest purpose", new RegExp(`one line, at most ${PURPOSE_MAX_CHARS} characters`)],
   ["compute release", "it clears anyone's claim", /whoever holds it.*only your own/],
-  ["team send", "a kept message must not be sent again", /kept for aya team inbox.*do not send it again/],
+  ["team send", "which failed sends must not be repeated", /error that names a message number.*do not send it again/],
+  ["team send", "a kept message needs a pane to be typed", /kept for aya team inbox.*once the role has a free pane/],
+  ["team send", "which refusals keep nothing", /Any other error kept nothing: .*paused.*limit.*send-to/],
   ["team send", "the longest message", new RegExp(`${TEAM_MESSAGE_MAX_CHARS} characters`)],
   ["team send", "the rate limit", new RegExp(`${TEAM_SENDS_PER_MINUTE} messages a minute`)],
-  ["team send", "a paused team", /paused team/],
   ["team inbox", "messages are printed once", /marks them read.*once/],
   ["team save", "where the file goes and what is next", /\.aya\/teams\/<team>\.md.*without a pane/],
   ["team start", "the longest task", new RegExp(`${TEAM_MESSAGE_MAX_CHARS} characters`)],
@@ -174,6 +175,13 @@ test("capabilities give the order of the team commands, and every command they n
   const text = JSON.stringify([conventions, commands.map((c) => [c.summary, c.notes ?? []])]);
   for (const [, group, sub] of text.matchAll(/\baya (team|pane) ([a-z]+)/g)) {
     assert.ok(known.some((k) => k === `${group} ${sub}` || k.startsWith(`${group} ${sub} `)), `aya ${group} ${sub}`);
+  }
+});
+
+test("aya compute and aya machines both send the request type machines, which an Aya of another version knows", async () => {
+  for (const command of ["compute", "machines"]) {
+    const { seen } = await runAgainstServer([command, "hosts", "--json"], {});
+    assert.deepEqual(seen.map((s) => [s.request.type, s.request.argv]), [["machines", ["hosts", "--json"]]], command);
   }
 });
 

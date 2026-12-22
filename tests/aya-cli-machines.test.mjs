@@ -20,7 +20,7 @@ const fake = installFakeSsh(join(root, "ssh"));
 process.env.PATH = `${fake.bin}:${process.env.PATH}`;
 
 const { startControlServerOn } = await import("../dist-electron/control.js");
-const { clearMachineStatusCache } = await import("../dist-electron/machines.js");
+const { clearMachineStatusCache, mutateRegistry } = await import("../dist-electron/machines.js");
 const { formatMachines } = await import("../dist-electron/machines.js");
 
 const cli = resolve("bin/aya");
@@ -148,6 +148,10 @@ test("aya machines, the earlier name, still runs every compute command, and its 
     assert.doesNotMatch(old.stdout + old.stderr, /aya machines/);
   }
   assert.equal((await runCli("machines", {}, "release", "athena")).stdout, "athena released (was: run5, by justi)\n");
+  dialog.configureAnswer = true;
+  assert.equal((await runCli("machines", {}, "configure", "athena", "ollama", "11435")).stdout, "athena configured: Ollama port 11435\n");
+  assert.deepEqual(JSON.parse((await runCli("machines", {}, "--json")).stdout).machines.map((m) => m.id), ["athena"]);
+  assert.equal((await runCli("machines", {}, "remove", "athena")).stdout, "removed athena\n");
 });
 
 const sentenceAnswers = [
@@ -198,6 +202,31 @@ test("the CLI gives up before the user clicks Remove: nothing is removed, and th
   await new Promise((r) => setTimeout(r, 200));
   assert.deepEqual(registry().machines.map((m) => m.id), ["athena"], "a late Remove removes nothing");
 });
+
+// The user said yes in time, but the write waits behind another change until the CLI has given up and said "nothing was ...".
+for (const args of [["add", "mini"], ["remove", "athena"], ["configure", "athena", "ollama", "11435"]]) {
+  test(`${args[0]}: a write still queued when the CLI gives up is not made`, async () => {
+    reset();
+    dialog.removeAnswer = true;
+    dialog.configureAnswer = true;
+    fake.setMode("athena", "down");
+    fake.setMode("mini", "down");
+    assert.equal((await aya("add", "athena")).status, 0);
+    const before = registry();
+    let release;
+    const queued = mutateRegistry({ ayaHome, userHome: home }, () => new Promise((r) => (release = r)));
+    const answered = new Promise((r) => (dialog.answered = r));
+    const command = ayaWith({ AYA_REPLY_TIMEOUT_MS: "1500" }, ...args);
+    await answered;
+    const r = await command;
+    assert.match(r.stderr, /no answer from Aya after 1\.5 s; nothing was /);
+    await new Promise((r) => setTimeout(r, 200));
+    release();
+    await queued;
+    await mutateRegistry({ ayaHome, userHome: home }, () => {}); // runs after the command's own write would have
+    assert.deepEqual(registry(), before);
+  });
+}
 
 test("add: only an ambiguous word drafts nothing, and an unknown host is named", async () => {
   reset();
