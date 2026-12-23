@@ -20,8 +20,36 @@ exports.signature = (file, run = spawnSync) => {
   return result.status === 0 && cdHash ? { cdHash, team } : null;
 };
 
-/** After a normal signing pass: the pinned owner replaces the fresh one only when both code directories are the same
- * (code pages, entitlements, flags, identifier and team). Returns whether the app must be signed again around it. */
+/** A signed arm64 Mach-O's bytes before its signature, without the two fields a newer linker changes in the same code:
+ * the UUID and the versions of the build tools. Null for anything else. */
+exports.linkedCode = (file) => {
+  const data = fs.readFileSync(file);
+  if (data.length < 32 || data.readUInt32LE(0) !== 0xfeedfacf) return null;
+  let end = null;
+  for (let i = 0, at = 32; i < data.readUInt32LE(16); i++) {
+    const command = data.readUInt32LE(at), size = data.readUInt32LE(at + 4);
+    if (command === 0x1b) data.fill(0, at + 8, at + 24); // LC_UUID
+    if (command === 0x32) for (let tool = 0; tool < data.readUInt32LE(at + 20); tool++) data.writeUInt32LE(0, at + 28 + tool * 8); // LC_BUILD_VERSION
+    if (command === 0x1d) end = data.readUInt32LE(at + 8); // LC_CODE_SIGNATURE
+    at += size;
+  }
+  return end === null ? null : data.subarray(0, end);
+};
+
+/** What a signature says besides the hashes of the code itself: identifier, flags, entitlements, authority and team. */
+const signedAs = (file, run) => {
+  const result = run("codesign", ["--display", "--verbose=6", file], { encoding: "utf8" });
+  return `${result.stderr ?? ""}\n${result.stdout ?? ""}`.split("\n")
+    .filter((line) => line && !/^(Executable=|CandidateCDHash|CMSDigest=|CDHash=|Timestamp=|Signed Time=|Signature size=)/.test(line) && !/^\s+\d+=/.test(line)).join("\n");
+};
+
+const sameOwner = (pinned, owner, run) => {
+  const code = exports.linkedCode(pinned), fresh = exports.linkedCode(owner);
+  return !!code && !!fresh && code.equals(fresh) && signedAs(pinned, run) === signedAs(owner, run);
+};
+
+/** After a normal signing pass: the pinned owner replaces the fresh one only when both are the same but for the linker's
+ * version and UUID (code pages, entitlements, flags, identifier and team). Returns whether the app must be signed again around it. */
 exports.pinOwner = (app, { pinned = exports.PINNED_OWNER, identity, run = spawnSync, log = console.log } = {}) => {
   const owner = path.join(app, OWNER_IN_APP);
   if (!fs.existsSync(owner) || identity === "-") return false;
@@ -32,7 +60,7 @@ exports.pinOwner = (app, { pinned = exports.PINNED_OWNER, identity, run = spawnS
   const fresh = signed.cdHash;
   if (fs.existsSync(pinned)) {
     const verified = run("codesign", ["--verify", "--strict", pinned], { encoding: "utf8" }).status === 0;
-    if (verified && exports.signature(pinned, run)?.cdHash === fresh) {
+    if (verified && (exports.signature(pinned, run)?.cdHash === fresh || sameOwner(pinned, owner, run))) {
       fs.copyFileSync(pinned, owner);
       fs.chmodSync(owner, 0o755);
       log(`  • kept the previous release's signed aya-pty-owner (code directory ${fresh}): running terminals move to this update`);

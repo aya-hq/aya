@@ -23,11 +23,15 @@ const flags = ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", `-ffile-prefix-
   ...(process.platform === "linux" ? ["-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=2"] : []),
   ...(process.platform === "darwin" ? ["-mmacosx-version-min=12.0"] : [])];
 const compilerVersion = run(["--version"]);
+// The build ID is in the owner's code. With the version of the compiler that built the pinned macOS owner, a newer Xcode
+// that emits the same code gives the same owner, and an update keeps running terminals; scripts/sign-macos.cjs compares
+// the code itself and ships the new owner when it differs.
+const pinnedCompiler = path.join(root, `build/pty-owner-pinned/compiler-version-${process.platform}-${process.arch}.txt`);
 const buildId = ptyOwnerBuildId({
   platform: process.platform,
   arch: process.arch,
   flags: flags.map((flag) => flag.replace(root, ".")),
-  compilerVersion,
+  compilerVersion: fs.existsSync(pinnedCompiler) ? fs.readFileSync(pinnedCompiler, "utf8") : compilerVersion,
   paneLimitSource,
   ownerSource: fs.readFileSync(path.join(root, source, "owner.c")),
   protocolSource: fs.readFileSync(path.join(root, source, "protocol.h")),
