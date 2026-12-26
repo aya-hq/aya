@@ -1,7 +1,8 @@
 # Internal material
 
-Design exploration, one-off spikes and reports. Kept in the repo on purpose -
-they are project memory - but deliberately **not** under `docs/`.
+Design notes, plans, reports and instructions for whoever works on Aya. Kept in
+the repo on purpose - they are project memory - but deliberately **not** under
+`docs/`.
 
 `docs/` is the published site: `docs/CNAME` points it at aya.codes, so GitHub
 Pages serves every file in there whether or not anything links to it. Nothing

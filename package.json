@@ -193,6 +193,7 @@
       "!e2e/**",
       "!dist-test/**",
       "!docs/**",
+      "!internal/**",
       "!scripts/**",
       "!.aya/**",
       "!*.md"
