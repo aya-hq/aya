@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import type { DeferredGuiArtifact } from "../../shared/codex-gui";
 import { useTuiArtifacts } from "../hooks/useTuiArtifacts";
-import { closeArtifactDrawer, markArtifactSeen, openArtifactDrawer, useArtifactDrawer, useUnseenArtifacts } from "../tui-artifact-drawer";
+import { closeArtifactDrawer, markArtifactSeen, openArtifactDrawer, useArtifactDrawer, useUnseenArtifacts } from "../hooks/useArtifactDrawer";
 import { ArtifactPanel } from "./ArtifactPanel";
 
 interface Props {

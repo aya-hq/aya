@@ -1,7 +1,7 @@
 // The header button of a terminal pane's artifacts (electron/tui-artifacts.ts): the Conversation view's icon and count.
 // It opens and closes the pane's drawer (TuiArtifactDrawer), and is coloured while an artifact is unseen.
 import { useTuiArtifacts } from "../hooks/useTuiArtifacts";
-import { artifactDrawer, closeArtifactDrawer, openArtifactDrawer, useArtifactDrawer, useUnseenArtifacts } from "../tui-artifact-drawer";
+import { artifactDrawer, closeArtifactDrawer, openArtifactDrawer, useArtifactDrawer, useUnseenArtifacts } from "../hooks/useArtifactDrawer";
 
 export function TuiArtifactsButton({ terminalId, projectSlug }: { terminalId: string; projectSlug: string }) {
   const artifacts = useTuiArtifacts(terminalId, projectSlug) ?? [];

@@ -1,7 +1,7 @@
 // The artifact drawer of each terminal pane: whether it is open, on which artifact, and which artifacts the user has not
 // seen yet. Kept outside the panes, so a request for a pane that is not mounted or not shown waits for it.
 import { useSyncExternalStore } from "react";
-import type { TuiArtifactShow, TuiArtifactsChange } from "./types";
+import type { TuiArtifactShow, TuiArtifactsChange } from "../types";
 
 export interface ArtifactDrawerState { open: boolean; selected: string }
 

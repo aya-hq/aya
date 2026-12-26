@@ -1,5 +1,5 @@
 // Where an agent's artifact shows (electron/tui-artifact-route.ts), which pane the aya command came from
-// (electron/control.ts), and the drawer state each window keeps (src/tui-artifact-drawer.ts).
+// (electron/control.ts), and the drawer state each window keeps (src/hooks/useArtifactDrawer.ts).
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import * as net from "node:net";
@@ -10,7 +10,7 @@ import { test } from "node:test";
 const { routeArtifact } = await import("../dist-electron/tui-artifact-route.js");
 const { startControlServerOn } = await import("../dist-electron/control.js");
 const { TuiArtifactStore } = await import("../dist-electron/tui-artifacts.js");
-const drawer = await import("../dist-test/tui-artifact-drawer.js");
+const drawer = await import("../dist-test/hooks/useArtifactDrawer.js");
 
 const artifact = { id: "a1", kind: "metric", title: "A", value: "1", description: "" };
 const fakeWindow = ({ destroyed = false, loading = false } = {}) => {
