@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Teams: roles stay in line with the project's instructions. `aya team whoami` tells each role to read those instructions again and whom to tell when its role contradicts them, and tells the lead when to update the saved team and how to check it. `aya team show` names each role whose pane has not read a saved change yet.
+- Teams: when a project `.md` file named in a role or the protocol changes, the lead's next round, `aya team show` and the Teams window name it until each role concerned reads its role again.
 
 ## v0.27.0 - 2026-12-23
 

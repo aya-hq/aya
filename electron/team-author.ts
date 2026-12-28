@@ -2,12 +2,10 @@
 // and a save through the Teams window's own Save team.
 
 import type { TeamAuthorRequest } from "./control-protocol";
-import { promises as fs } from "node:fs";
-import * as path from "node:path";
 import { TeamExistsError, saveTeam } from "./team-admin";
 import type { TeamControlDeps } from "./team-control";
 import { WHAT_WORDS } from "./team-draft";
-import { runnableTeamNames, teamFile } from "./team-files";
+import { real, runnableTeamNames, teamFile, within } from "./team-files";
 import {
   ID_MAX_LEN,
   MAX_CADENCE_MINUTES,
@@ -106,15 +104,6 @@ export function teamGuide(description: string | undefined, existing: string[]): 
     parts.push(`Teams this project already has: ${existing.join(", ")}. Saving under one of these names needs --replace; ask the user first.`);
   }
   return [...parts, GUIDE].join("\n\n");
-}
-
-export async function real(p: string): Promise<string> {
-  return fs.realpath(p).catch(() => path.resolve(p));
-}
-
-/** `here` is `dir` or below it; both already real paths. */
-export function within(here: string, dir: string): boolean {
-  return here === dir || here.startsWith(dir + path.sep);
 }
 
 /** The calling pane's project, else the slug's, else the one the cwd is in. */

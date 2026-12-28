@@ -249,6 +249,14 @@ A 22-round reviewer/implementer UX session hit:
   which names each role whose pane has not read its change (`unreadSince` in `--json`). The guide
   of `aya team new` says to name the file that holds a rule instead of copying the rule. Aya does
   not detect a contradiction itself.
+- **A rule file that changes**: when a `.md` file of the project that a role, or the protocol,
+  names changes after the role's last whoami, the lead's next round (any round, not only the
+  cadence's) names the file and who has not read it; so do `aya team show` (`changedFiles` in
+  `--json`) and the role's row in Teams. It ends when the role runs whoami. Decided 2026-12-28:
+  only files a role names are compared, since a watch on all of `AGENTS.md` would report every
+  unrelated edit; the lead hears of it and no role is typed to, since a file the team itself keeps
+  editing would interrupt everyone; and the file's time is compared with the last whoami, so
+  nothing new is stored. It needs a team that names its rule files: a copied rule is not noticed.
 - **A borrowed id**: interactive Codex ran every pane's shell commands in
   one shared `codex app-server daemon`, with the env of the pane that
   started it, so `aya team whoami` in a later pane answered for that pane,

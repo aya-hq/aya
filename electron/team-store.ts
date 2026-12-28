@@ -260,8 +260,13 @@ export class TeamStore {
 
   /** Per role, when a Save changed its whoami text, for roles whose pane has not run whoami since. */
   async olderRoles(): Promise<Record<string, string>> {
-    const [changed, read, assignments] = await Promise.all([this.roleTimes("roleChangedAt"), this.roleTimes("whoamiAt"), this.assignments()]);
+    const [changed, read, assignments] = await Promise.all([this.roleTimes("roleChangedAt"), this.whoamiTimes(), this.assignments()]);
     return Object.fromEntries(Object.entries(changed).filter(([role, at]) => role in assignments && (!(role in read) || Date.parse(read[role]) < Date.parse(at))));
+  }
+
+  /** Per role, when its pane last ran aya team whoami. */
+  whoamiTimes(): Promise<Record<string, string>> {
+    return this.roleTimes("whoamiAt");
   }
 
   private async roleTimes(key: "whoamiAt" | "roleChangedAt"): Promise<Record<string, string>> {

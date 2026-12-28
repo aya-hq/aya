@@ -175,9 +175,9 @@ test("team show --json: the same team as data, repo state included", async () =>
           protocol: "Number the rounds.",
           repoFile,
           roles: [
-            { id: "tester", lead: true, sendsTo: [{ to: "implementer", what: "findings with proof" }], mustNot: "edit code", responsibilities: "Plays the build each round.\nWrites down what a player sees.", unreadSince: null },
-            { id: "implementer", lead: false, sendsTo: [{ to: "tester", what: "the commit to check" }], mustNot: "skip a report", responsibilities: "Fixes findings.", unreadSince: null },
-            { id: "designer", lead: false, sendsTo: [], mustNot: "write code", responsibilities: "Draws screens.", unreadSince: null },
+            { id: "tester", lead: true, sendsTo: [{ to: "implementer", what: "findings with proof" }], mustNot: "edit code", responsibilities: "Plays the build each round.\nWrites down what a player sees.", unreadSince: null, changedFiles: [] },
+            { id: "implementer", lead: false, sendsTo: [{ to: "tester", what: "the commit to check" }], mustNot: "skip a report", responsibilities: "Fixes findings.", unreadSince: null, changedFiles: [] },
+            { id: "designer", lead: false, sendsTo: [], mustNot: "write code", responsibilities: "Draws screens.", unreadSince: null, changedFiles: [] },
           ],
         }, `${repo} ${args.join(" ")}`);
       }

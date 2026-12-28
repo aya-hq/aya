@@ -273,6 +273,8 @@ export interface TeamSummary {
   staleNotes: string[];
   /** Per role with a pane: when a Save changed what its aya team whoami prints, while it has not run whoami since. */
   olderRoles: Record<string, string>;
+  /** Per role with a pane: the project files its text or the protocol names that changed since it last ran whoami. */
+  changedRules: Record<string, string[]>;
   /** Per role with a pane in the project: what Aya widened so the pane reaches it, null when nothing. */
   paneNotes: Record<string, string | null>;
   /** Messages per role that are waiting in its inbox. */

@@ -8,6 +8,15 @@ import { openTeamStore, savedTeamNames, type TeamStore } from "./team-store";
 import { ID_RE, parseTeamFile } from "./team-definition";
 import type { ProjectConfig, TeamDefinition } from "./types";
 
+export async function real(p: string): Promise<string> {
+  return fs.realpath(p).catch(() => path.resolve(p));
+}
+
+/** `here` is `dir` or below it; both already real paths. */
+export function within(here: string, dir: string): boolean {
+  return here === dir || here.startsWith(dir + path.sep);
+}
+
 export function teamsDir(project: ProjectConfig): string {
   return path.join(project.directory, PROJECT_AYA_DIRNAME, "teams");
 }

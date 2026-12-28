@@ -16,6 +16,7 @@ import {
   changeWhen,
   leadWaitingLine,
   livePane,
+  changedRulesNote,
   olderRoleNote,
   roleStatus,
   liveRecipient,
@@ -253,6 +254,11 @@ export function TeamCard({
                   {team.olderRoles?.[role.id] && (
                     <div className="aya-teams-note" role="status" aria-label={`${role.id} older role`}>
                       {olderRoleNote(team.olderRoles[role.id])}
+                    </div>
+                  )}
+                  {team.changedRules?.[role.id] && (
+                    <div className="aya-teams-note" role="status" aria-label={`${role.id} changed rules`}>
+                      {changedRulesNote(team.changedRules[role.id])}
                     </div>
                   )}
                   {note && (
