@@ -78,7 +78,7 @@ async function setup({ repo = "same", secondTeam = false, teamFile = TEAM } = {}
       child.on("close", (status) => done({ status, stdout, stderr }));
     });
   const aya = (env, ...args) => team("show", env, ...args);
-  return { aya, team, cleanup: () => (stop(), t.cleanup()) };
+  return { aya, team, store, cleanup: () => (stop(), t.cleanup()) };
 }
 
 const IN_ROLE_PANE = { AYA_TERMINAL_ID: "pane-t" };
@@ -184,6 +184,23 @@ test("team show --json: the same team as data, repo state included", async () =>
     } finally {
       t.cleanup();
     }
+  }
+});
+
+test("team show names the role whose pane has not read a saved change, until that pane runs aya team whoami", async () => {
+  const t = await setup();
+  try {
+    const at = new Date().toISOString();
+    await t.store.noteRolesChanged(["tester"], at);
+    const unread = async () => Object.fromEntries(JSON.parse((await t.aya(IN_ROLE_PANE, "--json")).stdout).roles.map((r) => [r.id, r.unreadSince]));
+    assert.deepEqual(await unread(), { tester: at, implementer: null, designer: null });
+    assert.match((await t.aya(IN_ROLE_PANE)).stdout, /^role tester \(lead, you\)\n {2}not read {2}changed at \d\d:\d\d; its pane has not run aya team whoami since$/m);
+    const { stdout } = await t.team("whoami", IN_ROLE_PANE);
+    assert.match(stdout, /^read the project's instructions again too/m);
+    assert.match(stdout, /^you keep this team in line with the project\./m);
+    assert.deepEqual(await unread(), { tester: null, implementer: null, designer: null });
+  } finally {
+    t.cleanup();
   }
 });
 

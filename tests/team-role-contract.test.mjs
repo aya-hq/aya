@@ -61,6 +61,7 @@ test("whoami | only the lead is told to keep the saved team in line, and each co
   assert.match(lead, /A message lasts only as long as that agent's context/);
   assert.match(lead, /the user's yes/);
   assert.match(lead, /edit a copy of \.aya\/teams\/ux-review\.md/);
+  assert.match(lead, /if aya team show says that file differs or is gone, ask the user first/, "a save from it would drop what the team runs");
   assert.match(lead, /aya team save --replace/);
   assert.match(lead, /aya team show/);
   for (const id of ["implementer", "designer"]) assert.doesNotMatch(whoami(id), /aya team save/, id);

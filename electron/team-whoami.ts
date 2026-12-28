@@ -18,7 +18,7 @@ function keepInLine(team: TeamDefinition, role: TeamRole): string[] {
     ...(leads
       ? [
           "you keep this team in line with the project. When the project's instructions change, check every role and the protocol against them: aya team show.",
-          `A message lasts only as long as that agent's context, so put a lasting change in the saved team: edit a copy of .aya/teams/${team.name}.md and, with the user's yes, run aya team save --replace <file>.`,
+          `A message lasts only as long as that agent's context, so put a lasting change in the saved team: edit a copy of .aya/teams/${team.name}.md (if aya team show says that file differs or is gone, ask the user first) and, with the user's yes, run aya team save --replace <file>.`,
         ]
       : []),
   ];
