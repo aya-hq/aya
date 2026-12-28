@@ -132,7 +132,7 @@ test("a second save of the same text tells nobody again, and a pane given the ro
 test("a whoami that read the old text before the save does not clear the mark", async () => {
   const t = await setup("present");
   try {
-    await t.store.noteWhoami("tester", new Date(Date.now() - 1000).toISOString());
+    await t.store.noteWhoami("tester", new Date(Date.now() - 1000).toISOString(), "pane-t");
     await t.save(SAVES[0][1]);
     assert.deepEqual(Object.keys(await t.older()), ["tester"]);
   } finally {

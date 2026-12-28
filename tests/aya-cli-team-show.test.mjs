@@ -78,7 +78,7 @@ async function setup({ repo = "same", secondTeam = false, teamFile = TEAM } = {}
       child.on("close", (status) => done({ status, stdout, stderr }));
     });
   const aya = (env, ...args) => team("show", env, ...args);
-  return { aya, team, store, cleanup: () => (stop(), t.cleanup()) };
+  return { aya, team, store, directory: t.directory, cleanup: () => (stop(), t.cleanup()) };
 }
 
 const IN_ROLE_PANE = { AYA_TERMINAL_ID: "pane-t" };
@@ -175,9 +175,9 @@ test("team show --json: the same team as data, repo state included", async () =>
           protocol: "Number the rounds.",
           repoFile,
           roles: [
-            { id: "tester", lead: true, sendsTo: [{ to: "implementer", what: "findings with proof" }], mustNot: "edit code", responsibilities: "Plays the build each round.\nWrites down what a player sees.", unreadSince: null },
-            { id: "implementer", lead: false, sendsTo: [{ to: "tester", what: "the commit to check" }], mustNot: "skip a report", responsibilities: "Fixes findings.", unreadSince: null },
-            { id: "designer", lead: false, sendsTo: [], mustNot: "write code", responsibilities: "Draws screens.", unreadSince: null },
+            { id: "tester", lead: true, sendsTo: [{ to: "implementer", what: "findings with proof" }], mustNot: "edit code", responsibilities: "Plays the build each round.\nWrites down what a player sees.", unreadSince: null, changedFiles: [] },
+            { id: "implementer", lead: false, sendsTo: [{ to: "tester", what: "the commit to check" }], mustNot: "skip a report", responsibilities: "Fixes findings.", unreadSince: null, changedFiles: [] },
+            { id: "designer", lead: false, sendsTo: [], mustNot: "write code", responsibilities: "Draws screens.", unreadSince: null, changedFiles: [] },
           ],
         }, `${repo} ${args.join(" ")}`);
       }
@@ -199,6 +199,19 @@ test("team show names the role whose pane has not read a saved change, until tha
     assert.match(stdout, /^read the project's instructions again too/m);
     assert.match(stdout, /^you keep this team in line with the project\./m);
     assert.deepEqual(await unread(), { tester: null, implementer: null, designer: null });
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("team show names a changed rule file through the CLI", async () => {
+  const t = await setup({ teamFile: TEAM.replace("Number the rounds.", "Follow docs/rules.md.") });
+  try {
+    await t.store.noteWhoami("tester", new Date(Date.now() - 60_000).toISOString(), "pane-t");
+    mkdirSync(join(t.directory, "docs"));
+    writeFileSync(join(t.directory, "docs", "rules.md"), "rules");
+    assert.deepEqual(JSON.parse((await t.aya(IN_ROLE_PANE, "--json")).stdout).roles.map((r) => r.changedFiles), [["docs/rules.md"], [], []]);
+    assert.match((await t.aya(IN_ROLE_PANE)).stdout, /^ {2}not read {2}docs\/rules\.md changed since its pane last ran aya team whoami$/m);
   } finally {
     t.cleanup();
   }

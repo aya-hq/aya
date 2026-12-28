@@ -226,6 +226,7 @@ const authReviewTeam: TeamSummary = {
   restartable: [],
   staleNotes: [],
   olderRoles: {},
+  changedRules: {},
   paneNotes: {},
   unread: {
     coder: 0,

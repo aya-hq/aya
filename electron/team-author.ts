@@ -2,12 +2,10 @@
 // and a save through the Teams window's own Save team.
 
 import type { TeamAuthorRequest } from "./control-protocol";
-import { promises as fs } from "node:fs";
-import * as path from "node:path";
 import { TeamExistsError, saveTeam } from "./team-admin";
 import type { TeamControlDeps } from "./team-control";
 import { WHAT_WORDS } from "./team-draft";
-import { runnableTeamNames, teamFile } from "./team-files";
+import { real, runnableTeamNames, teamFile, within } from "./team-files";
 import {
   ID_MAX_LEN,
   MAX_CADENCE_MINUTES,
@@ -108,15 +106,6 @@ export function teamGuide(description: string | undefined, existing: string[]): 
   return [...parts, GUIDE].join("\n\n");
 }
 
-export async function real(p: string): Promise<string> {
-  return fs.realpath(p).catch(() => path.resolve(p));
-}
-
-/** `here` is `dir` or below it; both already real paths. */
-export function within(here: string, dir: string): boolean {
-  return here === dir || here.startsWith(dir + path.sep);
-}
-
 /** The calling pane's project, else the slug's, else the one the cwd is in. */
 export async function callerProject(
   projects: ProjectConfig[],
@@ -171,7 +160,7 @@ async function saveTeamText(
     throw new Error(`team "${name}" already exists in ${err.file}; nothing was saved. Run aya team save again with --replace to overwrite it`);
   }
   await refresh(project.slug, name, changed);
-  const told = changed.length ? `aya team whoami changed for ${changed.join(", ")}: Aya tells ${changed.length === 1 ? "its pane" : "their panes"} to run it again while the team runs\ncheck that they did: aya team show ${name} names each role whose pane has not read its change\n` : "";
+  const told = changed.length ? `aya team whoami changed for ${changed.join(", ")}: Aya tells ${changed.length === 1 ? "its pane" : "their panes"} to run it again while the team runs\ncheck that they did: aya team show ${name} names each role whose pane has not run it since\n` : "";
   const assignments = await deps.assignments?.(project.slug, name) ?? {};
   const livePanes = new Set<string>();
   for (const tab of project.tabs) {

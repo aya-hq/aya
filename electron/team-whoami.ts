@@ -13,7 +13,7 @@ function keepInLine(team: TeamDefinition, role: TeamRole): string[] {
     ? "ask the user which one holds"
     : "tell the lead (aya team show names it) with aya team send, or the user if there is no lead or you do not send to it";
   return [
-    "read the project's instructions again too (AGENTS.md, CLAUDE.md and any project file your role names): they may have changed since you last read them.",
+    "read the project's instructions again too (AGENTS.md, CLAUDE.md and any project file your role or the protocol names): they may have changed since you last read them.",
     `if your role or the protocol contradicts the project's instructions, do not choose between them yourself; ${tell}.`,
     ...(leads
       ? [

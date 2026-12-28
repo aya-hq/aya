@@ -15,6 +15,7 @@ import { noteRound, observe, quietTooLong, repoSince, resetProgress, roundsHeld,
 import { pendingWaits, stalledText, supervisionText, type StatusWait } from "./team-supervision";
 import { digestOneLine, roundDigest } from "./team-digest";
 import { lookForClaims, readClaims, unsentClaims, unsentSection } from "./unsent-claims";
+import { changedRuleFiles, rulesSection } from "./team-rule-files";
 import { statusSection } from "./team-status-command";
 import { openTeamStore, readText, type PendingTask, type TeamStore } from "./team-store";
 import { clock, ROUND_CHECK_MS, SILENCE_FIRST_MS, SILENCE_REPEAT_MS } from "./team-times";
@@ -57,7 +58,7 @@ export function resumeRefusal(pausedBy: string | null, by: string): string | nul
   return `the lead (${pausedBy}) paused this team; only ${pausedBy} or the user can resume it; nothing was sent`;
 }
 
-/** Every lead round, whatever made it due, ends with the open "says it sent" claims and then the status command's
+/** Every lead round, whatever made it due, ends with the open "says it sent" claims, the changed rule files and then the status command's
  *  output: a lead-only team gets no rhythm round. */
 const withSections = (text: string, ...sections: (string | null)[]): string => [text, ...sections.filter((s) => s)].join(" ");
 
@@ -519,7 +520,9 @@ export class TeamRunner {
     // only for a round that goes now, not on every look while it waits.
     const leadPane = await store.paneOf(lead);
     const goesNow = leadPane !== null && (await deps.holdReason(leadPane)) === null;
-    const text = withSections(body, await this.unsent(store, team), goesNow ? await statusSection({ project, store, team }) : null);
+    // The command can take seconds: what the other sections say is read after it.
+    const status = goesNow ? await statusSection({ project, store, team }) : null;
+    const text = withSections(body, await this.unsent(store, team), rulesSection(await changedRuleFiles(project, team, store)), status);
     const message = { team: team.name, from: TEAM_SYSTEM_SENDER, to: lead, text };
     // The number is used up at the Enter, whatever the turn shows after: a relaunch in between types the next one.
     const typed = await typeFromAya(deps, project, store, message, async () => {

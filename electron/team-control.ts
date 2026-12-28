@@ -61,6 +61,7 @@ interface Membership {
   team: TeamDefinition;
   role: TeamRole;
   store: TeamStore;
+  pane: string;
 }
 
 async function membership(callerId: string | undefined, deps: TeamControlDeps): Promise<Membership> {
@@ -73,7 +74,7 @@ async function membership(callerId: string | undefined, deps: TeamControlDeps): 
   const team = await loadTeam(plays.team, plays.store);
   const role = team.roles.find((r) => r.id === plays.role);
   if (!role) throw new Error(noRole);
-  return { project, team, role, store: plays.store };
+  return { project, team, role, store: plays.store, pane: callerId };
 }
 
 /** The role `aya status waiting --on <role>` names, checked against the caller's team: a wait on a teammate is the
@@ -393,7 +394,7 @@ export async function handleTeamRequest(
   const askedAt = new Date().toISOString();
   const m = await membership(callerId, deps);
   if (request.type === "team-whoami") {
-    await m.store.noteWhoami(m.role.id, askedAt, callerId).catch((err: unknown) => console.warn("[aya] team whoami time not recorded:", err));
+    await m.store.noteWhoami(m.role.id, askedAt, m.pane).catch((err: unknown) => console.warn("[aya] team whoami time not recorded:", err));
     return { output: whoamiText(m.team, m.role, await m.store.status()) };
   }
   if (request.type === "team-pause") return { output: await pauseByLead(m, request.text, pause) };

@@ -231,8 +231,8 @@ A 22-round reviewer/implementer UX session hit:
   routes, must-not, responsibilities, the lead line, or the protocol every role shares) types
   "Your role in this team changed at HH:MM: run aya team whoami again ..." from aya to that role's
   pane while the team runs. A held pane does not get it later (Aya's own messages go stale). Until
-  the pane runs whoami, the role's row says "started with an older role: it changed at HH:MM and
-  its pane has not run aya team whoami since"; the team's `state.json` keeps per role when a Save
+  the pane runs whoami, the role's row says "Its role changed at HH:MM. This note goes once the
+  agent reads the new role."; the team's `state.json` keeps per role when a Save
   changed it (`roleChangedAt`) and when it last ran whoami (`whoamiAt`, taken before the definition
   is read). A role without a pane gets neither; a pane given the role later starts from its own
   launch note. A Save that changes only the cadence or the status command tells nobody, and
@@ -240,15 +240,30 @@ A 22-round reviewer/implementer UX session hit:
   delivery test asks every role to run whoami, Resume does not, so the row note stays until it does.
   (Live run 2026-10-03: a product-owner change at 07:00 was re-read at 08:41.)
 - **A role that falls behind the project**: a saved role can keep a rule the project has since
-  changed, and an agent that resumes goes back to it. `aya team whoami`, which each role runs
-  after every start, `/clear` and `/resume`, therefore ends its rules with: read the project's
+  changed, and an agent that resumes goes back to it. The role note tells an agent to run
+  `aya team whoami` at the start and again after `/clear`, `/resume` and compaction, so whoami says it: read the project's
   instructions again, and report a contradiction to the lead (to the user, for the lead itself, a
   role that does not send to the lead, or a team without one). It tells the lead to check the
   saved roles when those instructions change, and to save a lasting change with the user's yes
   (a message lasts only as long as the agent's context). The save then points at `aya team show`,
-  which names each role whose pane has not read its change (`unreadSince` in `--json`). The guide
-  of `aya team new` says to name the file that holds a rule instead of copying the rule. Aya does
-  not detect a contradiction itself.
+  which names each role whose pane has not run whoami since its role changed (`unreadSince` in
+  `--json`). The guide of `aya team new` says to name the file that holds a rule instead of copying
+  the rule. Aya does not detect a contradiction itself, and knows that a pane ran whoami, not that
+  its agent followed it.
+- **A rule file that changes**: when a `.md` file of the project that a role, or the protocol,
+  names is modified after the role's pane last ran whoami, the lead's next round (any round, not only
+  the cadence's) names the file and those roles, and every later round does until they run it; so do
+  `aya team show` (`changedFiles` in `--json`) and the role's row in Teams, which also cover a team
+  that is paused, not started or without a lead, where no round goes out. Decided 2026-12-28:
+  only files a role or the protocol names are compared, since a watch on all of `AGENTS.md` would
+  report every unrelated edit; the lead hears of it and no role is typed to, since a file the team
+  itself keeps editing would interrupt everyone; and the file's modification time is compared with the
+  last whoami, so nothing new is stored. So a file written again with the same text counts as changed,
+  and one put back with an older time does not. Also not noticed: a rule copied into the role, a file
+  that is deleted or moved, and a path with a space.
+- **Whose whoami counts**: the one of the pane the role has now. A role given another pane, or one it
+  gave up before, starts with neither mark; the next Save that changes it marks it at once, a rule file
+  only when it changes after that pane has run whoami. Picking the pane it already has changes nothing. Both marks outlive a Pause, a Resume and a relaunch.
 - **A borrowed id**: interactive Codex ran every pane's shell commands in
   one shared `codex app-server daemon`, with the env of the pane that
   started it, so `aya team whoami` in a later pane answered for that pane,

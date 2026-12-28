@@ -10,6 +10,7 @@ import { openTeamStore, readText, savedTeamNames } from "./team-store";
 import type { ProjectConfig, TeamDefinition } from "./types";
 import type { TeamRunStatus } from "./team-records";
 import { teamLiveGuidance } from "./team-live-guidance";
+import { changedRuleFiles } from "./team-rule-files";
 import { clock } from "./team-times";
 
 /** How the repo's .aya/teams/<team>.md compares with the saved copy shown. */
@@ -26,7 +27,7 @@ export interface TeamShow {
   statusCommand: string | null;
   protocol: string;
   repoFile: RepoFileState;
-  roles: { id: string; lead: boolean; sendsTo: { to: string; what: string }[]; mustNot: string; responsibilities: string; /** When a Save changed the role, while its pane has not read the change. */ unreadSince: string | null }[];
+  roles: { id: string; lead: boolean; sendsTo: { to: string; what: string }[]; mustNot: string; responsibilities: string; /** When a Save changed the role, while its pane has not read the change. */ unreadSince: string | null; /** Files the role or the protocol names that changed since its pane last read the role. */ changedFiles: string[] }[];
 }
 
 type ShowDeps = Pick<TeamControlDeps, "teamHome" | "listProjects" | "starting">;
@@ -63,7 +64,7 @@ export async function teamShow(request: TeamShowRequest, callerId: string | unde
     throw new Error(`no team ${name} in project ${project.slug}${known.length ? `; its teams: ${known.join(", ")}` : ""}`);
   }
   const team: TeamDefinition = parseTeamFile(name, saved);
-  const older = await store.olderRoles();
+  const [older, changed] = await Promise.all([store.olderRoles(), changedRuleFiles(project, team, store)]);
   return {
     team: name,
     project: project.slug,
@@ -74,7 +75,7 @@ export async function teamShow(request: TeamShowRequest, callerId: string | unde
     statusCommand: team.statusCommand ?? null,
     protocol: team.protocol,
     repoFile: repo === null ? "missing" : repo === saved ? "same" : "differs",
-    roles: team.roles.map((r) => ({ id: r.id, lead: r.id === team.lead, sendsTo: r.sendsTo, mustNot: r.mustNot, responsibilities: r.responsibilities, unreadSince: older[r.id] ?? null })),
+    roles: team.roles.map((r) => ({ id: r.id, lead: r.id === team.lead, sendsTo: r.sendsTo, mustNot: r.mustNot, responsibilities: r.responsibilities, unreadSince: older[r.id] ?? null, changedFiles: changed[r.id] ?? [] })),
   };
 }
 
@@ -96,6 +97,7 @@ export function formatTeamShow(show: TeamShow): string {
     const marks = [role.lead && "lead", role.id === show.you && "you"].filter(Boolean);
     lines.push("", `role ${role.id}${marks.length ? ` (${marks.join(", ")})` : ""}`);
     if (role.unreadSince) lines.push(`  not read  changed at ${clock(role.unreadSince)}; its pane has not run aya team whoami since`);
+    if (role.changedFiles.length) lines.push(`  not read  ${role.changedFiles.join(", ")} changed since its pane last ran aya team whoami`);
     const sends = role.sendsTo.map((s) => (s.what ? `${s.to}: ${s.what}` : s.to));
     if (!sends.length) lines.push("  sends to  (nobody)");
     sends.forEach((line, i) => lines.push(`  ${i ? "         " : "sends to"}  ${line}`));

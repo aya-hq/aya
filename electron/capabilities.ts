@@ -175,7 +175,7 @@ export const AYA_CAPABILITIES: readonly Capability[] = [
     notes: [
       "Read-only. Without a team: this pane's team, else the project's only saved team; outside a pane set AYA_PROJECT_SLUG.",
       "Read the team here, not from its file: it says when the repo file differs from what runs.",
-      "After a save, it names each role whose pane has not read its change (unreadSince in --json).",
+      "It names each role whose pane has not run aya team whoami since a save changed the role (unreadSince in --json), and each project .md file named in the role or the protocol that changed since that pane last ran it (changedFiles).",
     ],
   },
   {

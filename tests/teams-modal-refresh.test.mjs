@@ -33,6 +33,7 @@ function summary(roleIds, assignments = {}, name = "ux-review") {
     restartable: [],
     staleNotes: [],
     olderRoles: {},
+    changedRules: {},
     unread: {},
     unsent: [],
     liveness: { status: "never started", blocked: [], unreached: null, stalledSince: null },

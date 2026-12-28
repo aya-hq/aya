@@ -24,6 +24,7 @@ import {
   statusCommandOf,
 } from "./team-definition";
 import type { TeamControlDeps } from "./team-control";
+import { changedRuleFiles } from "./team-rule-files";
 import { rolesWhoseWhoamiChanged } from "./team-whoami";
 import type { ProjectConfig, TeamDefinition, TeamLiveness, TeamMessage, TeamSummary } from "./types";
 
@@ -93,6 +94,7 @@ export async function listTeams(
         paneNotes: await perLivePane(assignments, project, launchNote),
         ...(roleNoteReport ? await roleNoteReport(project, name, assignments, { running: state.running, read: await store.rolesRead() }) : { roleNotes: {}, restartable: [], staleNotes: [] }),
         olderRoles: await store.olderRoles(),
+        changedRules: definition ? await changedRuleFiles(project, definition, store) : {},
         unread: Object.fromEntries(await Promise.all((definition?.roles ?? []).map(async (r) => [r.id, (await store.owed(r.id)).length] as const))),
         unsent: unsentClaims(await readClaims(store), fullLog, await store.refusals(), [...(roleIds ?? [])]),
         liveness: await livenessOf(store, definition, holdReason),
@@ -308,10 +310,10 @@ const oneSaveAtATime = oneAtATime();
 
 export const whileTeamNotSaved = (file: string, work: () => Promise<void>): Promise<void> => oneSaveAtATime(file, work);
 
-/** A closed tab plays no role anywhere. */
-export async function releasePaneEverywhere(teamHome: string, project: ProjectConfig, paneId: string): Promise<void> {
+/** A closed tab plays no role anywhere; a pane about to take a role in team `except` plays none in the others. */
+export async function releasePaneEverywhere(teamHome: string, project: ProjectConfig, paneId: string, except?: string): Promise<void> {
   for (const name of await runnableTeamNames(teamHome, project)) {
-    await openTeamStore(teamHome, project.slug, name).releasePane(paneId);
+    if (name !== except) await openTeamStore(teamHome, project.slug, name).releasePane(paneId);
   }
 }
 
@@ -331,7 +333,7 @@ export async function assignRole(
   if (project.remote) throw new Error("teams work only on local panes");
   if (!project.tabs.some((t) => t.id === paneId)) throw new Error("that pane is not open in this project");
   // One role in one team per pane: whoami and the tab chip must agree.
-  await releasePaneEverywhere(teamHome, project, paneId);
+  await releasePaneEverywhere(teamHome, project, paneId, team);
   await store.assign(role, paneId);
   await store.clearAgentAuthored();
 }
