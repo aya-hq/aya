@@ -92,7 +92,7 @@ export async function listTeams(
         paneHolds,
         paneNotes: await perLivePane(assignments, project, launchNote),
         ...(roleNoteReport ? await roleNoteReport(project, name, assignments, { running: state.running, read: await store.rolesRead() }) : { roleNotes: {}, restartable: [], staleNotes: [] }),
-        olderRoles: Object.fromEntries(Object.entries(await store.olderRoles()).filter(([role]) => role in assignments)),
+        olderRoles: await store.olderRoles(),
         unread: Object.fromEntries(await Promise.all((definition?.roles ?? []).map(async (r) => [r.id, (await store.owed(r.id)).length] as const))),
         unsent: unsentClaims(await readClaims(store), fullLog, await store.refusals(), [...(roleIds ?? [])]),
         liveness: await livenessOf(store, definition, holdReason),

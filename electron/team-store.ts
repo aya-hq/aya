@@ -258,10 +258,10 @@ export class TeamStore {
     return this.updateState((state) => ({ ...state, roleChangedAt: { ...isoRecord(state.roleChangedAt), ...Object.fromEntries(roles.map((r) => [r, at])) } }));
   }
 
-  /** Per role, when a Save changed its whoami text, for roles that have not run whoami since. */
+  /** Per role, when a Save changed its whoami text, for roles whose pane has not run whoami since. */
   async olderRoles(): Promise<Record<string, string>> {
-    const [changed, read] = await Promise.all([this.roleTimes("roleChangedAt"), this.roleTimes("whoamiAt")]);
-    return Object.fromEntries(Object.entries(changed).filter(([role, at]) => !(role in read) || Date.parse(read[role]) < Date.parse(at)));
+    const [changed, read, assignments] = await Promise.all([this.roleTimes("roleChangedAt"), this.roleTimes("whoamiAt"), this.assignments()]);
+    return Object.fromEntries(Object.entries(changed).filter(([role, at]) => role in assignments && (!(role in read) || Date.parse(read[role]) < Date.parse(at))));
   }
 
   private async roleTimes(key: "whoamiAt" | "roleChangedAt"): Promise<Record<string, string>> {

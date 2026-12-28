@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Teams: roles stay in line with the project's instructions. `aya team whoami` tells each role to read those instructions again and whom to tell when its role contradicts them, and tells the lead when to update the saved team and how to check it. `aya team show` names each role whose pane has not read a saved change yet.
+
 ## v0.27.0 - 2026-12-23
 
 - The status bar shows the active terminal's checkout folder, the main checkout's too, and how many lines that checkout adds and removes against its own HEAD, as a green +N and a red −N next to the changed-file count. It follows the worktree the agent works in, and the worktree picker shows the counts for each worktree. Git itself counts them, as committing everything (`git add -A`) would: staged and unstaged edits, every new file whatever the number or size, moves as their edits only, and binary files and files `.gitattributes` marks `-diff` as nothing.
