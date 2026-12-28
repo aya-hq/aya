@@ -207,7 +207,7 @@ test("team show names the role whose pane has not read a saved change, until tha
 test("team show names a changed rule file through the CLI", async () => {
   const t = await setup({ teamFile: TEAM.replace("Number the rounds.", "Follow docs/rules.md.") });
   try {
-    await t.store.noteWhoami("tester", new Date(Date.now() - 60_000).toISOString());
+    await t.store.noteWhoami("tester", new Date(Date.now() - 60_000).toISOString(), "pane-t");
     mkdirSync(join(t.directory, "docs"));
     writeFileSync(join(t.directory, "docs", "rules.md"), "rules");
     assert.deepEqual(JSON.parse((await t.aya(IN_ROLE_PANE, "--json")).stdout).roles.map((r) => r.changedFiles), [["docs/rules.md"], [], []]);

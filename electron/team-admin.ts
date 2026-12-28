@@ -310,10 +310,10 @@ const oneSaveAtATime = oneAtATime();
 
 export const whileTeamNotSaved = (file: string, work: () => Promise<void>): Promise<void> => oneSaveAtATime(file, work);
 
-/** A closed tab plays no role anywhere. */
-export async function releasePaneEverywhere(teamHome: string, project: ProjectConfig, paneId: string): Promise<void> {
+/** A closed tab plays no role anywhere; a pane about to take a role in team `except` plays none in the others. */
+export async function releasePaneEverywhere(teamHome: string, project: ProjectConfig, paneId: string, except?: string): Promise<void> {
   for (const name of await runnableTeamNames(teamHome, project)) {
-    await openTeamStore(teamHome, project.slug, name).releasePane(paneId);
+    if (name !== except) await openTeamStore(teamHome, project.slug, name).releasePane(paneId);
   }
 }
 
@@ -333,7 +333,7 @@ export async function assignRole(
   if (project.remote) throw new Error("teams work only on local panes");
   if (!project.tabs.some((t) => t.id === paneId)) throw new Error("that pane is not open in this project");
   // One role in one team per pane: whoami and the tab chip must agree.
-  await releasePaneEverywhere(teamHome, project, paneId);
+  await releasePaneEverywhere(teamHome, project, paneId, team);
   await store.assign(role, paneId);
   await store.clearAgentAuthored();
 }

@@ -520,7 +520,9 @@ export class TeamRunner {
     // only for a round that goes now, not on every look while it waits.
     const leadPane = await store.paneOf(lead);
     const goesNow = leadPane !== null && (await deps.holdReason(leadPane)) === null;
-    const text = withSections(body, await this.unsent(store, team), rulesSection(await changedRuleFiles(project, team, store)), goesNow ? await statusSection({ project, store, team }) : null);
+    // The command can take seconds: what the other sections say is read after it.
+    const status = goesNow ? await statusSection({ project, store, team }) : null;
+    const text = withSections(body, await this.unsent(store, team), rulesSection(await changedRuleFiles(project, team, store)), status);
     const message = { team: team.name, from: TEAM_SYSTEM_SENDER, to: lead, text };
     // The number is used up at the Enter, whatever the turn shows after: a relaunch in between types the next one.
     const typed = await typeFromAya(deps, project, store, message, async () => {

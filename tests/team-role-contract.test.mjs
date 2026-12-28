@@ -3,6 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { teamProject } from "./helpers/team.mjs";
 
 const { whoamiText, rolesWhoseWhoamiChanged } = await import("../dist-electron/team-whoami.js");
@@ -11,6 +12,8 @@ const { teamGuide, handleTeamAuthorRequest } = await import("../dist-electron/te
 const { TeamStore, teamDir } = await import("../dist-electron/team-store.js");
 const { handleTeamRequest } = await import("../dist-electron/team-control.js");
 const { teamShow, formatTeamShow } = await import("../dist-electron/team-show.js");
+const { AYA_CAPABILITIES } = await import("../dist-electron/capabilities.js");
+const { olderRoleNote } = await import("../dist-test/team-view.js");
 
 const file = ({ lead = "tester", persona = "Plays each persona by docs/personas.md." } = {}) => `# ux-review
 
@@ -37,11 +40,11 @@ const whoami = (id, options) => {
   return whoamiText(team, team.roles.find((r) => r.id === id));
 };
 
-const CONTRADICTION = /contradicts the project's instructions, do not choose between them yourself; (.*)$/m;
+const CONTRADICTION = /^if your role or the protocol contradicts the project's instructions, do not choose between them yourself; (.*)$/m;
 test("whoami | the lead asks the user about a contradiction; any other role tells the lead, or the user when it cannot", () => {
   assert.match(whoami("tester").match(CONTRADICTION)[1], /^ask the user which one holds/);
   for (const [id, options] of [["implementer", {}], ["designer", {}], ["implementer", { lead: null }]]) {
-    assert.match(whoami(id, options).match(CONTRADICTION)[1], /^tell the lead .*aya team show names it.*or the user if there is no lead or you do not send to it/, id);
+    assert.match(whoami(id, options).match(CONTRADICTION)[1], /^tell the lead \(aya team show names it\) with aya team send, or the user if there is no lead or you do not send to it\.$/, id);
   }
 });
 
@@ -52,7 +55,9 @@ test("save | a new lead changes whoami only for the old and the new lead", () =>
 });
 
 test("whoami | every role is told to read the project's instructions again", () => {
-  for (const id of ["tester", "implementer", "designer"]) assert.match(whoami(id), /read the project's instructions again/, id);
+  for (const id of ["tester", "implementer", "designer"]) {
+    assert.match(whoami(id), /read the project's instructions again too \(AGENTS\.md, CLAUDE\.md and any project file your role or the protocol names\)/, id);
+  }
 });
 
 test("whoami | only the lead is told to keep the saved team in line, and each command it names", () => {
@@ -124,8 +129,26 @@ test("show | a protocol change is unread by every role with a pane, and a role w
 test("save | says how to check that the changed roles were read, only when one changed", async () => {
   const t = await savedTeam();
   try {
-    assert.match(await t.save(STALE), /aya team whoami changed for tester: .*\n.*aya team show ux-review/);
+    assert.match(await t.save(STALE), /aya team whoami changed for tester: .*\ncheck that they did: aya team show ux-review names each role whose pane has not run it since\n/);
     assert.doesNotMatch(await t.save(STALE), /aya team show/);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("docs | the note docs/teams.md quotes is the one the window shows, and each --json field it and aya capabilities name is there", async () => {
+  const docs = readFileSync(new URL("../docs/teams.md", import.meta.url), "utf8").replace(/\s+/g, " ");
+  const at = new Date().toISOString();
+  assert.ok(docs.includes(`the role's row says "${olderRoleNote(at).replace(/\d\d:\d\d/, "HH:MM")}"`));
+  const { notes } = AYA_CAPABILITIES.find((c) => c.command === "team show");
+  const t = await savedTeam();
+  try {
+    const [role] = (await t.show()).roles;
+    for (const field of ["unreadSince", "changedFiles"]) {
+      assert.ok(field in role, field);
+      assert.ok(docs.includes(`\`${field}\` in \`--json\``), `docs: ${field}`);
+      assert.ok(notes.some((n) => n.includes(field)), `capabilities: ${field}`);
+    }
   } finally {
     t.cleanup();
   }

@@ -8,12 +8,15 @@ import type { TeamStore } from "./team-store";
 import type { ProjectConfig, TeamDefinition } from "./types";
 
 const BETWEEN_NAMES = /[\s"'`()<>[\],;:|*]+/;
+/** What may follow the name: the sentence's punctuation, or a link's section. */
+const AFTER_NAME = /^(\W*|#.*)$/;
 
 /** The Markdown files `text` names. Split, not matched: a match over one long word is quadratic in Aya's main process. */
 function namedFiles(text: string): string[] {
   return text.split(BETWEEN_NAMES).flatMap((word) => {
     const end = word.toLowerCase().lastIndexOf(".md") + ".md".length;
-    return end >= ".md".length && !/\w/.test(word.slice(end)) ? [word.slice(0, end)] : [];
+    // "@docs/rules.md" is how an agent CLI imports the file.
+    return end >= ".md".length && AFTER_NAME.test(word.slice(end)) ? [word.slice(0, end).replace(/^@/, "")] : [];
   });
 }
 
@@ -26,12 +29,12 @@ async function changedAt(root: string, file: string): Promise<number | null> {
 
 /** Per role with a pane: the files its text or the protocol names that changed since the role last ran whoami. */
 export async function changedRuleFiles(project: ProjectConfig, team: TeamDefinition, store: TeamStore): Promise<Record<string, string[]>> {
-  const [read, assignments, root] = await Promise.all([store.whoamiTimes(), store.assignments(), real(project.directory)]);
+  const [read, root] = await Promise.all([store.whoamiTimes(), real(project.directory)]);
   const shared = namedFiles(team.protocol);
   const times = new Map<string, number | null>();
   const changed: Record<string, string[]> = {};
   for (const role of team.roles) {
-    if (!(role.id in assignments) || !(role.id in read)) continue;
+    if (!(role.id in read)) continue;
     const own = namedFiles([role.responsibilities, role.mustNot, ...role.sendsTo.map((s) => s.what)].join("\n"));
     const names = new Set([...own, ...shared].map((name) => path.relative(project.directory, path.resolve(project.directory, name))));
     for (const name of names) {

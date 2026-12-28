@@ -94,9 +94,9 @@ function blockedWords(reason: string): string {
 export const olderRoleNote = (changedAt: string): string =>
   `Its role changed at ${clock(changedAt)}. This note goes once the agent reads the new role.`;
 
-/** A role row's note while files its role names are newer than its agent's last read (team-rule-files.ts). */
+/** A role row's note while files its role names are newer than its agent's last whoami (team-rule-files.ts). */
 export const changedRulesNote = (files: string[]): string =>
-  `${printable(files.join(", "))} changed since this agent last read its role. This note goes once it runs aya team whoami.`;
+  `${printable(files.join(", "))} changed since this agent last ran aya team whoami. This note goes once it runs it again.`;
 
 const everyRound = (min: number) => `the lead gets an Aya round every ${min} min`;
 const messages = (n: number) => `${n} message${n === 1 ? "" : "s"}`;

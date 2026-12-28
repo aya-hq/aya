@@ -4,7 +4,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { teamProject } from "./helpers/team.mjs";
 
@@ -19,10 +19,10 @@ const { SILENCE_FIRST_MS } = await import("../dist-electron/team-times.js");
 const { changedRulesNote } = await import("../dist-test/team-view.js");
 
 const MINUTE = 60_000;
-const file = ({ persona = "Plays each persona by docs/personas.md.", mustNot = "edit code", protocol = "Findings are hypotheses." } = {}) => `# ux-review
+const file = ({ persona = "Plays each persona by docs/personas.md.", mustNot = "edit code", sends = "findings", protocol = "Findings are hypotheses." } = {}) => `# ux-review
 
 ## Role: tester
-Sends to: implementer (findings)
+Sends to: implementer (${sends})
 Must not: ${mustNot}
 ${persona}
 
@@ -48,7 +48,7 @@ async function setup(options) {
   await store.assign("tester", "pane-t");
   await store.assign("implementer", "pane-i");
   const readAt = new Date(Date.now() - MINUTE).toISOString();
-  for (const role of ["tester", "implementer"]) await store.noteWhoami(role, readAt);
+  for (const [role, pane] of [["tester", "pane-t"], ["implementer", "pane-i"]]) await store.noteWhoami(role, readAt, pane);
   const write = (name, ago = 0) => {
     const path = join(t.directory, name);
     mkdirSync(dirname(path), { recursive: true });
@@ -78,6 +78,10 @@ const NAMED = [
   { how: "twice", options: { persona: "docs/personas.md first, then ./docs/personas.md again." }, roles: ["tester"] },
   { how: "in its must-not", options: { persona: "Plays.", mustNot: "break docs/personas.md" }, roles: ["tester"] },
   { how: "in the protocol every role shares", options: { persona: "Plays.", protocol: "Follow docs/personas.md." }, roles: ["tester", "implementer"] },
+  { how: "in what it sends", options: { persona: "Plays.", sends: "findings by docs/personas.md" }, roles: ["tester"] },
+  { how: "as a link to a section", options: { persona: "Plays [personas](docs/personas.md#search)." }, roles: ["tester"] },
+  { how: "as an import", options: { persona: "Follow @docs/personas.md." }, roles: ["tester"] },
+  { how: "as another file, a backup of it", options: { persona: "Not docs/personas.md.bak." }, roles: [] },
   { how: "nowhere", options: { persona: "Plays." }, roles: [] },
 ];
 for (const { how, options, roles } of NAMED) {
@@ -143,7 +147,7 @@ test("rule files | a whoami in the same millisecond as the change counts as afte
     const path = join(t.directory, DOC);
     const ms = Date.now();
     utimesSync(path, (ms + 0.7) / 1000, (ms + 0.7) / 1000);
-    await t.store.noteWhoami("tester", new Date(ms).toISOString());
+    await t.store.noteWhoami("tester", new Date(ms).toISOString(), "pane-t");
     assert.deepEqual(await t.changed(), {});
   } finally {
     t.cleanup();
@@ -187,11 +191,60 @@ test("a round the silence makes due names the changed file too", async () => {
   }
 });
 
+test("rule files | every changed file is named, in aya team show and in the window", async () => {
+  const t = await setup({ persona: "Follow docs/a.md and docs/b.md." });
+  try {
+    t.write("docs/a.md");
+    t.write("docs/b.md");
+    const show = await teamShow({ type: "team-show" }, "pane-i", t.deps);
+    assert.match(formatTeamShow(show), /not read {2}docs\/a\.md, docs\/b\.md changed since/);
+    assert.match(changedRulesNote(show.roles[0].changedFiles), /^docs\/a\.md, docs\/b\.md changed since/);
+  } finally {
+    t.cleanup();
+  }
+});
+
+// What docs/teams.md says is not noticed, and what is reported without a new text: a change here changes that text too.
+test("rule files | the documented limits", async () => {
+  const t = await setup({ persona: "Follow docs/personas.md and docs/my rules.md. Personas never use the search box." });
+  try {
+    t.write("docs/my rules.md");
+    assert.deepEqual(await t.changed(), {}, "a path with a space");
+    t.write(DOC, 2 * MINUTE);
+    assert.deepEqual(await t.changed(), {}, "put back with an older time");
+    t.write(DOC);
+    assert.deepEqual(await t.changed(), { tester: [DOC] }, "the same text written again counts");
+    renameSync(join(t.directory, DOC), join(t.directory, "docs", "moved.md"));
+    assert.deepEqual(await t.changed(), {}, "moved");
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("round | what it says of the files is read after the user's status command, which can take seconds", async () => {
+  const t = await setup();
+  let now = Date.now();
+  let tick;
+  const runner = new TeamRunner(t.deps, (fn) => ((tick = fn), () => {}), () => now);
+  try {
+    await t.store.saveDefinition(`${file()}\n## Status command\nmkdir -p docs && echo rules > ${DOC}\n`);
+    await runner.start("game", "ux-review");
+    t.typed.length = 0;
+    now += 2 * MINUTE;
+    await tick();
+    assert.match(t.typed[0].text, /docs\/personas\.md \(tester\)/);
+  } finally {
+    runner.stopAll();
+    t.cleanup();
+  }
+});
+
 test("section | one line per changed file, naming who has not read it; nothing when none changed", () => {
   assert.equal(rulesSection({}), null);
   const text = rulesSection({ tester: ["docs/a.md", "docs/b.md"], implementer: ["docs/a.md"] });
   assert.match(text, /docs\/a\.md \(tester, implementer\); docs\/b\.md \(tester\)/);
   assert.match(text, /^Changed since these roles last ran aya team whoami: /, "Aya knows of the whoami, not of the reading");
+  assert.match(text, /\. Check that the saved roles still agree with each file, and have each role run it again\.$/);
   assert.doesNotMatch(text, /\n/);
 });
 
@@ -204,6 +257,8 @@ test("the lead's next round, aya team show and the Teams window name the changed
     await runner.start("game", "ux-review");
     t.typed.length = 0;
     const round = async () => {
+      // The lead answers, or Aya holds its next rounds.
+      await t.store.append({ from: "implementer", to: "tester", commit: null, text: "done", delivered: true });
       now += 2 * MINUTE;
       t.typed.length = 0;
       await tick();
@@ -211,16 +266,18 @@ test("the lead's next round, aya team show and the Teams window name the changed
     };
     assert.doesNotMatch((await round())[0].text, /personas/);
     t.write(DOC);
-    const typed = await round();
-    assert.deepEqual(typed.map((w) => w.pane), ["pane-i"], "the lead alone");
-    assert.match(typed[0].text, /docs\/personas\.md \(tester\)/);
+    for (const which of ["the next round", "each later one until it is read"]) {
+      const typed = await round();
+      assert.deepEqual(typed.map((w) => w.pane), ["pane-i"], "the lead alone");
+      assert.match(typed[0].text, /docs\/personas\.md \(tester\)/, which);
+    }
 
     const show = () => teamShow({ type: "team-show" }, "pane-i", t.deps);
     assert.deepEqual((await show()).roles.map((r) => r.changedFiles), [[DOC], []]);
     assert.match(formatTeamShow(await show()), /role tester\n {2}not read {2}docs\/personas\.md changed since its pane last ran aya team whoami\n/);
     const [listed] = await listTeams(t.teamHome, t.project);
     assert.deepEqual(listed.changedRules, { tester: [DOC] });
-    assert.match(changedRulesNote(listed.changedRules.tester), /^docs\/personas\.md changed since this agent last read its role\./);
+    assert.match(changedRulesNote(listed.changedRules.tester), /^docs\/personas\.md changed since this agent last ran aya team whoami\. This note goes once it runs it again\.$/);
 
     await handleTeamRequest({ type: "team-whoami" }, "pane-t", t.deps);
     assert.doesNotMatch((await round())[0].text, /personas/);

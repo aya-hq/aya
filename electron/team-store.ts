@@ -154,10 +154,11 @@ export class TeamStore {
   }
 
   /** One pane per role and one role per pane; taking one gives up the other. A pane given a role later has its own
-   *  launch note (pane-brief.ts), so an older-role mark from a Save before does not carry over. */
+   *  launch note (pane-brief.ts), so an older-role mark from a Save before does not carry over; the pane it already has keeps its mark. */
   async assign(role: string, paneId: string): Promise<void> {
+    const had = await this.paneOf(role);
     await this.reassign(paneId, role);
-    if (role in (await this.roleTimes("roleChangedAt"))) await this.updateState((state) => ({ ...state, roleChangedAt: withoutKey(state.roleChangedAt, role) }));
+    if (had !== paneId && role in (await this.roleTimes("roleChangedAt"))) await this.updateState((state) => ({ ...state, roleChangedAt: withoutKey(state.roleChangedAt, role) }));
   }
 
   releasePane(paneId: string): Promise<void> {
@@ -239,11 +240,11 @@ export class TeamStore {
   }
 
   /** When the role's pane last ran aya team whoami (asked before it read the definition), and the role that pane read. */
-  noteWhoami(role: string, at: string, pane?: string): Promise<void> {
+  noteWhoami(role: string, at: string, pane: string): Promise<void> {
     return this.updateState((state) => ({
       ...state,
       whoamiAt: { ...isoRecord(state.whoamiAt), [role]: at },
-      ...(pane ? { whoamiRole: { ...stringRecord(state.whoamiRole), [pane]: role } } : {}),
+      whoamiRole: { ...stringRecord(state.whoamiRole), [pane]: role },
     }));
   }
 
@@ -264,9 +265,10 @@ export class TeamStore {
     return Object.fromEntries(Object.entries(changed).filter(([role, at]) => role in assignments && (!(role in read) || Date.parse(read[role]) < Date.parse(at))));
   }
 
-  /** Per role, when its pane last ran aya team whoami. */
-  whoamiTimes(): Promise<Record<string, string>> {
-    return this.roleTimes("whoamiAt");
+  /** Per role, when the pane it has now last ran aya team whoami; an earlier pane's says nothing about this one. */
+  async whoamiTimes(): Promise<Record<string, string>> {
+    const [at, readBy, assignments] = await Promise.all([this.roleTimes("whoamiAt"), this.rolesRead(), this.assignments()]);
+    return Object.fromEntries(Object.entries(at).filter(([role]) => readBy[assignments[role]] === role));
   }
 
   private async roleTimes(key: "whoamiAt" | "roleChangedAt"): Promise<Record<string, string>> {
