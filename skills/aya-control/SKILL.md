@@ -58,7 +58,8 @@ If `aya team whoami` names a role for you, it is your job description:
 follow its responsibilities and never do what it says you must not do.
 
 - `aya team show` prints the whole team as Aya runs it: every role, who leads,
-  the cadence and the protocol. Read the team there, not from its file.
+  the cadence and the protocol. Read the team there, not from its file. After a
+  save it names each role whose pane has not read its change.
 - Send with `aya team send <role> "text"`, by role, never by tab name. Only the
   roles in your send-to list work; whoami says what each of them expects from
   you.

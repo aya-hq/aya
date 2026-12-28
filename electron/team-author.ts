@@ -91,6 +91,7 @@ Write it well
 - Give every route a what, ${WHAT_WORDS}. Agents read who sends what to whom from the routes; the same flow written only as prose was misread.
 - Keep responsibilities to two or three sentences on what the role does each round. Each role reads its own entry again with: aya team whoami.
 - A role that gets work sends something back, so no report goes unanswered.
+- Name the project file that holds a rule, never copy the rule: a copy in a role or the protocol keeps saying the old thing after the project changes its rule.
 
 ${GUIDE_EXAMPLE_START}
 ${EXAMPLE}
@@ -170,7 +171,7 @@ async function saveTeamText(
     throw new Error(`team "${name}" already exists in ${err.file}; nothing was saved. Run aya team save again with --replace to overwrite it`);
   }
   await refresh(project.slug, name, changed);
-  const told = changed.length ? `aya team whoami changed for ${changed.join(", ")}: Aya tells ${changed.length === 1 ? "its pane" : "their panes"} to run it again while the team runs\n` : "";
+  const told = changed.length ? `aya team whoami changed for ${changed.join(", ")}: Aya tells ${changed.length === 1 ? "its pane" : "their panes"} to run it again while the team runs\ncheck that they did: aya team show ${name} names each role whose pane has not read its change\n` : "";
   const assignments = await deps.assignments?.(project.slug, name) ?? {};
   const livePanes = new Set<string>();
   for (const tab of project.tabs) {

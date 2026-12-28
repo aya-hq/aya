@@ -239,6 +239,16 @@ A 22-round reviewer/implementer UX session hit:
   `aya team save` names the roles it told. A paused or not started team gets nothing typed: Start's
   delivery test asks every role to run whoami, Resume does not, so the row note stays until it does.
   (Live run 2026-10-03: a product-owner change at 07:00 was re-read at 08:41.)
+- **A role that falls behind the project**: a saved role can keep a rule the project has since
+  changed, and an agent that resumes goes back to it. `aya team whoami`, which each role runs
+  after every start, `/clear` and `/resume`, therefore ends its rules with: read the project's
+  instructions again, and report a contradiction to the lead (to the user, for the lead itself, a
+  role that does not send to the lead, or a team without one). It tells the lead to check the
+  saved roles when those instructions change, and to save a lasting change with the user's yes
+  (a message lasts only as long as the agent's context). The save then points at `aya team show`,
+  which names each role whose pane has not read its change (`unreadSince` in `--json`). The guide
+  of `aya team new` says to name the file that holds a rule instead of copying the rule. Aya does
+  not detect a contradiction itself.
 - **A borrowed id**: interactive Codex ran every pane's shell commands in
   one shared `codex app-server daemon`, with the env of the pane that
   started it, so `aya team whoami` in a later pane answered for that pane,

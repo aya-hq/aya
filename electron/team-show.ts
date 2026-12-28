@@ -10,6 +10,7 @@ import { openTeamStore, readText, savedTeamNames } from "./team-store";
 import type { ProjectConfig, TeamDefinition } from "./types";
 import type { TeamRunStatus } from "./team-records";
 import { teamLiveGuidance } from "./team-live-guidance";
+import { clock } from "./team-times";
 
 /** How the repo's .aya/teams/<team>.md compares with the saved copy shown. */
 export type RepoFileState = "same" | "differs" | "missing";
@@ -25,7 +26,7 @@ export interface TeamShow {
   statusCommand: string | null;
   protocol: string;
   repoFile: RepoFileState;
-  roles: { id: string; lead: boolean; sendsTo: { to: string; what: string }[]; mustNot: string; responsibilities: string }[];
+  roles: { id: string; lead: boolean; sendsTo: { to: string; what: string }[]; mustNot: string; responsibilities: string; /** When a Save changed the role, while its pane has not read the change. */ unreadSince: string | null }[];
 }
 
 type ShowDeps = Pick<TeamControlDeps, "teamHome" | "listProjects" | "starting">;
@@ -62,6 +63,7 @@ export async function teamShow(request: TeamShowRequest, callerId: string | unde
     throw new Error(`no team ${name} in project ${project.slug}${known.length ? `; its teams: ${known.join(", ")}` : ""}`);
   }
   const team: TeamDefinition = parseTeamFile(name, saved);
+  const older = await store.olderRoles();
   return {
     team: name,
     project: project.slug,
@@ -72,7 +74,7 @@ export async function teamShow(request: TeamShowRequest, callerId: string | unde
     statusCommand: team.statusCommand ?? null,
     protocol: team.protocol,
     repoFile: repo === null ? "missing" : repo === saved ? "same" : "differs",
-    roles: team.roles.map((r) => ({ id: r.id, lead: r.id === team.lead, sendsTo: r.sendsTo, mustNot: r.mustNot, responsibilities: r.responsibilities })),
+    roles: team.roles.map((r) => ({ id: r.id, lead: r.id === team.lead, sendsTo: r.sendsTo, mustNot: r.mustNot, responsibilities: r.responsibilities, unreadSince: older[r.id] ?? null })),
   };
 }
 
@@ -93,6 +95,7 @@ export function formatTeamShow(show: TeamShow): string {
   for (const role of show.roles) {
     const marks = [role.lead && "lead", role.id === show.you && "you"].filter(Boolean);
     lines.push("", `role ${role.id}${marks.length ? ` (${marks.join(", ")})` : ""}`);
+    if (role.unreadSince) lines.push(`  not read  changed at ${clock(role.unreadSince)}; its pane has not run aya team whoami since`);
     const sends = role.sendsTo.map((s) => (s.what ? `${s.to}: ${s.what}` : s.to));
     if (!sends.length) lines.push("  sends to  (nobody)");
     sends.forEach((line, i) => lines.push(`  ${i ? "         " : "sends to"}  ${line}`));
