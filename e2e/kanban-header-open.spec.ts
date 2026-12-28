@@ -76,6 +76,8 @@ test("a crowded strip keeps the Kanban label readable and its keyboard focus ins
     await window.setViewportSize({ width: 1000, height: 700 });
     await reloadWithKanban(window, "projects-left");
     const button = window.getByRole("button", { name: "Kanban", exact: true });
+    // The launcher is there a moment before the tabs, which then push it out of the strip's view.
+    await expect(window.getByTestId("termtab")).toHaveCount(project.tabs.length);
     await window.keyboard.press("Tab");
     await button.focus();
     await expect(button).toBeInViewport({ ratio: 1 });
