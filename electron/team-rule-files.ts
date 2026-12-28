@@ -7,30 +7,37 @@ import { real, within } from "./team-files";
 import type { TeamStore } from "./team-store";
 import type { ProjectConfig, TeamDefinition } from "./types";
 
-const NAMED_FILE = /[^\s"'`()<>[\],;:|*]+\.md\b/gi;
+const BETWEEN_NAMES = /[\s"'`()<>[\],;:|*]+/;
 
-/** The Markdown files `text` names that exist in the project, by their path in it, with when each last changed. */
-async function namedFiles(directory: string, text: string): Promise<Map<string, number>> {
-  const files = new Map<string, number>();
-  const root = await real(directory);
-  for (const [name] of text.matchAll(NAMED_FILE)) {
-    const file = path.resolve(directory, name);
-    if (!within(await real(file), root)) continue;
-    const stat = await fs.stat(file).catch(() => null);
-    if (stat?.isFile()) files.set(path.relative(directory, file), stat.mtimeMs);
-  }
-  return files;
+/** The Markdown files `text` names. Split, not matched: a match over one long word is quadratic in Aya's main process. */
+function namedFiles(text: string): string[] {
+  return text.split(BETWEEN_NAMES).flatMap((word) => {
+    const end = word.toLowerCase().lastIndexOf(".md") + ".md".length;
+    return end >= ".md".length && !/\w/.test(word.slice(end)) ? [word.slice(0, end)] : [];
+  });
+}
+
+/** When the project's file last changed, in the whole milliseconds a whoami is recorded in; null for anything else. */
+async function changedAt(root: string, file: string): Promise<number | null> {
+  if (!within(await real(file), root)) return null;
+  const stat = await fs.stat(file).catch(() => null);
+  return stat?.isFile() ? Math.floor(stat.mtimeMs) : null;
 }
 
 /** Per role with a pane: the files its text or the protocol names that changed since the role last ran whoami. */
 export async function changedRuleFiles(project: ProjectConfig, team: TeamDefinition, store: TeamStore): Promise<Record<string, string[]>> {
-  const [read, assignments] = await Promise.all([store.whoamiTimes(), store.assignments()]);
+  const [read, assignments, root] = await Promise.all([store.whoamiTimes(), store.assignments(), real(project.directory)]);
+  const shared = namedFiles(team.protocol);
+  const times = new Map<string, number | null>();
   const changed: Record<string, string[]> = {};
   for (const role of team.roles) {
     if (!(role.id in assignments) || !(role.id in read)) continue;
-    const text = [role.responsibilities, role.mustNot, ...role.sendsTo.map((s) => s.what), team.protocol].join("\n");
-    const files = [...(await namedFiles(project.directory, text))].filter(([, at]) => at > Date.parse(read[role.id]));
-    if (files.length) changed[role.id] = files.map(([file]) => file);
+    const own = namedFiles([role.responsibilities, role.mustNot, ...role.sendsTo.map((s) => s.what)].join("\n"));
+    const names = new Set([...own, ...shared].map((name) => path.relative(project.directory, path.resolve(project.directory, name))));
+    for (const name of names) {
+      if (!times.has(name)) times.set(name, await changedAt(root, path.resolve(project.directory, name)));
+      if ((times.get(name) ?? 0) > Date.parse(read[role.id])) (changed[role.id] ??= []).push(name);
+    }
   }
   return changed;
 }
@@ -41,5 +48,5 @@ export function rulesSection(changed: Record<string, string[]>): string | null {
   const files = [...new Set(Object.values(changed).flat())];
   if (!files.length) return null;
   const items = files.map((file) => `${file} (${roles.filter((role) => changed[role].includes(file)).join(", ")})`);
-  return `Changed since these roles last read them: ${items.join("; ")}. Check that the saved roles still agree with each file, and have each role run aya team whoami again.`;
+  return `Changed since these roles last ran aya team whoami: ${items.join("; ")}. Check that the saved roles still agree with each file, and have each role run it again.`;
 }

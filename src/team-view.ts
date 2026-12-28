@@ -1,5 +1,6 @@
 // How the tab list and the teams window show teams: roles, unread, log lines.
 
+import { printable } from "./printable";
 import { WAITING_ON, type RolePanes, type TeamDefinition, type TeamLiveness, type TeamMessage, type TeamStartResult, type TeamSummary, type TerminalState, type WaitingPanes } from "./types";
 
 // The sender electron/team-runner.ts logs Aya's own messages under.
@@ -95,7 +96,7 @@ export const olderRoleNote = (changedAt: string): string =>
 
 /** A role row's note while files its role names are newer than its agent's last read (team-rule-files.ts). */
 export const changedRulesNote = (files: string[]): string =>
-  `${files.join(", ")} changed since this agent last read its role. This note goes once it runs aya team whoami.`;
+  `${printable(files.join(", "))} changed since this agent last read its role. This note goes once it runs aya team whoami.`;
 
 const everyRound = (min: number) => `the lead gets an Aya round every ${min} min`;
 const messages = (n: number) => `${n} message${n === 1 ? "" : "s"}`;

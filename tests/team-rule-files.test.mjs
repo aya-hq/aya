@@ -15,6 +15,7 @@ const { TeamRunner } = await import("../dist-electron/team-runner.js");
 const { listTeams } = await import("../dist-electron/team-admin.js");
 const { teamShow, formatTeamShow } = await import("../dist-electron/team-show.js");
 const { handleTeamRequest } = await import("../dist-electron/team-control.js");
+const { SILENCE_FIRST_MS } = await import("../dist-electron/team-times.js");
 const { changedRulesNote } = await import("../dist-test/team-view.js");
 
 const MINUTE = 60_000;
@@ -135,11 +136,62 @@ test("rule files | only files inside the project count: no path out of it, no li
   }
 });
 
+test("rule files | a whoami in the same millisecond as the change counts as after it", async () => {
+  const t = await setup();
+  try {
+    t.write(DOC);
+    const path = join(t.directory, DOC);
+    const ms = Date.now();
+    utimesSync(path, (ms + 0.7) / 1000, (ms + 0.7) / 1000);
+    await t.store.noteWhoami("tester", new Date(ms).toISOString());
+    assert.deepEqual(await t.changed(), {});
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("rule files | a long word in a role does not hold up Aya's main process", async () => {
+  const t = await setup({ persona: `Plays ${"x".repeat(200_000)} and ${".".repeat(200_000)}x by docs/personas.md!` });
+  try {
+    t.write(DOC);
+    const from = process.cpuUsage().user;
+    assert.deepEqual(await t.changed(), { tester: [DOC] });
+    assert.ok(process.cpuUsage().user - from < 1_000_000, "under a second of CPU; a quadratic match takes many");
+  } finally {
+    t.cleanup();
+  }
+});
+
+test("window | a file name cannot reorder the note's text", () => {
+  assert.doesNotMatch(changedRulesNote(["docs/\u202egnp.md"]), /\u202e/);
+});
+
+test("a round the silence makes due names the changed file too", async () => {
+  const t = await setup();
+  const team = file().replace(/## Cadence\n.*\n\n/, "");
+  let now = Date.now();
+  let tick;
+  const runner = new TeamRunner(t.deps, (fn) => ((tick = fn), () => {}), () => now);
+  try {
+    await t.store.saveDefinition(team);
+    await runner.start("game", "ux-review");
+    t.write(DOC);
+    t.typed.length = 0;
+    now += SILENCE_FIRST_MS + MINUTE;
+    await tick();
+    assert.deepEqual(t.typed.map((w) => w.pane), ["pane-i"]);
+    assert.match(t.typed[0].text, /docs\/personas\.md \(tester\)/);
+  } finally {
+    runner.stopAll();
+    t.cleanup();
+  }
+});
+
 test("section | one line per changed file, naming who has not read it; nothing when none changed", () => {
   assert.equal(rulesSection({}), null);
   const text = rulesSection({ tester: ["docs/a.md", "docs/b.md"], implementer: ["docs/a.md"] });
   assert.match(text, /docs\/a\.md \(tester, implementer\); docs\/b\.md \(tester\)/);
-  assert.match(text, /aya team whoami/);
+  assert.match(text, /^Changed since these roles last ran aya team whoami: /, "Aya knows of the whoami, not of the reading");
   assert.doesNotMatch(text, /\n/);
 });
 
@@ -170,7 +222,6 @@ test("the lead's next round, aya team show and the Teams window name the changed
     assert.deepEqual(listed.changedRules, { tester: [DOC] });
     assert.match(changedRulesNote(listed.changedRules.tester), /^docs\/personas\.md changed since this agent last read its role\./);
 
-    await new Promise((done) => setTimeout(done, 5));
     await handleTeamRequest({ type: "team-whoami" }, "pane-t", t.deps);
     assert.doesNotMatch((await round())[0].text, /personas/);
     assert.deepEqual((await show()).roles.map((r) => r.changedFiles), [[], []]);

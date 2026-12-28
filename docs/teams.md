@@ -256,7 +256,8 @@ A 22-round reviewer/implementer UX session hit:
   only files a role names are compared, since a watch on all of `AGENTS.md` would report every
   unrelated edit; the lead hears of it and no role is typed to, since a file the team itself keeps
   editing would interrupt everyone; and the file's time is compared with the last whoami, so
-  nothing new is stored. It needs a team that names its rule files: a copied rule is not noticed.
+  nothing new is stored. Not noticed: a rule copied into
+  the role, a file that is deleted or moved, and a path with a space.
 - **A borrowed id**: interactive Codex ran every pane's shell commands in
   one shared `codex app-server daemon`, with the env of the pane that
   started it, so `aya team whoami` in a later pane answered for that pane,
